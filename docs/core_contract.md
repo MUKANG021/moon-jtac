@@ -998,3 +998,18 @@ wrapper: take_ready → receipt → ROS result → acknowledge(receipt) → core
   但 history 的 velocity/acceleration 是位置差分，`last_commanded_` 保存
   实际写入的原始命令值，不能直接合并。
 - 命令序号和诊断摘要仍在成功提交后更新，时点与旧流程一致。
+
+### 13.6 纯数值反馈快照与 final 锁存
+
+- `JtacCore::fill_feedback_snapshot()` 在核心栈上用预分配缓冲采集逐关节参考/
+  实际/误差/命令/候选、目标身份、提交标记、检查/停止原因、参数版本、FT/变换
+  状态和逐目标容差；不构造字符串、不发布、不分配。
+- `JtacCore::publish_feedback_snapshot()` 把完整快照写入周期三缓冲和事件队列；
+  `final` 同时按槽位 `latch_final_feedback()`，即使后续周期覆盖采样缓冲也不会
+  丢失。
+- 候选数值由核心 `admittance_candidate_` 纯缓冲提供，ROS `candidate_point_`
+  只作为观察/消息镜像。
+- ROS 层继续负责配置身份字符串、frame 名称的定长复制、JSON/日志格式化、
+  Action feedback 与话题发布/限频；这些格式化和发布逻辑不进入核心。
+- 候选拒绝事件仍在停止候选推进之前立即入队，保证事件中的候选值与最后成功
+  写入命令不被后续停止周期覆盖。

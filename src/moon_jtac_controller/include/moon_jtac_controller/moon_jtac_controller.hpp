@@ -215,8 +215,6 @@ protected:
   /// 实时线程每周期发布一份完整接管状态；非实时接收/接管检查只读取快照。
   /// 真实接管状态、速度估计与起点复核由 JtacCore 持有。
   void publish_takeover_state();
-  /// 每个槽位的 final 反馈独立锁存；发布线程慢于更新线程也不会丢失。
-  void latch_final_feedback(size_t slot, const GoalFeedbackSnapshot & snapshot);
   bool publish_final_feedback_locked(size_t slot);
 
   // 已持有 non_realtime_mutex_ 时调用的实现；生命周期清理也使用这些版本。

@@ -86,6 +86,27 @@ struct FtFreshnessSample
   FreshnessEvidence freshness = FreshnessEvidence::Unknown;
 };
 
+/// 反馈快照的纯输入。指针只在本次采集调用期间有效；核心不保存它们。
+/// 周期序号/耗时与写入身份由宿主传入，采集本身仍只读核心缓冲。
+struct FeedbackSnapshotInput
+{
+  size_t slot = GoalLedger::kInvalidSlot;
+  const GoalContext * context = nullptr;
+  bool final = false;
+  bool admittance_candidate_valid = false;
+  bool admittance_candidate_committed = false;
+  const ExecutionTrace * trace = nullptr;
+  DiagnosticEventKind event_kind = DiagnosticEventKind::None;
+  const admittance_controller::FaultDetail * candidate_rejection = nullptr;
+  uint64_t cycle_sequence = 0;
+  uint64_t cycle_compute_ns = 0;
+  uint64_t cycle_compute_max_ns = 0;
+  uint64_t cycle_overrun_count = 0;
+  uint64_t measured_cycle_count = 0;
+  uint64_t written_command_sequence = 0;
+  uint64_t written_command_hash = 0;
+};
+
 enum class CoreLifecycleState : uint8_t
 {
   Unconfigured = 0,
@@ -251,6 +272,18 @@ public:
   admittance_controller::JointCommandView command_view() const noexcept;
   /// 发布本周期接管快照；只写核心三缓冲，不分配。
   void publish_takeover_state();
+
+  // ===== 纯数值反馈快照 =====
+  /// 采集逐关节数值、目标身份、提交标记与检查/停止原因。返回 false 时
+  /// 没有生成快照，调用方不得发布。配置字符串由 ROS 层在返回后补齐。
+  bool fill_feedback_snapshot(
+    GoalFeedbackSnapshot & snapshot, const FeedbackSnapshotInput & input);
+  /// 把完整快照交给核心采样三缓冲和事件队列；final 同时按槽位锁存。
+  void publish_feedback_snapshot(const GoalFeedbackSnapshot & snapshot);
+  /// final 反馈按槽位独立保存；槽位复用时由发送完成方显式清空。
+  void latch_final_feedback(
+    size_t slot, const GoalFeedbackSnapshot & snapshot);
+
   bool takeover_state_stationary() const;
   bool read_takeover_state(TakeoverStateSnapshot & snapshot);
 
@@ -352,6 +385,8 @@ public:
   admittance_controller::CommandHistory command_history_;
   admittance_controller::CommandHistory candidate_history_;
   bool command_baseline_ready_ = false;
+  // 本周期导纳候选的纯数值副本；用于反馈快照，不用于命令提交。
+  admittance_controller::JointCommand admittance_candidate_;
 
   bool stop_configured_ = false;
   std::vector<double> stop_deceleration_;

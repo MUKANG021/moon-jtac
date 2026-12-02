@@ -2331,7 +2331,10 @@ bool MoonJtacController::prepare_normal_candidate(
     if (
       command.positions.size() != admittance_joints ||
       command.velocities.size() != admittance_joints ||
-      command.accelerations.size() != admittance_joints)
+      command.accelerations.size() != admittance_joints ||
+      core_.admittance_candidate_.position.size() != joint_count ||
+      core_.admittance_candidate_.velocity.size() != joint_count ||
+      core_.admittance_candidate_.acceleration.size() != joint_count)
     {
       core_.admittance_input_->discard_candidate();
       reason = admittance_controller::StopReason::InvalidInput;
@@ -2341,10 +2344,17 @@ bool MoonJtacController::prepare_normal_candidate(
       for (size_t i = 0; i < joint_count; ++i)
       {
         const auto idx = static_cast<Eigen::Index>(i);
+        // 核心保存候选数值；ROS 消息只作为观察/组装镜像。
+        core_.admittance_candidate_.position[i] = command.positions[idx];
+        core_.admittance_candidate_.velocity[i] = command.velocities[idx];
+        core_.admittance_candidate_.acceleration[i] = command.accelerations[idx];
         candidate_point_.positions[i] = command.positions[idx];
         candidate_point_.velocities[i] = command.velocities[idx];
         candidate_point_.accelerations[i] = command.accelerations[idx];
       }
+      core_.admittance_candidate_.position_available = true;
+      core_.admittance_candidate_.velocity_available = true;
+      core_.admittance_candidate_.acceleration_available = true;
     }
   }
   // 本周期确实调用了真实导纳规则：保存原始/补偿后输入和变换状态。
@@ -3312,242 +3322,35 @@ void MoonJtacController::capture_feedback_snapshot(
   const ExecutionTrace * trace, DiagnosticEventKind event_kind,
   const admittance_controller::FaultDetail * candidate_rejection)
 {
-  const size_t joint_count = joint_names_.size();
-  if (
-    slot == GoalLedger::kInvalidSlot || joint_count > kMaxFeedbackJoints ||
-    core_.feedback_.size() != joint_count || core_.reference_positions_.size() != joint_count ||
-    core_.reference_velocities_.size() != joint_count ||
-    core_.command_positions_.size() != joint_count ||
-    core_.command_velocities_.size() != joint_count ||
-    core_.command_accelerations_.size() != joint_count)
+  FeedbackSnapshotInput input;
+  input.slot = slot;
+  input.context = &context;
+  input.final = final;
+  input.admittance_candidate_valid = admittance_candidate_valid;
+  input.admittance_candidate_committed = admittance_candidate_committed;
+  input.trace = trace;
+  input.event_kind = event_kind;
+  input.candidate_rejection = candidate_rejection;
+  input.cycle_sequence = cycle_sequence_;
+  input.cycle_compute_ns = cycle_compute_ns_;
+  input.cycle_compute_max_ns = cycle_compute_max_ns_;
+  input.cycle_overrun_count = cycle_overrun_count_;
+  input.measured_cycle_count = measured_cycle_count_;
+  input.written_command_sequence = written_command_sequence_;
+  input.written_command_hash = written_command_hash_;
+
+  GoalFeedbackSnapshot snapshot;
+  if (!core_.fill_feedback_snapshot(snapshot, input))
   {
     return;
   }
-  // 栈上组装完整快照，再交给三缓冲。实时线程只写自己独占的槽位，
-  // 消费者复制期间生产者不会覆盖它；不分配、不发布。
-  GoalFeedbackSnapshot snapshot;
-  snapshot.sequence = core_.next_feedback_sequence_++;
-  snapshot.slot = slot;
-  snapshot.goal_id = context.goal_id;
-  snapshot.execution_generation = context.execution_generation;
-  snapshot.trajectory_time = context.trajectory_time;
-  snapshot.segment_index = context.segment_index;
-  snapshot.joint_count = joint_count;
-  snapshot.goal_phase = static_cast<uint8_t>(context.phase);
-  snapshot.execution_state = static_cast<uint8_t>(core_.state_machine_.state());
-  snapshot.final = final;
-  snapshot.event = event_kind != DiagnosticEventKind::None;
-  snapshot.event_kind = static_cast<uint8_t>(event_kind);
-  snapshot.outcome = static_cast<uint8_t>(context.outcome);
-  snapshot.diagnostic_event_drops = core_.diagnostic_events_.dropped();
-  snapshot.cycle_sequence = cycle_sequence_;
-  snapshot.control_time_ns = core_.current_cycle_time_ns_;
-  snapshot.cycle_compute_ns = cycle_compute_ns_;
-  snapshot.cycle_compute_max_ns = cycle_compute_max_ns_;
-  snapshot.cycle_overrun_count = cycle_overrun_count_;
-  snapshot.measured_cycle_count = measured_cycle_count_;
-  snapshot.written_command_sequence = written_command_sequence_;
-  snapshot.written_command_hash = written_command_hash_;
-  snapshot.goal_uuid = context.uuid;
-  snapshot.fixed_configuration = core_.fixed_configuration_;
-  snapshot.admittance_enabled = core_.admittance_enabled_;
-  snapshot.admittance_inputs_evaluated = core_.wrench_sample_fresh_;
-  snapshot.velocity_source = static_cast<uint8_t>(core_.velocity_source_);
-  snapshot.reference_acceleration_source =
-    static_cast<uint8_t>(core_.reference_acceleration_source_);
-  snapshot.reference_acceleration_valid = core_.reference_acceleration_valid_;
-  snapshot.stop_phase =
-    core_.state_machine_.state() == admittance_controller::ExecutionState::Stopping
-    ? 1
-    : (core_.state_machine_.state() == admittance_controller::ExecutionState::Fault ? 2 : 0);
-  snapshot.velocity_valid =
-    core_.velocity_source_ != VelocitySource::Unavailable &&
-    core_.actual_velocities_.size() == joint_count;
-  // 导纳偏移只在本次确实生成了导纳候选时有效；否则用 null，不补零。
-  snapshot.admittance_offset_valid =
-    core_.admittance_enabled_ && admittance_candidate_valid &&
-    candidate_point_.positions.size() == joint_count &&
-    candidate_point_.velocities.size() == joint_count;
-  snapshot.admittance_candidate_valid =
-    admittance_candidate_valid &&
-    candidate_point_.positions.size() == joint_count &&
-    candidate_point_.velocities.size() == joint_count &&
-    candidate_point_.accelerations.size() == joint_count;
-  snapshot.admittance_candidate_committed =
-    snapshot.admittance_candidate_valid && admittance_candidate_committed;
-  snapshot.candidate_commit_result = static_cast<uint8_t>(
-    snapshot.admittance_candidate_valid
-    ? (snapshot.admittance_candidate_committed
-    ? CandidateCommitResult::Committed
-    : CandidateCommitResult::Rejected)
-    : CandidateCommitResult::NotApplicable);
-  if (candidate_rejection != nullptr &&
-    candidate_rejection->reason != admittance_controller::StopReason::None)
-  {
-    snapshot.candidate_rejected = true;
-    snapshot.candidate_rejection.reason =
-      static_cast<int32_t>(candidate_rejection->reason);
-    snapshot.candidate_rejection.status =
-      static_cast<int32_t>(candidate_rejection->status);
-    snapshot.candidate_rejection.constraint =
-      static_cast<int32_t>(candidate_rejection->constraint);
-    snapshot.candidate_rejection.joint = candidate_rejection->joint;
-    snapshot.candidate_rejection.component = candidate_rejection->component;
-    snapshot.candidate_rejection.value = candidate_rejection->value;
-    snapshot.candidate_rejection.limit = candidate_rejection->limit;
-    snapshot.candidate_rejection.allowed_lower =
-      candidate_rejection->allowed_lower;
-    snapshot.candidate_rejection.allowed_upper =
-      candidate_rejection->allowed_upper;
-    snapshot.candidate_rejection.required_space =
-      candidate_rejection->required_space;
-    snapshot.candidate_rejection.remaining_space =
-      candidate_rejection->remaining_space;
-  }
-  // 最终命令必须来自“最后成功写入”的快照；拒绝候选周期里 core_.command_positions_
-  // 仍持有未被接受的候选，不能把它当成本周期已写命令。
-  const bool use_written_command =
-    written_command_sequence_ != 0 &&
-    core_.last_commanded_.position.size() == joint_count &&
-    core_.last_commanded_.velocity.size() == joint_count &&
-    core_.last_commanded_.acceleration.size() == joint_count;
-  for (size_t joint = 0; joint < joint_count; ++joint)
-  {
-    // Action desired 保持名义参考；error 使用同一符号约定：
-    // e_path = q_actual - q_nominal。
-    snapshot.desired_position[joint] = core_.reference_positions_[joint];
-    snapshot.desired_velocity[joint] = core_.reference_velocities_[joint];
-    snapshot.actual_position[joint] = core_.feedback_[joint];
-    snapshot.error[joint] = core_.feedback_[joint] - core_.reference_positions_[joint];
-    if (snapshot.velocity_valid)
-    {
-      snapshot.actual_velocity[joint] = core_.actual_velocities_[joint];
-      snapshot.error_velocity[joint] =
-        core_.actual_velocities_[joint] - core_.reference_velocities_[joint];
-    }
-    // 最终命令是“已经成功写入”的命令，不是本周期的候选。
-    snapshot.command_position[joint] = use_written_command
-      ? core_.last_commanded_.position[joint] : core_.command_positions_[joint];
-    snapshot.command_velocity[joint] = use_written_command
-      ? core_.last_commanded_.velocity[joint] : core_.command_velocities_[joint];
-    snapshot.command_acceleration[joint] = use_written_command
-      ? core_.last_commanded_.acceleration[joint] :
-      core_.command_accelerations_[joint];
-    if (snapshot.admittance_candidate_valid)
-    {
-      snapshot.candidate_position[joint] = candidate_point_.positions[joint];
-      snapshot.candidate_velocity[joint] = candidate_point_.velocities[joint];
-      snapshot.candidate_acceleration[joint] =
-        candidate_point_.accelerations[joint];
-    }
-    if (snapshot.admittance_offset_valid)
-    {
-      snapshot.offset_position[joint] =
-        candidate_point_.positions[joint] - core_.reference_positions_[joint];
-      snapshot.offset_velocity[joint] =
-        candidate_point_.velocities[joint] - core_.reference_velocities_[joint];
-    }
-  }
-
-  // 检查/拒绝/停止原因：只复制 POD，不在实时线程构造字符串。
-  if (trace != nullptr)
-  {
-    snapshot.path_check = trace->path_check;
-    snapshot.goal_check = trace->goal_check;
-    snapshot.following_check = trace->following_check;
-    snapshot.completion_check = trace->completion_check;
-    snapshot.worst_joint = trace->check_joint;
-    snapshot.trigger.reason = trace->reason;
-    snapshot.trigger.constraint = trace->check_component;
-    snapshot.trigger.joint = trace->check_joint;
-    snapshot.trigger.value = trace->check_value;
-    snapshot.trigger.limit = trace->check_limit;
-  }
-  // 有完整 FaultDetail 时优先使用它：ExecutionTrace 为了定长记录只保存
-  // 部分字段，且历史字段对 component/constraint 的含义不完全一致。
-  const auto assign_trigger_detail = [&snapshot](
-    const admittance_controller::FaultDetail & detail_value) {
-      snapshot.trigger.reason = static_cast<int32_t>(detail_value.reason);
-      snapshot.trigger.status = static_cast<int32_t>(detail_value.status);
-      snapshot.trigger.constraint = static_cast<int32_t>(detail_value.constraint);
-      snapshot.trigger.joint = detail_value.joint;
-      snapshot.trigger.component = detail_value.component;
-      snapshot.trigger.value = detail_value.value;
-      snapshot.trigger.limit = detail_value.limit;
-      snapshot.trigger.allowed_lower = detail_value.allowed_lower;
-      snapshot.trigger.allowed_upper = detail_value.allowed_upper;
-      snapshot.trigger.required_space = detail_value.required_space;
-      snapshot.trigger.remaining_space = detail_value.remaining_space;
-    };
-  if (context.result_detail.reason != admittance_controller::StopReason::None)
-  {
-    assign_trigger_detail(context.result_detail);
-  }
-  else if (
-    core_.stop_runtime_.task_detail_valid &&
-    core_.stop_runtime_.task_detail.reason != admittance_controller::StopReason::None)
-  {
-    assign_trigger_detail(core_.stop_runtime_.task_detail);
-  }
-  else if (snapshot.candidate_rejected)
-  {
-    assign_trigger_detail(*candidate_rejection);
-  }
-  if (!snapshot.candidate_rejected && candidate_rejection != nullptr)
-  {
-    // 允许调用方传入“原因仍为 None”的详情；不把它标记成拒绝。
-    snapshot.candidate_rejection.joint = candidate_rejection->joint;
-  }
-  snapshot.original_reason = static_cast<int32_t>(context.original_reason);
-  snapshot.stop_requested = core_.stop_runtime_.stop_id != 0;
-  snapshot.stop_confirmed = core_.stop_runtime_.confirmed;
-  snapshot.stop_unconfirmed = context.stop_unconfirmed;
-  snapshot.stop_failure.reason =
-    static_cast<int32_t>(context.stop_failure_reason);
-  snapshot.stop_failure.status =
-    static_cast<int32_t>(context.stop_failure_detail.status);
-  snapshot.stop_failure.constraint =
-    static_cast<int32_t>(context.stop_failure_detail.constraint);
-  snapshot.stop_failure.joint = context.stop_failure_detail.joint;
-  snapshot.stop_failure.component = context.stop_failure_detail.component;
-  snapshot.stop_failure.value = context.stop_failure_detail.value;
-  snapshot.stop_failure.limit = context.stop_failure_detail.limit;
-  snapshot.stop_failure.allowed_lower = context.stop_failure_detail.allowed_lower;
-  snapshot.stop_failure.allowed_upper = context.stop_failure_detail.allowed_upper;
-  snapshot.stop_failure.required_space =
-    context.stop_failure_detail.required_space;
-  snapshot.stop_failure.remaining_space =
-    context.stop_failure_detail.remaining_space;
-  snapshot.goal_motion_parameter_version = context.parameter_version;
-  snapshot.goal_admittance_parameter_version =
-    context.admittance_parameter_version;
-  snapshot.goal_stop_parameter_version = context.stop_parameter_version;
-  const ParameterVersions active_versions = current_parameter_versions();
-  snapshot.active_motion_parameter_version = active_versions.motion;
-  snapshot.active_admittance_parameter_version = active_versions.admittance;
-  snapshot.active_stop_parameter_version = active_versions.stop;
+  // 字符串仍由 ROS 层补齐；核心只负责数值采集、目标身份与提交标记。
   if (core_.wrench_sample_fresh_)
   {
-    // 原始输入与补偿后控制输入分别保存，并各自带自己的坐标系名称。
-    snapshot.raw_wrench_valid = core_.wrench_sample_.raw_valid;
-    snapshot.compensated_wrench_valid = core_.wrench_sample_.compensated_valid;
-    snapshot.raw_wrench = core_.wrench_sample_.raw;
-    snapshot.compensated_wrench = core_.wrench_sample_.compensated;
     copy_frame_name(snapshot.raw_wrench_frame, core_.raw_wrench_frame_);
-    copy_frame_name(snapshot.compensated_wrench_frame, core_.compensated_wrench_frame_);
-    snapshot.external_transform_required = core_.transform_sample_.required;
-    snapshot.external_transform_valid = core_.transform_sample_.valid;
+    copy_frame_name(
+      snapshot.compensated_wrench_frame, core_.compensated_wrench_frame_);
   }
-  if (core_.ft_freshness_fresh_)
-  {
-    snapshot.ft_freshness_available = true;
-    snapshot.ft_freshness_valid = core_.ft_freshness_valid_;
-    snapshot.ft_valid_value = core_.ft_valid_value_;
-    snapshot.ft_age = core_.ft_age_value_;
-    snapshot.ft_sequence = core_.ft_sequence_value_;
-  }
-
-  // 配置身份整个配置期不变；每次快照只做定长复制。
   copy_frame_name(snapshot.configuration_name, configuration_name_);
   copy_frame_name(snapshot.configuration_source, configuration_source_);
   copy_frame_name(snapshot.configuration_session, configuration_session_id_);
@@ -3556,80 +3359,7 @@ void MoonJtacController::capture_feedback_snapshot(
   copy_frame_name(
     snapshot.configuration_source_digest, configuration_source_digest_);
   copy_frame_name(snapshot.configuration_code_version, configuration_code_version_);
-
-  // 逐目标有效容差：默认值与 Action 覆盖已在接收阶段合并为快照。
-  // 这里只按索引复制，不访问参数服务器，也不改变配置摘要。
-  const auto & tolerances = context.tolerances;
-  if (
-    tolerances.path.size() == joint_count &&
-    tolerances.goal.size() == joint_count &&
-    tolerances.following.size() == joint_count &&
-    tolerances.completion.size() == joint_count)
-  {
-    snapshot.goal_tolerances_available = true;
-    snapshot.action_goal_time_tolerance = tolerances.action_goal_time_tolerance;
-    snapshot.effective_completion_timeout = tolerances.completion_timeout;
-    for (size_t joint = 0; joint < joint_count; ++joint)
-    {
-      const auto & path = tolerances.path[joint];
-      const auto & goal_state = tolerances.goal[joint];
-      const auto & following = tolerances.following[joint];
-      const auto & completion = tolerances.completion[joint];
-      snapshot.path_position_tolerance[joint] = path.position.value;
-      snapshot.path_position_tolerance_source[joint] =
-        static_cast<uint8_t>(path.position.source);
-      snapshot.goal_position_tolerance[joint] = goal_state.position.value;
-      snapshot.goal_position_tolerance_source[joint] =
-        static_cast<uint8_t>(goal_state.position.source);
-      snapshot.goal_velocity_tolerance[joint] = goal_state.velocity.value;
-      snapshot.goal_velocity_tolerance_source[joint] =
-        static_cast<uint8_t>(goal_state.velocity.source);
-      snapshot.following_position_tolerance[joint] = following.position.value;
-      snapshot.following_position_tolerance_source[joint] =
-        static_cast<uint8_t>(following.position.source);
-      snapshot.completion_position_tolerance[joint] = completion.position.value;
-      snapshot.completion_position_tolerance_source[joint] =
-        static_cast<uint8_t>(completion.position.source);
-      snapshot.completion_velocity_tolerance[joint] = completion.velocity.value;
-      snapshot.completion_velocity_tolerance_source[joint] =
-        static_cast<uint8_t>(completion.velocity.source);
-      if (path.position.source == ToleranceSource::Action)
-      {
-        ++snapshot.path_action_override_count;
-      }
-      if (
-        goal_state.position.source == ToleranceSource::Action ||
-        goal_state.velocity.source == ToleranceSource::Action)
-      {
-        ++snapshot.goal_action_override_count;
-      }
-    }
-  }
-  // 终态/拒绝事件独立排队：即使周期采样被后续周期覆盖或诊断限频为 0，
-  // 事件仍会逐条交付给非实时侧。事件与采样共用同一份完整快照字段。
-  if (event_kind != DiagnosticEventKind::None)
-  {
-    core_.diagnostic_events_.push(snapshot);
-  }
-  core_.feedback_buffer_.write(snapshot);
-  if (final)
-  {
-    // final 还按槽位独立锁存：即使发布线程慢于更新线程、或下一目标已经
-    // 开始产生周期快照，上一目标的最后一帧仍能交付。
-    latch_final_feedback(slot, snapshot);
-  }
-}
-
-void MoonJtacController::latch_final_feedback(
-  size_t slot, const GoalFeedbackSnapshot & snapshot)
-{
-  if (slot >= GoalLedger::kSlotCount)
-  {
-    return;
-  }
-  core_.final_feedback_slots_[slot] = snapshot;
-  core_.final_feedback_sequences_[slot].store(
-    snapshot.sequence, std::memory_order_release);
+  core_.publish_feedback_snapshot(snapshot);
 }
 
 void MoonJtacController::publish_feedback()

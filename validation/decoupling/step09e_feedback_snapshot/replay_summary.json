@@ -1,0 +1,48 @@
+{
+  "processes": {
+    "process1": {
+      "brake_infeasible": 27,
+      "candidate_limit": 1,
+      "delayed_cancel": 3,
+      "delayed_first_point": 8,
+      "derivative_field_combinations": 6,
+      "dual_instance_interleaving": 11,
+      "endpoint_wait_cancel": 2,
+      "expired_start": 2,
+      "feedback_unavailable": 1,
+      "ft_freeze": 7,
+      "future_start": 4,
+      "nonzero_velocity_cancel": 14,
+      "normal_trajectory": 203,
+      "parameter_version_mismatch": 3,
+      "result_consumer_lag": 3,
+      "stop_confirmation_timeout": 5,
+      "stop_write_failure": 1,
+      "transform_interruption": 7,
+      "write_failure_same_cycle_stop": 2
+    },
+    "process2": {
+      "brake_infeasible": 27,
+      "candidate_limit": 1,
+      "delayed_cancel": 3,
+      "delayed_first_point": 8,
+      "derivative_field_combinations": 6,
+      "dual_instance_interleaving": 11,
+      "endpoint_wait_cancel": 2,
+      "expired_start": 2,
+      "feedback_unavailable": 1,
+      "ft_freeze": 7,
+      "future_start": 4,
+      "nonzero_velocity_cancel": 14,
+      "normal_trajectory": 203,
+      "parameter_version_mismatch": 3,
+      "result_consumer_lag": 3,
+      "stop_confirmation_timeout": 5,
+      "stop_write_failure": 1,
+      "transform_interruption": 7,
+      "write_failure_same_cycle_stop": 2
+    }
+  },
+  "scenario_count": 19,
+  "total_records": 620
+}

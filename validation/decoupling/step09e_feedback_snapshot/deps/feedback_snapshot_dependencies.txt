@@ -1,0 +1,10 @@
+# 9.5 反馈快照与 final 锁存的依赖说明
+
+- `JtacCore` 新增纯方法 `fill_feedback_snapshot()`、
+  `publish_feedback_snapshot()`、`latch_final_feedback()`，只使用项目内纯
+  类型、`GoalContext`、`ExecutionTrace`、`GoalFeedbackSnapshot` 和定长数组。
+- 新增核心候选缓冲 `admittance_candidate_`，配置期预分配；周期内只复制数值。
+- ROS 层仍负责配置身份/frame 字符串复制、JSON/日志格式化、Action feedback
+  与话题发布/限频；没有新增 ROS 消息类型或发布路径。
+- 未新增 CMake 目标、源文件、第三方库或实时分配。
+- 普通 CMake 与 ROS 构建均包含改动后的 `jtac_core.cpp`；冻结回放基线未修改。

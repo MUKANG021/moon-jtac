@@ -352,6 +352,12 @@ void JtacCore::allocate_buffers(size_t joint_count)
   last_commanded_.position_available = true;
   last_commanded_.velocity_available = true;
   last_commanded_.acceleration_available = true;
+  admittance_candidate_.position.assign(joint_count, 0.0);
+  admittance_candidate_.velocity.assign(joint_count, 0.0);
+  admittance_candidate_.acceleration.assign(joint_count, 0.0);
+  admittance_candidate_.position_available = true;
+  admittance_candidate_.velocity_available = true;
+  admittance_candidate_.acceleration_available = true;
   zero_velocity_.assign(joint_count, 0.0);
   zero_acceleration_.assign(joint_count, 0.0);
   last_written_positions_.assign(joint_count, 0.0);
@@ -386,6 +392,7 @@ void JtacCore::reset_allocated_buffers()
   command_velocities_.clear();
   command_accelerations_.clear();
   last_commanded_ = admittance_controller::JointCommand{};
+  admittance_candidate_ = admittance_controller::JointCommand{};
   zero_velocity_.clear();
   zero_acceleration_.clear();
   last_written_positions_.clear();
@@ -1292,6 +1299,311 @@ bool JtacCore::takeover_state_stationary() const
     }
   }
   return true;
+}
+
+bool JtacCore::fill_feedback_snapshot(
+  GoalFeedbackSnapshot & snapshot, const FeedbackSnapshotInput & input)
+{
+  if (input.context == nullptr)
+  {
+    return false;
+  }
+  const GoalContext & context = *input.context;
+  const size_t joint_count = joint_names_.size();
+  if (
+    input.slot == GoalLedger::kInvalidSlot ||
+    joint_count > kMaxFeedbackJoints ||
+    feedback_.size() != joint_count ||
+    reference_positions_.size() != joint_count ||
+    reference_velocities_.size() != joint_count ||
+    command_positions_.size() != joint_count ||
+    command_velocities_.size() != joint_count ||
+    command_accelerations_.size() != joint_count)
+  {
+    return false;
+  }
+
+  // 只在核心栈上组装；写缓冲后消费者拿到完整副本，不分配、不发布。
+  snapshot = GoalFeedbackSnapshot{};
+  snapshot.sequence = next_feedback_sequence_++;
+  snapshot.slot = input.slot;
+  snapshot.goal_id = context.goal_id;
+  snapshot.execution_generation = context.execution_generation;
+  snapshot.trajectory_time = context.trajectory_time;
+  snapshot.segment_index = context.segment_index;
+  snapshot.joint_count = joint_count;
+  snapshot.goal_phase = static_cast<uint8_t>(context.phase);
+  snapshot.execution_state = static_cast<uint8_t>(state_machine_.state());
+  snapshot.final = input.final;
+  snapshot.event = input.event_kind != DiagnosticEventKind::None;
+  snapshot.event_kind = static_cast<uint8_t>(input.event_kind);
+  snapshot.outcome = static_cast<uint8_t>(context.outcome);
+  snapshot.diagnostic_event_drops = diagnostic_events_.dropped();
+  snapshot.cycle_sequence = input.cycle_sequence;
+  snapshot.control_time_ns = current_cycle_time_ns_;
+  snapshot.cycle_compute_ns = input.cycle_compute_ns;
+  snapshot.cycle_compute_max_ns = input.cycle_compute_max_ns;
+  snapshot.cycle_overrun_count = input.cycle_overrun_count;
+  snapshot.measured_cycle_count = input.measured_cycle_count;
+  snapshot.written_command_sequence = input.written_command_sequence;
+  snapshot.written_command_hash = input.written_command_hash;
+  snapshot.goal_uuid = context.uuid;
+  snapshot.fixed_configuration = fixed_configuration_;
+  snapshot.admittance_enabled = admittance_enabled_;
+  snapshot.admittance_inputs_evaluated = wrench_sample_fresh_;
+  snapshot.velocity_source = static_cast<uint8_t>(velocity_source_);
+  snapshot.reference_acceleration_source =
+    static_cast<uint8_t>(reference_acceleration_source_);
+  snapshot.reference_acceleration_valid = reference_acceleration_valid_;
+  snapshot.stop_phase =
+    state_machine_.state() == admittance_controller::ExecutionState::Stopping ?
+    1 :
+    (state_machine_.state() == admittance_controller::ExecutionState::Fault ? 2 : 0);
+  snapshot.velocity_valid =
+    velocity_source_ != VelocitySource::Unavailable &&
+    actual_velocities_.size() == joint_count;
+  const bool candidate_available =
+    admittance_candidate_.position.size() == joint_count &&
+    admittance_candidate_.velocity.size() == joint_count &&
+    admittance_candidate_.acceleration.size() == joint_count;
+  snapshot.admittance_offset_valid =
+    admittance_enabled_ && input.admittance_candidate_valid &&
+    admittance_candidate_.position.size() == joint_count &&
+    admittance_candidate_.velocity.size() == joint_count;
+  snapshot.admittance_candidate_valid =
+    input.admittance_candidate_valid && candidate_available;
+  snapshot.admittance_candidate_committed =
+    snapshot.admittance_candidate_valid && input.admittance_candidate_committed;
+  snapshot.candidate_commit_result = static_cast<uint8_t>(
+    snapshot.admittance_candidate_valid ?
+    (snapshot.admittance_candidate_committed ?
+    CandidateCommitResult::Committed : CandidateCommitResult::Rejected) :
+    CandidateCommitResult::NotApplicable);
+  if (
+    input.candidate_rejection != nullptr &&
+    input.candidate_rejection->reason != admittance_controller::StopReason::None)
+  {
+    snapshot.candidate_rejected = true;
+    const auto & rejection = *input.candidate_rejection;
+    snapshot.candidate_rejection.reason = static_cast<int32_t>(rejection.reason);
+    snapshot.candidate_rejection.status = static_cast<int32_t>(rejection.status);
+    snapshot.candidate_rejection.constraint =
+      static_cast<int32_t>(rejection.constraint);
+    snapshot.candidate_rejection.joint = rejection.joint;
+    snapshot.candidate_rejection.component = rejection.component;
+    snapshot.candidate_rejection.value = rejection.value;
+    snapshot.candidate_rejection.limit = rejection.limit;
+    snapshot.candidate_rejection.allowed_lower = rejection.allowed_lower;
+    snapshot.candidate_rejection.allowed_upper = rejection.allowed_upper;
+    snapshot.candidate_rejection.required_space = rejection.required_space;
+    snapshot.candidate_rejection.remaining_space = rejection.remaining_space;
+  }
+  const bool use_written_command =
+    input.written_command_sequence != 0 &&
+    last_commanded_.position.size() == joint_count &&
+    last_commanded_.velocity.size() == joint_count &&
+    last_commanded_.acceleration.size() == joint_count;
+  for (size_t joint = 0; joint < joint_count; ++joint)
+  {
+    snapshot.desired_position[joint] = reference_positions_[joint];
+    snapshot.desired_velocity[joint] = reference_velocities_[joint];
+    snapshot.actual_position[joint] = feedback_[joint];
+    snapshot.error[joint] = feedback_[joint] - reference_positions_[joint];
+    if (snapshot.velocity_valid)
+    {
+      snapshot.actual_velocity[joint] = actual_velocities_[joint];
+      snapshot.error_velocity[joint] =
+        actual_velocities_[joint] - reference_velocities_[joint];
+    }
+    snapshot.command_position[joint] = use_written_command ?
+      last_commanded_.position[joint] : command_positions_[joint];
+    snapshot.command_velocity[joint] = use_written_command ?
+      last_commanded_.velocity[joint] : command_velocities_[joint];
+    snapshot.command_acceleration[joint] = use_written_command ?
+      last_commanded_.acceleration[joint] : command_accelerations_[joint];
+    if (snapshot.admittance_candidate_valid)
+    {
+      snapshot.candidate_position[joint] =
+        admittance_candidate_.position[joint];
+      snapshot.candidate_velocity[joint] =
+        admittance_candidate_.velocity[joint];
+      snapshot.candidate_acceleration[joint] =
+        admittance_candidate_.acceleration[joint];
+    }
+    if (snapshot.admittance_offset_valid)
+    {
+      snapshot.offset_position[joint] =
+        admittance_candidate_.position[joint] - reference_positions_[joint];
+      snapshot.offset_velocity[joint] =
+        admittance_candidate_.velocity[joint] - reference_velocities_[joint];
+    }
+  }
+
+  if (input.trace != nullptr)
+  {
+    snapshot.path_check = input.trace->path_check;
+    snapshot.goal_check = input.trace->goal_check;
+    snapshot.following_check = input.trace->following_check;
+    snapshot.completion_check = input.trace->completion_check;
+    snapshot.worst_joint = input.trace->check_joint;
+    snapshot.trigger.reason = input.trace->reason;
+    snapshot.trigger.constraint = input.trace->check_component;
+    snapshot.trigger.joint = input.trace->check_joint;
+    snapshot.trigger.value = input.trace->check_value;
+    snapshot.trigger.limit = input.trace->check_limit;
+  }
+  const auto assign_trigger_detail = [&snapshot](
+    const admittance_controller::FaultDetail & detail_value) {
+      snapshot.trigger.reason = static_cast<int32_t>(detail_value.reason);
+      snapshot.trigger.status = static_cast<int32_t>(detail_value.status);
+      snapshot.trigger.constraint = static_cast<int32_t>(detail_value.constraint);
+      snapshot.trigger.joint = detail_value.joint;
+      snapshot.trigger.component = detail_value.component;
+      snapshot.trigger.value = detail_value.value;
+      snapshot.trigger.limit = detail_value.limit;
+      snapshot.trigger.allowed_lower = detail_value.allowed_lower;
+      snapshot.trigger.allowed_upper = detail_value.allowed_upper;
+      snapshot.trigger.required_space = detail_value.required_space;
+      snapshot.trigger.remaining_space = detail_value.remaining_space;
+    };
+  if (context.result_detail.reason != admittance_controller::StopReason::None)
+  {
+    assign_trigger_detail(context.result_detail);
+  }
+  else if (
+    stop_runtime_.task_detail_valid &&
+    stop_runtime_.task_detail.reason != admittance_controller::StopReason::None)
+  {
+    assign_trigger_detail(stop_runtime_.task_detail);
+  }
+  else if (snapshot.candidate_rejected)
+  {
+    assign_trigger_detail(*input.candidate_rejection);
+  }
+  if (!snapshot.candidate_rejected && input.candidate_rejection != nullptr)
+  {
+    snapshot.candidate_rejection.joint = input.candidate_rejection->joint;
+  }
+  snapshot.original_reason = static_cast<int32_t>(context.original_reason);
+  snapshot.stop_requested = stop_runtime_.stop_id != 0;
+  snapshot.stop_confirmed = stop_runtime_.confirmed;
+  snapshot.stop_unconfirmed = context.stop_unconfirmed;
+  snapshot.stop_failure.reason =
+    static_cast<int32_t>(context.stop_failure_reason);
+  snapshot.stop_failure.status =
+    static_cast<int32_t>(context.stop_failure_detail.status);
+  snapshot.stop_failure.constraint =
+    static_cast<int32_t>(context.stop_failure_detail.constraint);
+  snapshot.stop_failure.joint = context.stop_failure_detail.joint;
+  snapshot.stop_failure.component = context.stop_failure_detail.component;
+  snapshot.stop_failure.value = context.stop_failure_detail.value;
+  snapshot.stop_failure.limit = context.stop_failure_detail.limit;
+  snapshot.stop_failure.allowed_lower = context.stop_failure_detail.allowed_lower;
+  snapshot.stop_failure.allowed_upper = context.stop_failure_detail.allowed_upper;
+  snapshot.stop_failure.required_space =
+    context.stop_failure_detail.required_space;
+  snapshot.stop_failure.remaining_space =
+    context.stop_failure_detail.remaining_space;
+  snapshot.goal_motion_parameter_version = context.parameter_version;
+  snapshot.goal_admittance_parameter_version =
+    context.admittance_parameter_version;
+  snapshot.goal_stop_parameter_version = context.stop_parameter_version;
+  snapshot.active_motion_parameter_version =
+    parameter_version_.load(std::memory_order_acquire);
+  snapshot.active_admittance_parameter_version =
+    admittance_parameter_version_.load(std::memory_order_acquire);
+  snapshot.active_stop_parameter_version =
+    stop_parameter_version_.load(std::memory_order_acquire);
+  if (wrench_sample_fresh_)
+  {
+    snapshot.raw_wrench_valid = wrench_sample_.raw_valid;
+    snapshot.compensated_wrench_valid = wrench_sample_.compensated_valid;
+    snapshot.raw_wrench = wrench_sample_.raw;
+    snapshot.compensated_wrench = wrench_sample_.compensated;
+    snapshot.external_transform_required = transform_sample_.required;
+    snapshot.external_transform_valid = transform_sample_.valid;
+  }
+  if (ft_freshness_fresh_)
+  {
+    snapshot.ft_freshness_available = true;
+    snapshot.ft_freshness_valid = ft_freshness_valid_;
+    snapshot.ft_valid_value = ft_valid_value_;
+    snapshot.ft_age = ft_age_value_;
+    snapshot.ft_sequence = ft_sequence_value_;
+  }
+
+  const auto & tolerances = context.tolerances;
+  if (
+    tolerances.path.size() == joint_count &&
+    tolerances.goal.size() == joint_count &&
+    tolerances.following.size() == joint_count &&
+    tolerances.completion.size() == joint_count)
+  {
+    snapshot.goal_tolerances_available = true;
+    snapshot.action_goal_time_tolerance = tolerances.action_goal_time_tolerance;
+    snapshot.effective_completion_timeout = tolerances.completion_timeout;
+    for (size_t joint = 0; joint < joint_count; ++joint)
+    {
+      const auto & path = tolerances.path[joint];
+      const auto & goal_state = tolerances.goal[joint];
+      const auto & following = tolerances.following[joint];
+      const auto & completion = tolerances.completion[joint];
+      snapshot.path_position_tolerance[joint] = path.position.value;
+      snapshot.path_position_tolerance_source[joint] =
+        static_cast<uint8_t>(path.position.source);
+      snapshot.goal_position_tolerance[joint] = goal_state.position.value;
+      snapshot.goal_position_tolerance_source[joint] =
+        static_cast<uint8_t>(goal_state.position.source);
+      snapshot.goal_velocity_tolerance[joint] = goal_state.velocity.value;
+      snapshot.goal_velocity_tolerance_source[joint] =
+        static_cast<uint8_t>(goal_state.velocity.source);
+      snapshot.following_position_tolerance[joint] = following.position.value;
+      snapshot.following_position_tolerance_source[joint] =
+        static_cast<uint8_t>(following.position.source);
+      snapshot.completion_position_tolerance[joint] = completion.position.value;
+      snapshot.completion_position_tolerance_source[joint] =
+        static_cast<uint8_t>(completion.position.source);
+      snapshot.completion_velocity_tolerance[joint] = completion.velocity.value;
+      snapshot.completion_velocity_tolerance_source[joint] =
+        static_cast<uint8_t>(completion.velocity.source);
+      if (path.position.source == ToleranceSource::Action)
+      {
+        ++snapshot.path_action_override_count;
+      }
+      if (
+        goal_state.position.source == ToleranceSource::Action ||
+        goal_state.velocity.source == ToleranceSource::Action)
+      {
+        ++snapshot.goal_action_override_count;
+      }
+    }
+  }
+  return true;
+}
+
+void JtacCore::publish_feedback_snapshot(const GoalFeedbackSnapshot & snapshot)
+{
+  if (snapshot.event)
+  {
+    diagnostic_events_.push(snapshot);
+  }
+  feedback_buffer_.write(snapshot);
+  if (snapshot.final)
+  {
+    latch_final_feedback(snapshot.slot, snapshot);
+  }
+}
+
+void JtacCore::latch_final_feedback(
+  size_t slot, const GoalFeedbackSnapshot & snapshot)
+{
+  if (slot >= GoalLedger::kSlotCount)
+  {
+    return;
+  }
+  final_feedback_slots_[slot] = snapshot;
+  final_feedback_sequences_[slot].store(
+    snapshot.sequence, std::memory_order_release);
 }
 
 void JtacCore::publish_takeover_state()
