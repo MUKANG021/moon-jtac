@@ -43,6 +43,18 @@ target_include_directories(jtac_portable_trajectory PUBLIC
 set_target_properties(jtac_portable_trajectory PROPERTIES POSITION_INDEPENDENT_CODE ON)
 target_link_libraries(jtac_portable_trajectory PUBLIC jtac_portable_execution)
 
+# 纯 JtacCore：生命周期、输入管理与预分配运行状态。
+add_library(jtac_portable_core STATIC
+  "${moon_source}/src/jtac_core.cpp")
+target_compile_features(jtac_portable_core PUBLIC cxx_std_17)
+target_include_directories(jtac_portable_core PUBLIC
+  "${admittance_source}/include"
+  "${moon_source}/include")
+set_target_properties(jtac_portable_core PROPERTIES POSITION_INDEPENDENT_CODE ON)
+target_link_libraries(jtac_portable_core PUBLIC
+  jtac_portable_trajectory
+  Eigen3::Eigen)
+
 # 纯类型头编译边界：不链接旧包，也不暴露任何 ROS 头路径。
 # 若纯头意外包含 ROS，本目标在普通 CMake 构建中直接失败。
 add_library(jtac_pure_types_compile_check OBJECT
@@ -76,4 +88,9 @@ if(BUILD_TESTING)
     jtac_portable_trajectory jtac_portable_execution
     GTest::gtest_main Threads::Threads)
   add_test(NAME goal_management_pure COMMAND test_goal_management_pure)
+  add_executable(test_jtac_core_pure
+    "${moon_source}/test/test_jtac_core_pure.cpp")
+  target_link_libraries(test_jtac_core_pure PRIVATE
+    jtac_portable_core GTest::gtest_main Threads::Threads)
+  add_test(NAME jtac_core_pure COMMAND test_jtac_core_pure)
 endif()

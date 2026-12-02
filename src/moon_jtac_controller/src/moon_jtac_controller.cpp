@@ -15,6 +15,7 @@
 #include "moon_jtac_controller/moon_jtac_controller.hpp"
 
 #include "moon_jtac_controller/admittance_input_ros.hpp"
+#include "moon_jtac_controller/configuration_adapter_ros.hpp"
 #include "moon_jtac_controller/goal_management.hpp"
 #include "moon_jtac_controller/result_mapping.hpp"
 #include "moon_jtac_controller/ros_conversions.hpp"
@@ -40,9 +41,29 @@ namespace moon_jtac_controller
 {
 namespace
 {
-bool limit_array_valid(const std::vector<double> & values, size_t joint_count)
+const char * configuration_stage_name(ConfigurationStage stage)
 {
-  return values.empty() || values.size() == joint_count;
+  switch (stage)
+  {
+    case ConfigurationStage::Structure:
+      return "structure";
+    case ConfigurationStage::Trajectory:
+      return "trajectory";
+    case ConfigurationStage::Tolerances:
+      return "tolerances";
+    case ConfigurationStage::Timing:
+      return "timing";
+    case ConfigurationStage::Stop:
+      return "stop";
+    case ConfigurationStage::Ft:
+      return "ft";
+    case ConfigurationStage::Admittance:
+      return "admittance";
+    case ConfigurationStage::Kinematics:
+      return "kinematics";
+    default:
+      return "unknown";
+  }
 }
 
 /// 定长快照中的 frame 名称：截断并保证 NUL 结尾，不分配内存。
@@ -58,43 +79,6 @@ bool all_finite(const std::vector<double> & values)
 {
   return std::all_of(
     values.begin(), values.end(), [](double value) { return std::isfinite(value); });
-}
-
-bool finite_nonnegative(double value)
-{
-  return std::isfinite(value) && value >= 0.0;
-}
-
-bool optional_joint_array_valid(
-  const std::vector<double> & values, size_t joint_count)
-{
-  if (!values.empty() && values.size() != joint_count)
-  {
-    return false;
-  }
-  return std::all_of(values.begin(), values.end(), finite_nonnegative);
-}
-
-bool tolerance_parameters_valid(const Params & params, size_t joint_count)
-{
-  return finite_nonnegative(params.default_path_position_tolerance) &&
-         finite_nonnegative(params.default_goal_position_tolerance) &&
-         finite_nonnegative(params.default_goal_velocity_tolerance) &&
-         finite_nonnegative(params.following_position_tolerance) &&
-         finite_nonnegative(params.completion_position_tolerance) &&
-         finite_nonnegative(params.completion_velocity_tolerance) &&
-         optional_joint_array_valid(
-           params.default_path_position_tolerance_per_joint, joint_count) &&
-         optional_joint_array_valid(
-           params.default_goal_position_tolerance_per_joint, joint_count) &&
-         optional_joint_array_valid(
-           params.default_goal_velocity_tolerance_per_joint, joint_count) &&
-         optional_joint_array_valid(
-           params.following_position_tolerance_per_joint, joint_count) &&
-         optional_joint_array_valid(
-           params.completion_position_tolerance_per_joint, joint_count) &&
-         optional_joint_array_valid(
-           params.completion_velocity_tolerance_per_joint, joint_count);
 }
 
 void assign_stop_generator_failure(
@@ -124,22 +108,6 @@ void assign_stop_generator_failure(
       detail.status = admittance_controller::CheckStatus::Pass;
       break;
   }
-}
-
-bool timing_parameters_valid(const Params & params)
-{
-  // 周期边界与超时都按“0 表示不启用”处理，但数值本身必须有限且非负。
-  return finite_nonnegative(params.start_position_tolerance) &&
-         finite_nonnegative(params.start_velocity_tolerance) &&
-         finite_nonnegative(params.goal_start_lateness_tolerance) &&
-         finite_nonnegative(params.endpoint_velocity_tolerance) &&
-         finite_nonnegative(params.control_period.min) &&
-         finite_nonnegative(params.control_period.max) &&
-         finite_nonnegative(params.goal_completion_timeout) &&
-         finite_nonnegative(params.feedback_rate_hz) &&
-         finite_nonnegative(params.diagnostic_rate_hz) &&
-         !(params.control_period.min > 0.0 && params.control_period.max > 0.0 &&
-           params.control_period.min > params.control_period.max);
 }
 
 std::string json_escape_text(const std::string & value)
@@ -324,7 +292,6 @@ controller_interface::CallbackReturn MoonJtacController::on_init()
         &MoonJtacController::on_parameter_set, this, std::placeholders::_1));
     parameter_handler_ = std::make_shared<ParamListener>(get_node());
     params_ = parameter_handler_->get_params();
-    fixed_configuration_ = params_.fixed_configuration;
   }
   catch (const std::exception & exception)
   {
@@ -394,85 +361,33 @@ controller_interface::CallbackReturn MoonJtacController::on_init()
     return controller_interface::CallbackReturn::ERROR;
   }
 
-  const size_t joint_count = joint_names_.size();
-  limits_.min_position = params_.position_min;
-  limits_.max_position = params_.position_max;
-  limits_.max_velocity = params_.max_velocity;
-  limits_.max_acceleration = params_.max_acceleration;
-  if (
-    !limit_array_valid(limits_.min_position, joint_count) ||
-    !limit_array_valid(limits_.max_position, joint_count) ||
-    !limit_array_valid(limits_.max_velocity, joint_count) ||
-    !limit_array_valid(limits_.max_acceleration, joint_count))
-  {
-    RCLCPP_ERROR(get_node()->get_logger(), "关节限值数组长度必须为空或等于关节数");
-    return controller_interface::CallbackReturn::ERROR;
-  }
-  if (
-    params_.max_trajectory_points <= 0 ||
-    !std::isfinite(params_.max_trajectory_duration) ||
-    params_.max_trajectory_duration <= 0.0)
-  {
-    RCLCPP_ERROR(get_node()->get_logger(), "轨迹点数和时长上限必须为正");
-    return controller_interface::CallbackReturn::ERROR;
-  }
-  if (!timing_parameters_valid(params_))
-  {
-    RCLCPP_ERROR(get_node()->get_logger(), "起点容差、控制周期或等待超时参数非法");
-    return controller_interface::CallbackReturn::ERROR;
-  }
-  if (!tolerance_parameters_valid(params_, joint_names_.size()))
+  // 纯配置只有一份校验：ROS 参数先转成纯输入，再由同一份纯解析器校验。
+  // 此阶段不写核心运行状态；on_configure 会重新读取并交给核心。
+  JtacConfiguration init_configuration;
+  ConfigurationError configuration_error;
+  if (!load_jtac_configuration(
+        params_, nullptr, ParameterVersions{}, init_configuration,
+        configuration_error, "", true))
   {
     RCLCPP_ERROR(
-      get_node()->get_logger(),
-      "路径/目标/跟随/收尾容差参数非法或逐关节数组长度不匹配");
+      get_node()->get_logger(), "配置校验失败 [%s] %s: %s",
+      configuration_stage_name(configuration_error.stage),
+      configuration_error.field.c_str(), configuration_error.reason.c_str());
     return controller_interface::CallbackReturn::ERROR;
-  }
-  limits_.max_points = static_cast<size_t>(params_.max_trajectory_points);
-  limits_.max_duration = params_.max_trajectory_duration;
-  limits_.endpoint_velocity_tolerance = params_.endpoint_velocity_tolerance;
-  start_position_tolerance_ = params_.start_position_tolerance;
-  start_velocity_tolerance_ = params_.start_velocity_tolerance;
-  goal_start_lateness_tolerance_ = params_.goal_start_lateness_tolerance;
-  control_period_min_ = params_.control_period.min;
-  control_period_max_ = params_.control_period.max;
-  goal_completion_timeout_ = params_.goal_completion_timeout;
-  update_tolerance_defaults();
-  update_command_limits();
-  if (!resolve_stop_parameters() || !stop_generator_.configure(joint_names_.size()))
-  {
-    RCLCPP_ERROR(get_node()->get_logger(), "停止参数非法或停止生成器配置失败");
-    return controller_interface::CallbackReturn::ERROR;
-  }
-  if (!stop_configured_)
-  {
-    RCLCPP_WARN(
-      get_node()->get_logger(),
-      "未配置 stop.stop_deceleration：不具备软件受控停止能力，"
-      "取消/超限/计算失败将进入 Fault");
   }
 
   // 导纳可选：关闭时不声明任何 admittance_controller.* 参数，也不认领 FT 接口。
-  admittance_enabled_ = params_.enable_admittance;
+  if (init_configuration.enable_admittance)
   {
-    std::string ft_error;
-    if (!resolve_ft_input_parameters(ft_error))
-    {
-      RCLCPP_ERROR(get_node()->get_logger(), "FT 输入/退出参数非法: %s", ft_error.c_str());
-      return controller_interface::CallbackReturn::ERROR;
-    }
-  }
-  if (admittance_enabled_)
-  {
-    admittance_input_ = create_admittance_input();
-    if (admittance_input_ == nullptr)
+    core_.admittance_input_ = create_admittance_input();
+    if (core_.admittance_input_ == nullptr)
     {
       RCLCPP_ERROR(get_node()->get_logger(), "导纳已启用，但导纳规则/参数创建失败");
       return controller_interface::CallbackReturn::ERROR;
     }
-    const auto & ft_name = admittance_input_->ft_sensor_name();
+    const auto & ft_name = core_.admittance_input_->ft_sensor_name();
     ft_sensor_name_ = ft_name;
-    if (force_exit_enabled_ && ft_name.empty())
+    if (init_configuration.ft.force_exit_enabled && ft_name.empty())
     {
       RCLCPP_ERROR(
         get_node()->get_logger(),
@@ -499,73 +414,6 @@ controller_interface::CallbackReturn MoonJtacController::on_init()
   }
 
   return controller_interface::CallbackReturn::SUCCESS;
-}
-
-bool MoonJtacController::resolve_ft_input_parameters(std::string & error)
-{
-  error.clear();
-  ft_freshness_max_age_ = params_.ft_freshness_max_age;
-  if (!std::isfinite(ft_freshness_max_age_) || ft_freshness_max_age_ <= 0.0)
-  {
-    error = "ft_freshness_max_age 必须是有限正数";
-    return false;
-  }
-
-  const auto read_thresholds = [&error](
-    const std::vector<double> & values, std::array<double, 3> & thresholds,
-    const char * name) {
-    thresholds.fill(0.0);
-    if (values.empty())
-    {
-      return true;
-    }
-    if (values.size() != thresholds.size())
-    {
-      error = std::string(name) + " 必须为空或恰好 3 项（x,y,z）";
-      return false;
-    }
-    for (size_t index = 0; index < values.size(); ++index)
-    {
-      if (!std::isfinite(values[index]) || values[index] < 0.0)
-      {
-        error = std::string(name) + " 每项必须是有限非负数";
-        return false;
-      }
-      thresholds[index] = values[index];
-    }
-    return true;
-  };
-  if (
-    !read_thresholds(
-      params_.force_exit.max_force, force_exit_max_force_,
-      "force_exit.max_force") ||
-    !read_thresholds(
-      params_.force_exit.max_torque, force_exit_max_torque_,
-      "force_exit.max_torque"))
-  {
-    return false;
-  }
-  force_exit_enabled_ = params_.force_exit.enabled;
-  if (force_exit_enabled_ && !admittance_enabled_)
-  {
-    error = "force_exit.enabled 需要 enable_admittance=true 和有效 FT 输入";
-    return false;
-  }
-  if (force_exit_enabled_)
-  {
-    const bool any_force = std::any_of(
-      force_exit_max_force_.begin(), force_exit_max_force_.end(),
-      [](double value) { return value > 0.0; });
-    const bool any_torque = std::any_of(
-      force_exit_max_torque_.begin(), force_exit_max_torque_.end(),
-      [](double value) { return value > 0.0; });
-    if (!any_force && !any_torque)
-    {
-      error = "force_exit.enabled 但所有力/力矩阈值均为 0，不能形成退出条件";
-      return false;
-    }
-  }
-  return true;
 }
 
 bool MoonJtacController::assign_ft_interfaces(std::string & error)
@@ -605,125 +453,43 @@ bool MoonJtacController::assign_ft_interfaces(std::string & error)
   RCLCPP_INFO(
     get_node()->get_logger(),
     "JTAC FT 有效性接口: %s/valid, /age (上限 %.3f s), /sequence",
-    ft_sensor_name_.c_str(), ft_freshness_max_age_);
+    ft_sensor_name_.c_str(), core_.ft_freshness_max_age_);
   return true;
 }
 
 bool MoonJtacController::read_ft_freshness(
   admittance_controller::FaultDetail & detail)
 {
-  detail = admittance_controller::FaultDetail{};
-  ft_freshness_fresh_ = true;
-  ft_freshness_valid_ = false;
-  ft_valid_value_ = 0.0;
-  ft_age_value_ = -1.0;
-  ft_sequence_value_ = -1.0;
-  if (!ft_valid_state_ || !ft_age_state_ || !ft_sequence_state_)
+  // 封装只读取硬件接口并标记来源；尺寸/有限性/新鲜度规则由核心判定。
+  FtFreshnessSample sample;
+  sample.valid_present = ft_valid_state_.has_value();
+  sample.age_present = ft_age_state_.has_value();
+  sample.sequence_present = ft_sequence_state_.has_value();
+  if (sample.valid_present)
   {
-    detail.reason = admittance_controller::StopReason::FtInputInvalid;
-    detail.status = admittance_controller::CheckStatus::NotReady;
-    detail.value = 0.0;
-    detail.limit = ft_freshness_max_age_;
-    return false;
+    sample.valid = ft_valid_state_->get().get_value();
   }
-  ft_valid_value_ = ft_valid_state_->get().get_value();
-  ft_age_value_ = ft_age_state_->get().get_value();
-  ft_sequence_value_ = ft_sequence_state_->get().get_value();
-  if (
-    !std::isfinite(ft_valid_value_) || !std::isfinite(ft_age_value_) ||
-    !std::isfinite(ft_sequence_value_))
+  if (sample.age_present)
   {
-    detail.reason = admittance_controller::StopReason::FtInputInvalid;
-    detail.status = admittance_controller::CheckStatus::NotReady;
-    detail.value = ft_valid_value_;
-    detail.limit = ft_freshness_max_age_;
-    return false;
+    sample.age = ft_age_state_->get().get_value();
   }
-  // valid 非 1 明确表示硬件已判定无效；未知年龄(-1) 也不能当作已验证有效。
-  if (ft_valid_value_ < 0.5)
+  if (sample.sequence_present)
   {
-    detail.reason = admittance_controller::StopReason::FtInputInvalid;
-    detail.status = admittance_controller::CheckStatus::NotReady;
-    detail.value = ft_valid_value_;
-    detail.limit = 1.0;
-    return false;
+    sample.sequence = ft_sequence_state_->get().get_value();
   }
-  if (ft_age_value_ < 0.0)
+  sample.values_finite =
+    std::isfinite(sample.valid) && std::isfinite(sample.age) &&
+    std::isfinite(sample.sequence);
+  // 三个接口由硬件显式提供；缺失时来源保持 Unknown，不能伪造序列。
+  sample.freshness = (
+    sample.valid_present && sample.age_present && sample.sequence_present)
+    ? FreshnessEvidence::Hardware : FreshnessEvidence::Unknown;
+  sample.has_sequence = sample.sequence_present && sample.values_finite;
+  if (sample.has_sequence && sample.sequence >= 0.0)
   {
-    detail.reason = admittance_controller::StopReason::FtInputInvalid;
-    detail.status = admittance_controller::CheckStatus::NotReady;
-    detail.value = ft_age_value_;
-    detail.limit = ft_freshness_max_age_;
-    return false;
+    sample.sequence_number = static_cast<uint64_t>(sample.sequence);
   }
-  if (ft_age_value_ > ft_freshness_max_age_)
-  {
-    detail.reason = admittance_controller::StopReason::FtInputInvalid;
-    detail.status = admittance_controller::CheckStatus::NotReady;
-    detail.value = ft_age_value_;
-    detail.limit = ft_freshness_max_age_;
-    return false;
-  }
-  if (ft_sequence_value_ < 0.0)
-  {
-    detail.reason = admittance_controller::StopReason::FtInputInvalid;
-    detail.status = admittance_controller::CheckStatus::NotReady;
-    detail.value = ft_sequence_value_;
-    detail.limit = 0.0;
-    return false;
-  }
-  ft_freshness_valid_ = true;
-  return true;
-}
-
-bool MoonJtacController::check_force_exit(
-  const AdmittanceWrenchSample & sample,
-  admittance_controller::FaultDetail & detail) const
-{
-  detail = admittance_controller::FaultDetail{};
-  if (!force_exit_enabled_)
-  {
-    return true;
-  }
-  // 只比较重力补偿、指数滤波后的 base 系控制输入；没有有效补偿值时不
-  // 把原始读数当作控制输入，也不跳过退出条件。
-  if (!sample.compensated_valid)
-  {
-    detail.reason = admittance_controller::StopReason::FtInputInvalid;
-    detail.status = admittance_controller::CheckStatus::NotReady;
-    detail.value = 0.0;
-    detail.limit = 0.0;
-    return false;
-  }
-  for (size_t axis = 0; axis < 3; ++axis)
-  {
-    const double limit = force_exit_max_force_[axis];
-    const double value = std::abs(sample.compensated[axis]);
-    if (limit > 0.0 && value > limit)
-    {
-      detail.reason = admittance_controller::StopReason::ForceLimit;
-      detail.status = admittance_controller::CheckStatus::ConstraintViolation;
-      detail.component = static_cast<int>(axis);
-      detail.value = value;
-      detail.limit = limit;
-      return false;
-    }
-  }
-  for (size_t axis = 0; axis < 3; ++axis)
-  {
-    const double limit = force_exit_max_torque_[axis];
-    const double value = std::abs(sample.compensated[3 + axis]);
-    if (limit > 0.0 && value > limit)
-    {
-      detail.reason = admittance_controller::StopReason::ForceLimit;
-      detail.status = admittance_controller::CheckStatus::ConstraintViolation;
-      detail.component = static_cast<int>(3 + axis);
-      detail.value = value;
-      detail.limit = limit;
-      return false;
-    }
-  }
-  return true;
+  return core_.ingest_ft_freshness(sample, detail);
 }
 
 std::unique_ptr<AdmittanceInput> MoonJtacController::create_admittance_input()
@@ -737,70 +503,6 @@ std::unique_ptr<AdmittanceInput> MoonJtacController::create_admittance_input()
     RCLCPP_ERROR(get_node()->get_logger(), "%s", error.c_str());
   }
   return input;
-}
-
-void MoonJtacController::update_command_limits()
-{
-  // 公共最终检查的限值快照。加速度上限在目标接收阶段由 TrajectoryValidator 检查；
-  // 这里只把位置与速度上限交给共享最终命令检查，避免把插值产生的离散加速度误判为超限。
-  const size_t joint_count = joint_names_.size();
-  command_limits_.assign(joint_count, admittance_controller::JointCommandLimit{});
-  for (size_t i = 0; i < joint_count; ++i)
-  {
-    auto & limit = command_limits_[i];
-    limit.name = joint_names_[i];
-    if (!params_.position_min.empty())
-    {
-      limit.position_check_enabled = true;
-      limit.position_limited = true;
-      limit.runtime_lower = params_.position_min[i];
-      limit.runtime_upper = params_.position_max[i];
-    }
-    if (!params_.max_velocity.empty())
-    {
-      limit.velocity_check_enabled = true;
-      limit.velocity_limited = true;
-      limit.max_velocity = params_.max_velocity[i];
-    }
-    if (!params_.max_acceleration.empty())
-    {
-      // 最终命令的加速度字段和命令历史差分加速度都必须受限；不能只依靠
-      // 名义轨迹插值的加速度检查。上一周期非零速度直接保持位置时，
-      // 差分加速度可能远大于名义参考加速度。
-      limit.acceleration_check_enabled = true;
-      limit.acceleration_limited = true;
-      limit.max_acceleration = params_.max_acceleration[i];
-    }
-  }
-}
-
-void MoonJtacController::update_tolerance_defaults()
-{
-  tolerance_defaults_.path_position = params_.default_path_position_tolerance;
-  tolerance_defaults_.path_position_per_joint =
-    params_.default_path_position_tolerance_per_joint;
-  tolerance_defaults_.goal_position = params_.default_goal_position_tolerance;
-  tolerance_defaults_.goal_position_per_joint =
-    params_.default_goal_position_tolerance_per_joint;
-  tolerance_defaults_.goal_velocity = params_.default_goal_velocity_tolerance;
-  tolerance_defaults_.goal_velocity_per_joint =
-    params_.default_goal_velocity_tolerance_per_joint;
-  tolerance_defaults_.following_position = params_.following_position_tolerance;
-  tolerance_defaults_.following_position_per_joint =
-    params_.following_position_tolerance_per_joint;
-  tolerance_defaults_.completion_position = params_.completion_position_tolerance;
-  tolerance_defaults_.completion_position_per_joint =
-    params_.completion_position_tolerance_per_joint;
-  tolerance_defaults_.completion_velocity = params_.completion_velocity_tolerance;
-  tolerance_defaults_.completion_velocity_per_joint =
-    params_.completion_velocity_tolerance_per_joint;
-  tolerance_defaults_.completion_timeout = goal_completion_timeout_;
-
-  // 第一版没有独立的连续关节清单：未配置位置边界时按连续关节处理，
-  // 配置了边界时所有关节保持原始角差，不做归一化。
-  const bool continuous =
-    params_.position_min.empty() || params_.position_max.empty();
-  continuous_joints_.assign(joint_names_.size(), continuous);
 }
 
 std::vector<std::pair<std::string, std::string>>
@@ -932,26 +634,26 @@ MoonJtacController::default_tolerance_entries() const
   const auto add_double = [&add](const std::string & key, double value) {
       add(key, canonical_configuration_double(value));
     };
-  add_double("path.default_position", tolerance_defaults_.path_position);
-  add("path.per_joint", canonical_array(tolerance_defaults_.path_position_per_joint));
-  add_double("goal.default_position", tolerance_defaults_.goal_position);
+  add_double("path.default_position", core_.tolerance_defaults_.path_position);
+  add("path.per_joint", canonical_array(core_.tolerance_defaults_.path_position_per_joint));
+  add_double("goal.default_position", core_.tolerance_defaults_.goal_position);
   add("goal.position_per_joint",
-    canonical_array(tolerance_defaults_.goal_position_per_joint));
-  add_double("goal.default_velocity", tolerance_defaults_.goal_velocity);
+    canonical_array(core_.tolerance_defaults_.goal_position_per_joint));
+  add_double("goal.default_velocity", core_.tolerance_defaults_.goal_velocity);
   add("goal.velocity_per_joint",
-    canonical_array(tolerance_defaults_.goal_velocity_per_joint));
-  add_double("following.position", tolerance_defaults_.following_position);
+    canonical_array(core_.tolerance_defaults_.goal_velocity_per_joint));
+  add_double("following.position", core_.tolerance_defaults_.following_position);
   add("following.per_joint",
-    canonical_array(tolerance_defaults_.following_position_per_joint));
-  add_double("completion.position", tolerance_defaults_.completion_position);
+    canonical_array(core_.tolerance_defaults_.following_position_per_joint));
+  add_double("completion.position", core_.tolerance_defaults_.completion_position);
   add("completion.position_per_joint",
-    canonical_array(tolerance_defaults_.completion_position_per_joint));
-  add_double("completion.velocity", tolerance_defaults_.completion_velocity);
+    canonical_array(core_.tolerance_defaults_.completion_position_per_joint));
+  add_double("completion.velocity", core_.tolerance_defaults_.completion_velocity);
   add("completion.velocity_per_joint",
-    canonical_array(tolerance_defaults_.completion_velocity_per_joint));
+    canonical_array(core_.tolerance_defaults_.completion_velocity_per_joint));
   add_double("completion.endpoint_velocity", params_.endpoint_velocity_tolerance);
   add_double("completion.goal_completion_timeout",
-    tolerance_defaults_.completion_timeout);
+    core_.tolerance_defaults_.completion_timeout);
   add_double("start.position", params_.start_position_tolerance);
   add_double("start.velocity", params_.start_velocity_tolerance);
   add_double("start.lateness", params_.goal_start_lateness_tolerance);
@@ -989,19 +691,19 @@ void MoonJtacController::build_configuration_record()
   record.controller = get_node()->get_name();
   record.code_version = configuration_code_version_;
   record.parameter_digest = configuration_parameter_digest_;
-  record.fixed_configuration = fixed_configuration_;
-  record.admittance_enabled = admittance_enabled_;
-  record.force_exit_enabled = force_exit_enabled_;
+  record.fixed_configuration = core_.fixed_configuration_;
+  record.admittance_enabled = core_.admittance_enabled_;
+  record.force_exit_enabled = core_.force_exit_enabled_;
   record.ft_sensor = ft_sensor_name_;
   record.action_name = params_.action_name;
   record.joints = joint_names_;
-  record.raw_wrench_frame = raw_wrench_frame_;
-  record.compensated_wrench_frame = compensated_wrench_frame_;
+  record.raw_wrench_frame = core_.raw_wrench_frame_;
+  record.compensated_wrench_frame = core_.compensated_wrench_frame_;
   record.joint_count = joint_names_.size();
-  record.motion_version = parameter_version_.load(std::memory_order_acquire);
+  record.motion_version = core_.parameter_version_.load(std::memory_order_acquire);
   record.admittance_version =
-    admittance_parameter_version_.load(std::memory_order_acquire);
-  record.stop_version = stop_parameter_version_.load(std::memory_order_acquire);
+    core_.admittance_parameter_version_.load(std::memory_order_acquire);
+  record.stop_version = core_.stop_parameter_version_.load(std::memory_order_acquire);
   record.parameters = effective_configuration_entries();
   record.default_tolerances = configuration_default_tolerances_;
 
@@ -1018,7 +720,7 @@ void MoonJtacController::build_configuration_record()
     configuration_source_.c_str(),
     configuration_source_digest_.empty()
       ? "(未提供)" : configuration_source_digest_.c_str(),
-    fixed_configuration_ ? "true" : "false",
+    core_.fixed_configuration_ ? "true" : "false",
     static_cast<unsigned long long>(record.motion_version),
     static_cast<unsigned long long>(record.admittance_version),
     static_cast<unsigned long long>(record.stop_version));
@@ -1100,20 +802,20 @@ ConfigurationRecord MoonJtacController::current_configuration_record() const
   record.controller = get_node()->get_name();
   record.code_version = configuration_code_version_;
   record.parameter_digest = configuration_parameter_digest_;
-  record.fixed_configuration = fixed_configuration_;
-  record.admittance_enabled = admittance_enabled_;
-  record.force_exit_enabled = force_exit_enabled_;
+  record.fixed_configuration = core_.fixed_configuration_;
+  record.admittance_enabled = core_.admittance_enabled_;
+  record.force_exit_enabled = core_.force_exit_enabled_;
   record.ft_sensor = ft_sensor_name_;
   record.action_name = params_.action_name;
   record.joints = joint_names_;
-  record.raw_wrench_frame = raw_wrench_frame_;
-  record.compensated_wrench_frame = compensated_wrench_frame_;
+  record.raw_wrench_frame = core_.raw_wrench_frame_;
+  record.compensated_wrench_frame = core_.compensated_wrench_frame_;
   record.record_path = configuration_record_path_;
   record.joint_count = joint_names_.size();
-  record.motion_version = parameter_version_.load(std::memory_order_acquire);
+  record.motion_version = core_.parameter_version_.load(std::memory_order_acquire);
   record.admittance_version =
-    admittance_parameter_version_.load(std::memory_order_acquire);
-  record.stop_version = stop_parameter_version_.load(std::memory_order_acquire);
+    core_.admittance_parameter_version_.load(std::memory_order_acquire);
+  record.stop_version = core_.stop_parameter_version_.load(std::memory_order_acquire);
   return record;
 }
 
@@ -1135,7 +837,7 @@ void MoonJtacController::handle_stop_and_exit_request(
   std_srvs::srv::Trigger::Response::SharedPtr response)
 {
   response->success = true;
-  if (!configured_ || !active_.load())
+  if (!core_.configured() || !core_.active())
   {
     exit_phase_.store(static_cast<uint8_t>(ExitPhase::NotActive));
     exit_stop_confirmed_.store(false, std::memory_order_release);
@@ -1164,7 +866,7 @@ void MoonJtacController::handle_stop_and_exit_request(
     exit_requested_at_ = std::chrono::steady_clock::now();
     exit_stop_confirmed_.store(false, std::memory_order_release);
 
-    if (state_machine_.state() == admittance_controller::ExecutionState::Fault)
+    if (core_.state_machine_.state() == admittance_controller::ExecutionState::Fault)
     {
       exit_phase_.store(static_cast<uint8_t>(ExitPhase::Fault));
       exit_detail_ = "controller is already Fault; no automatic mode fallback";
@@ -1176,17 +878,17 @@ void MoonJtacController::handle_stop_and_exit_request(
     }
 
     exit_phase_.store(static_cast<uint8_t>(ExitPhase::Stopping));
-    const size_t slot = goal_ledger_.active_slot();
+    const size_t slot = core_.goal_ledger_.active_slot();
     const auto * context =
-      slot == GoalLedger::kInvalidSlot ? nullptr : goal_ledger_.context(slot);
-    if (context != nullptr && goal_ledger_.is_active(slot))
+      slot == GoalLedger::kInvalidSlot ? nullptr : core_.goal_ledger_.context(slot);
+    if (context != nullptr && core_.goal_ledger_.is_active(slot))
     {
       exit_goal_id_.store(context->goal_id, std::memory_order_release);
       PendingCancel cancel;
       cancel.slot = slot;
       cancel.goal_id = context->goal_id;
       cancel.execution_generation = context->execution_generation;
-      cancel.request_sequence = next_cancel_sequence_++;
+      cancel.request_sequence = core_.next_cancel_sequence_++;
       pending_cancel_.writeFromNonRT(cancel);
       exit_detail_ =
         "cancel requested for active goal; waiting for controlled stop confirmation";
@@ -1231,18 +933,18 @@ void MoonJtacController::update_exit_state_locked()
   }
   else if (phase == ExitPhase::Stopping)
   {
-    if (state_machine_.state() == admittance_controller::ExecutionState::Fault)
+    if (core_.state_machine_.state() == admittance_controller::ExecutionState::Fault)
     {
       exit_phase_.store(static_cast<uint8_t>(ExitPhase::Fault));
       exit_stop_confirmed_.store(false, std::memory_order_release);
       exit_detail_ =
         "controller entered Fault while stopping; stop is not confirmed";
     }
-    else if (!goal_ledger_.has_active_goal())
+    else if (!core_.goal_ledger_.has_active_goal())
     {
       if (
-        state_machine_.state() == admittance_controller::ExecutionState::Hold &&
-        takeover_stationary_verified_.load(std::memory_order_acquire))
+        core_.state_machine_.state() == admittance_controller::ExecutionState::Hold &&
+        core_.takeover_stationary_verified_.load(std::memory_order_acquire))
       {
         exit_phase_.store(static_cast<uint8_t>(ExitPhase::Stopped));
         exit_stop_confirmed_.store(true, std::memory_order_release);
@@ -1251,7 +953,7 @@ void MoonJtacController::update_exit_state_locked()
       }
       else
       {
-        const double timeout = std::max(2.0, stop_timeout_ + 1.0);
+        const double timeout = std::max(2.0, core_.stop_timeout_ + 1.0);
         if (
           exit_requested_at_ != std::chrono::steady_clock::time_point{} &&
           std::chrono::steady_clock::now() - exit_requested_at_ >
@@ -1317,84 +1019,6 @@ void MoonJtacController::publish_exit_status_locked()
   exit_status_publisher_->publish(message);
 }
 
-bool MoonJtacController::resolve_stop_parameters()
-{
-  const size_t joint_count = joint_names_.size();
-  if (joint_count == 0)
-  {
-    return false;
-  }
-  const auto & stop = params_.stop;
-  // 空数组使用保守默认值；显式数组必须与关节数一致且全部有限。
-  const auto resolve_array = [joint_count](
-    const std::vector<double> & source, std::vector<double> & target,
-    double fallback, bool strictly_positive) -> bool {
-      if (source.empty())
-      {
-        target.assign(joint_count, fallback);
-        return true;
-      }
-      if (source.size() != joint_count)
-      {
-        return false;
-      }
-      target = source;
-      return std::all_of(
-        target.begin(), target.end(),
-        [strictly_positive](double value) {
-          return std::isfinite(value) &&
-                 (strictly_positive ? value > 0.0 : value >= 0.0);
-        });
-    };
-
-  if (
-    !resolve_array(stop.stop_deceleration, stop_deceleration_, 0.0, true) ||
-    !resolve_array(
-      stop.stopped_velocity_tolerance, stop_velocity_tolerance_, 1e-3, false) ||
-    !resolve_array(
-      stop.stop_position_tolerance, stop_position_tolerance_, 1e-3, false) ||
-    !resolve_array(stop.stop_following_error, stop_following_error_, 0.1, false) ||
-    !resolve_array(stop.stop_position_margin, stop_position_margin_, 0.0, false))
-  {
-    return false;
-  }
-  if (
-    !std::isfinite(stop.stop_settle_duration) ||
-    stop.stop_settle_duration < 0.0 ||
-    !std::isfinite(stop.stop_timeout) || stop.stop_timeout <= 0.0)
-  {
-    return false;
-  }
-  stop_settle_duration_ = stop.stop_settle_duration;
-  stop_timeout_ = stop.stop_timeout;
-  // 空减速度是唯一表示“没有软件停止能力”的配置；其它数组仍解析为安全默认值，
-  // 这样参数面板可以在不启用停止的情况下检查和调整它们。
-  stop_configured_ = !stop.stop_deceleration.empty();
-
-  // 停止目标边界与最终命令边界使用同一组位置上下限；未配置时给有限宽范围，
-  // 让生成器仍能检测非有限目标，而不是把无穷大带入加减速计算。
-  stop_lower_.assign(joint_count, -1e12);
-  stop_upper_.assign(joint_count, 1e12);
-  if (
-    !params_.position_min.empty() && params_.position_max.size() == joint_count &&
-    params_.position_min.size() == joint_count)
-  {
-    for (size_t joint = 0; joint < joint_count; ++joint)
-    {
-      if (
-        !std::isfinite(params_.position_min[joint]) ||
-        !std::isfinite(params_.position_max[joint]) ||
-        params_.position_min[joint] > params_.position_max[joint])
-      {
-        return false;
-      }
-      stop_lower_[joint] = params_.position_min[joint];
-      stop_upper_[joint] = params_.position_max[joint];
-    }
-  }
-  return true;
-}
-
 namespace
 {
 bool ends_with(const std::string & value, const char * suffix)
@@ -1420,7 +1044,7 @@ rcl_interfaces::msg::SetParametersResult MoonJtacController::on_parameter_set(
 {
   rcl_interfaces::msg::SetParametersResult result;
   result.successful = true;
-  if (!configured_)
+  if (!core_.configured())
   {
     // 初始化阶段 generated ParamListener 会写入声明默认值；这些不是运行时修改，
     // 由 on_configure 统一读取和校验。此时也不发布参数生效状态。
@@ -1495,7 +1119,7 @@ rcl_interfaces::msg::SetParametersResult MoonJtacController::on_parameter_set(
       case ParameterClass::Immutable:
         // generated ParamListener 在构造时会写入结构参数的默认值；配置前允许，
         // 真正生效仍要等 on_configure。配置完成后结构参数一律拒绝。
-        if (configured_)
+        if (core_.configured())
         {
           has_immutable = true;
         }
@@ -1535,7 +1159,7 @@ rcl_interfaces::msg::SetParametersResult MoonJtacController::on_parameter_set(
   // 第一版固定配置：运动/导纳/停止参数在配置期确定，运行时直接拒绝整次
   // 事务，不进入“接受后延期”的路径。混入诊断项的原子请求也整次失败。
   if (
-    fixed_configuration_ &&
+    core_.fixed_configuration_ &&
     (has_motion || has_stop || has_runtime_flag))
   {
     result.successful = false;
@@ -1572,7 +1196,7 @@ rcl_interfaces::msg::SetParametersResult MoonJtacController::on_parameter_set(
   {
     std::lock_guard<std::mutex> lock(non_realtime_mutex_);
     const bool motion_owned =
-      goal_active_.load(std::memory_order_acquire) || !configured_;
+      core_.goal_active_.load(std::memory_order_acquire) || !core_.configured();
     decision = ParameterDecision::Deferred;
     pending_motion_parameter_update_.store(has_motion, std::memory_order_release);
     pending_stop_parameter_update_.store(has_stop, std::memory_order_release);
@@ -1607,7 +1231,7 @@ rcl_interfaces::msg::SetParametersResult MoonJtacController::on_parameter_set(
 bool MoonJtacController::apply_admittance_parameters_locked()
 {
   stop_parameter_apply_rejected_ = false;
-  if (fixed_configuration_)
+  if (core_.fixed_configuration_)
   {
     // 固定配置模式不应产生待应用请求；保留旧代码路径但绝不触发应用。
     pending_motion_parameter_update_.store(false, std::memory_order_release);
@@ -1628,13 +1252,13 @@ bool MoonJtacController::apply_admittance_parameters_locked()
   bool changed = false;
 
   // 导纳参数只能由导纳规则应用；导纳关闭时没有可应用的运动参数，
-  // 但停止参数仍然独立生效，不能因为 admittance_input_ 为空而一起丢弃。
-  if (motion_pending && admittance_input_ != nullptr)
+  // 但停止参数仍然独立生效，不能因为 core_.admittance_input_ 为空而一起丢弃。
+  if (motion_pending && core_.admittance_input_ != nullptr)
   {
-    const uint64_t before = admittance_input_->parameter_version();
+    const uint64_t before = core_.admittance_input_->parameter_version();
     try
     {
-      admittance_input_->update_parameters();
+      core_.admittance_input_->update_parameters();
     }
     catch (const std::exception & exception)
     {
@@ -1643,11 +1267,11 @@ bool MoonJtacController::apply_admittance_parameters_locked()
         get_node()->get_logger(), "导纳参数应用失败（保持旧版本）: %s",
         exception.what());
     }
-    const uint64_t after = admittance_input_->parameter_version();
+    const uint64_t after = core_.admittance_input_->parameter_version();
     if (after != before)
     {
-      admittance_parameter_version_.store(after, std::memory_order_release);
-      parameter_version_.fetch_add(1, std::memory_order_acq_rel);
+      core_.admittance_parameter_version_.store(after, std::memory_order_release);
+      core_.parameter_version_.fetch_add(1, std::memory_order_acq_rel);
       changed = true;
     }
   }
@@ -1667,10 +1291,9 @@ bool MoonJtacController::apply_admittance_parameters_locked()
         exception.what());
       return changed;
     }
-    if (resolve_stop_parameters())
+    if (apply_ros_stop_parameters())
     {
-      stop_generator_.configure(joint_names_.size());
-      stop_parameter_version_.fetch_add(1, std::memory_order_acq_rel);
+      core_.stop_parameter_version_.fetch_add(1, std::memory_order_acq_rel);
       changed = true;
     }
     else
@@ -1685,9 +1308,26 @@ bool MoonJtacController::apply_admittance_parameters_locked()
   return changed;
 }
 
+bool MoonJtacController::apply_ros_stop_parameters()
+{
+  // 封装只读取顶层 stop.* 与位置边界；数组长度、正负性和边界一致性
+  // 由核心的唯一解析入口校验，失败时核心保留旧快照。
+  StopParameterInput input;
+  input.deceleration = params_.stop.stop_deceleration;
+  input.stopped_velocity_tolerance = params_.stop.stopped_velocity_tolerance;
+  input.position_tolerance = params_.stop.stop_position_tolerance;
+  input.following_error = params_.stop.stop_following_error;
+  input.position_margin = params_.stop.stop_position_margin;
+  input.settle_duration = params_.stop.stop_settle_duration;
+  input.timeout = params_.stop.stop_timeout;
+  input.position_min = params_.position_min;
+  input.position_max = params_.position_max;
+  return core_.apply_stop_parameters(input);
+}
+
 void MoonJtacController::apply_parameters_if_idle_locked()
 {
-  if (fixed_configuration_)
+  if (core_.fixed_configuration_)
   {
     pending_motion_parameter_update_.store(false, std::memory_order_release);
     pending_stop_parameter_update_.store(false, std::memory_order_release);
@@ -1704,7 +1344,7 @@ void MoonJtacController::apply_parameters_if_idle_locked()
   }
   // 参数值在 set 事务完成后才可从参数服务器读取；这里已经是下一个非实时周期。
   // 有活动目标时保持延迟，由 handle_accepted 在新目标启动前统一应用。
-  if (goal_active_.load(std::memory_order_acquire) || !configured_)
+  if (core_.goal_active_.load(std::memory_order_acquire) || !core_.configured())
   {
     return;
   }
@@ -1742,19 +1382,19 @@ void MoonJtacController::apply_parameters_if_idle_locked()
 void MoonJtacController::capture_parameter_versions(GoalContext & context) const
 {
   context.parameter_version =
-    parameter_version_.load(std::memory_order_acquire);
+    core_.parameter_version_.load(std::memory_order_acquire);
   context.admittance_parameter_version =
-    admittance_parameter_version_.load(std::memory_order_acquire);
+    core_.admittance_parameter_version_.load(std::memory_order_acquire);
   context.stop_parameter_version =
-    stop_parameter_version_.load(std::memory_order_acquire);
+    core_.stop_parameter_version_.load(std::memory_order_acquire);
 }
 
 ParameterVersions MoonJtacController::current_parameter_versions() const
 {
   return ParameterVersions{
-    parameter_version_.load(std::memory_order_acquire),
-    admittance_parameter_version_.load(std::memory_order_acquire),
-    stop_parameter_version_.load(std::memory_order_acquire)};
+    core_.parameter_version_.load(std::memory_order_acquire),
+    core_.admittance_parameter_version_.load(std::memory_order_acquire),
+    core_.stop_parameter_version_.load(std::memory_order_acquire)};
 }
 
 void MoonJtacController::publish_parameter_status(
@@ -1797,21 +1437,7 @@ void MoonJtacController::publish_parameter_status(
 
 bool MoonJtacController::control_period_valid(double dt) const
 {
-  // dt 是唯一用于导纳积分、命令差分和超时推进的时间；ROS 时间戳不参与积分。
-  // 非有限或非正周期直接拒绝，绝不允许负时间进入轨迹时钟。
-  if (!std::isfinite(dt) || dt <= 0.0)
-  {
-    return false;
-  }
-  if (control_period_min_ > 0.0 && dt < control_period_min_)
-  {
-    return false;
-  }
-  if (control_period_max_ > 0.0 && dt > control_period_max_)
-  {
-    return false;
-  }
-  return true;
+  return core_.control_period_valid(dt);
 }
 
 uint64_t MoonJtacController::command_hash(
@@ -1843,125 +1469,42 @@ uint64_t MoonJtacController::command_hash(
 
 bool MoonJtacController::make_start_state(TrajectoryStartState & start)
 {
-  const size_t joint_count = joint_names_.size();
-  if (hold_positions_.size() != joint_count)
+  StartStateCheck check;
+  if (core_.make_start_state(start, check))
   {
-    return false;
+    return true;
   }
-  TakeoverStateSnapshot takeover;
-  if (!read_takeover_state(takeover))
+  switch (check.rejection)
   {
-    // 还没有任何完整反馈快照：不能把“未知”当作零速度静止起点。
-    RCLCPP_WARN(
-      get_node()->get_logger(), "拒绝目标：尚无有效接管状态快照");
-    return false;
-  }
-  if (
-    takeover.joint_count != joint_count || !takeover.position_valid ||
-    !takeover.velocity_valid)
-  {
-    // 速度不可用或快照不完整：不能建立静止命令基准。
-    RCLCPP_WARN(
-      get_node()->get_logger(),
-      "拒绝目标：接管速度/位置反馈不完整（velocity_valid=%d）",
-      static_cast<int>(takeover.velocity_valid));
-    return false;
-  }
-  for (size_t joint = 0; joint < joint_count; ++joint)
-  {
-    if (
-      !std::isfinite(takeover.position[joint]) ||
-      !std::isfinite(takeover.velocity[joint]))
-    {
-      RCLCPP_WARN(get_node()->get_logger(), "拒绝目标：接管状态包含非有限值");
-      return false;
-    }
-    if (std::abs(takeover.velocity[joint]) > start_velocity_tolerance_)
-    {
+    case StartStateRejection::NoSnapshot:
+      RCLCPP_WARN(
+        get_node()->get_logger(), "拒绝目标：尚无有效接管状态快照");
+      break;
+    case StartStateRejection::IncompleteSnapshot:
+      RCLCPP_WARN(
+        get_node()->get_logger(), "拒绝目标：接管速度/位置反馈不完整");
+      break;
+    case StartStateRejection::NonFinite:
+      RCLCPP_WARN(
+        get_node()->get_logger(), "拒绝目标：接管状态包含非有限值");
+      break;
+    case StartStateRejection::VelocityExceeded:
       RCLCPP_WARN(
         get_node()->get_logger(),
         "拒绝目标：关节 %s 实际速度 %.6f 超过接管容差 %.6f",
-        joint_names_[joint].c_str(), takeover.velocity[joint],
-        start_velocity_tolerance_);
-      return false;
-    }
-    if (
-      std::abs(takeover.position[joint] - hold_positions_[joint]) >
-      start_position_tolerance_)
-    {
+        joint_names_[check.joint].c_str(), check.value, check.limit);
+      break;
+    case StartStateRejection::PositionOffset:
       RCLCPP_WARN(
         get_node()->get_logger(),
         "拒绝目标：关节 %s 实际位置偏离保持点 %.6f 超过容差 %.6f",
-        joint_names_[joint].c_str(),
-        takeover.position[joint] - hold_positions_[joint],
-        start_position_tolerance_);
-      return false;
-    }
+        joint_names_[check.joint].c_str(), check.value, check.limit);
+      break;
+    case StartStateRejection::None:
+    default:
+      break;
   }
-  // 起点位置使用控制器保持点；实际反馈已在上面的容差内复核。
-  // 起点速度使用实际速度，validator 会继续检查轨迹首点速度与该速度一致。
-  start.position = hold_positions_;
-  start.velocity.assign(
-    takeover.velocity.begin(), takeover.velocity.begin() +
-      static_cast<std::ptrdiff_t>(joint_count));
-  start.acceleration.assign(joint_count, 0.0);
-  start.position_tolerance = start_position_tolerance_;
-  start.velocity_tolerance = start_velocity_tolerance_;
-  return true;
-}
-
-admittance_controller::StopReason MoonJtacController::start_snapshot_matches(
-  const GoalContext & context) const
-{
-  const size_t joint_count = joint_names_.size();
-  if (
-    context.start_position.size() != joint_count || feedback_.size() != joint_count ||
-    hold_positions_.size() != joint_count)
-  {
-    return admittance_controller::StopReason::StartRejected;
-  }
-  if (
-    context.prepared_execution_state !=
-    static_cast<int32_t>(admittance_controller::ExecutionState::Hold))
-  {
-    return admittance_controller::StopReason::ExecutionNotReady;
-  }
-  // 三个版本必须与接收目标时一致。任何一项变化都说明“准备时使用的限值/参数”
-  // 与“现在要执行的配置”不是同一份，不能静默继续。
-  const ParameterVersions goal_versions{
-    context.parameter_version, context.admittance_parameter_version,
-    context.stop_parameter_version};
-  if (!parameter_versions_match(goal_versions, current_parameter_versions()))
-  {
-    return admittance_controller::StopReason::ParameterChanged;
-  }
-  // 接管速度必须来自实际反馈；速度不可用或与准备时快照不一致时，
-  // 不能按静止起点启动。start_velocity 为空表示旧的零速度快照。
-  if (
-    velocity_source_ == VelocitySource::Unavailable ||
-    actual_velocities_.size() != joint_count)
-  {
-    return admittance_controller::StopReason::StartRejected;
-  }
-  const bool has_start_velocity =
-    context.start_velocity.size() == joint_count;
-  for (size_t joint = 0; joint < joint_count; ++joint)
-  {
-    const double expected_velocity =
-      has_start_velocity ? context.start_velocity[joint] : 0.0;
-    if (
-      !std::isfinite(actual_velocities_[joint]) ||
-      std::abs(actual_velocities_[joint] - expected_velocity) >
-      start_velocity_tolerance_ ||
-      std::abs(feedback_[joint] - context.start_position[joint]) >
-      start_position_tolerance_ ||
-      std::abs(hold_positions_[joint] - context.start_position[joint]) >
-      start_position_tolerance_)
-    {
-      return admittance_controller::StopReason::StartRejected;
-    }
-  }
-  return admittance_controller::StopReason::None;
+  return false;
 }
 
 controller_interface::InterfaceConfiguration
@@ -2011,114 +1554,68 @@ controller_interface::CallbackReturn MoonJtacController::on_configure(
   try
   {
     params_ = parameter_handler_->get_params();
-    fixed_configuration_ = params_.fixed_configuration;
-    limits_.min_position = params_.position_min;
-    limits_.max_position = params_.position_max;
-    limits_.max_velocity = params_.max_velocity;
-    limits_.max_acceleration = params_.max_acceleration;
   }
   catch (const std::exception & exception)
   {
     RCLCPP_ERROR(get_node()->get_logger(), "参数刷新失败: %s", exception.what());
     return controller_interface::CallbackReturn::ERROR;
   }
-  if (
-    !limit_array_valid(limits_.min_position, joint_names_.size()) ||
-    !limit_array_valid(limits_.max_position, joint_names_.size()) ||
-    !limit_array_valid(limits_.max_velocity, joint_names_.size()) ||
-    !limit_array_valid(limits_.max_acceleration, joint_names_.size()))
-  {
-    RCLCPP_ERROR(get_node()->get_logger(), "关节限值数组长度必须为空或等于关节数");
-    return controller_interface::CallbackReturn::ERROR;
-  }
-  if (
-    params_.max_trajectory_points <= 0 ||
-    !std::isfinite(params_.max_trajectory_duration) ||
-    params_.max_trajectory_duration <= 0.0)
-  {
-    RCLCPP_ERROR(get_node()->get_logger(), "轨迹点数和时长上限必须为正");
-    return controller_interface::CallbackReturn::ERROR;
-  }
-  if (!timing_parameters_valid(params_))
-  {
-    RCLCPP_ERROR(get_node()->get_logger(), "起点容差、控制周期或等待超时参数非法");
-    return controller_interface::CallbackReturn::ERROR;
-  }
-  if (!tolerance_parameters_valid(params_, joint_names_.size()))
+
+  // 纯配置只有一份校验与解析：ROS 参数 → 纯输入 → JtacConfiguration。
+  // 核心只有在全部校验和分配成功后才进入 Configured，失败不留下半有效实例。
+  JtacConfiguration configuration;
+  ConfigurationError configuration_error;
+  if (!load_jtac_configuration(
+        params_, nullptr, ParameterVersions{}, configuration,
+        configuration_error, "", true))
   {
     RCLCPP_ERROR(
-      get_node()->get_logger(),
-      "路径/目标/跟随/收尾容差参数非法或逐关节数组长度不匹配");
+      get_node()->get_logger(), "配置校验失败 [%s] %s: %s",
+      configuration_stage_name(configuration_error.stage),
+      configuration_error.field.c_str(), configuration_error.reason.c_str());
     return controller_interface::CallbackReturn::ERROR;
-  }
-  limits_.max_points = static_cast<size_t>(params_.max_trajectory_points);
-  limits_.max_duration = params_.max_trajectory_duration;
-  limits_.endpoint_velocity_tolerance = params_.endpoint_velocity_tolerance;
-  start_position_tolerance_ = params_.start_position_tolerance;
-  start_velocity_tolerance_ = params_.start_velocity_tolerance;
-  goal_start_lateness_tolerance_ = params_.goal_start_lateness_tolerance;
-  control_period_min_ = params_.control_period.min;
-  control_period_max_ = params_.control_period.max;
-  goal_completion_timeout_ = params_.goal_completion_timeout;
-  update_tolerance_defaults();
-  update_command_limits();
-  if (!resolve_stop_parameters() || !stop_generator_.configure(joint_names_.size()))
-  {
-    RCLCPP_ERROR(get_node()->get_logger(), "停止参数非法或停止生成器配置失败");
-    return controller_interface::CallbackReturn::ERROR;
-  }
-  if (!stop_configured_)
-  {
-    RCLCPP_WARN(
-      get_node()->get_logger(),
-      "未配置 stop.stop_deceleration：不具备软件受控停止能力，"
-      "取消/超限/计算失败将进入 Fault");
   }
 
   {
+    // 结构参数在 on_init 已绑定到接口配置；configure 时若参数被改成另一组
+    // 关节/接口，必须拒绝，不能把新配置交给按旧名称认领的接口。
+    if (
+      configuration.joints != joint_names_ ||
+      configuration.command_interfaces != command_interface_types_ ||
+      configuration.state_interfaces != state_interface_types_)
+    {
+      RCLCPP_ERROR(
+        get_node()->get_logger(),
+        "配置的关节/接口与 on_init 绑定不一致；请重新加载控制器后再配置");
+      return controller_interface::CallbackReturn::ERROR;
+    }
     // 与参数回调串行化：配置期整体替换参数时，不允许回调同时应用半新半旧的规则。
     std::lock_guard<std::mutex> lock(non_realtime_mutex_);
-    if (admittance_input_ != nullptr)
+    const CoreOperationResult core_result = core_.configure(configuration);
+    if (!core_result.ok())
     {
-      // 运动学插件与导纳数值参数只在配置期加载/刷新，实时周期只做计算。
-      if (!admittance_input_->configure(joint_names_.size()))
-      {
-        RCLCPP_ERROR(get_node()->get_logger(), "导纳规则配置失败（运动学插件或参数）");
-        return controller_interface::CallbackReturn::ERROR;
-      }
-      admittance_input_->update_parameters();
-      // 纯周期输入/候选缓冲只在配置期分配，实时周期只写元素。
-      const auto admittance_joints = static_cast<Eigen::Index>(joint_names_.size());
-      admittance_cycle_input_.current_joint_positions =
-        Eigen::VectorXd::Zero(admittance_joints);
-      admittance_cycle_input_.reference_joint_positions =
-        Eigen::VectorXd::Zero(admittance_joints);
-      admittance_cycle_input_.reference_joint_velocities =
-        Eigen::VectorXd::Zero(admittance_joints);
-      admittance_cycle_input_.reference_joint_accelerations =
-        Eigen::VectorXd::Zero(admittance_joints);
-      admittance_candidate_command_.positions =
-        Eigen::VectorXd::Zero(admittance_joints);
-      admittance_candidate_command_.velocities =
-        Eigen::VectorXd::Zero(admittance_joints);
-      admittance_candidate_command_.accelerations =
-        Eigen::VectorXd::Zero(admittance_joints);
-      // 坐标系名称属于结构配置：只在非实时配置路径复制，实时快照只做定长拷贝。
-      raw_wrench_frame_ = admittance_input_->raw_wrench_frame();
-      compensated_wrench_frame_ = admittance_input_->compensated_wrench_frame();
+      RCLCPP_ERROR(
+        get_node()->get_logger(), "核心配置失败（%u）: %s",
+        static_cast<unsigned>(core_result.status), core_result.detail.c_str());
+      return controller_interface::CallbackReturn::ERROR;
+    }
+    if (!core_.stop_configured_)
+    {
+      RCLCPP_WARN(
+        get_node()->get_logger(),
+        "未配置 stop.stop_deceleration：不具备软件受控停止能力，"
+        "取消/超限/计算失败将进入 Fault");
+    }
+    if (core_.admittance_enabled_)
+    {
       RCLCPP_INFO(
         get_node()->get_logger(),
         "JTAC 力输入: 原始 %s -> 补偿后控制输入 %s",
-        raw_wrench_frame_.c_str(), compensated_wrench_frame_.c_str());
-    }
-    else
-    {
-      raw_wrench_frame_.clear();
-      compensated_wrench_frame_.clear();
+        core_.raw_wrench_frame_.c_str(), core_.compensated_wrench_frame_.c_str());
     }
 
-    // 配置期是唯一允许整体替换运动参数的时刻：冻结当前版本前先清空延迟记录，
-    // 并把导纳规则的实际版本写回，后续目标接收只使用新的三元版本。
+    // 配置期是唯一允许整体替换运动参数的时刻：冻结当前版本前先清空延迟记录。
+    // 核心配置已把导纳规则的实际版本写回，后续目标接收只使用新的三元版本。
     pending_motion_parameter_update_.store(false, std::memory_order_release);
     pending_stop_parameter_update_.store(false, std::memory_order_release);
     deferred_parameter_names_.clear();
@@ -2130,15 +1627,10 @@ controller_interface::CallbackReturn MoonJtacController::on_configure(
     last_exit_phase_published_ = 255;
     last_exit_confirmed_published_ = false;
     last_exit_detail_published_.clear();
-    admittance_parameter_version_.store(
-      admittance_input_ != nullptr ? admittance_input_->parameter_version() : 0,
-      std::memory_order_release);
-    parameter_version_.fetch_add(1, std::memory_order_release);
-    stop_parameter_version_.fetch_add(1, std::memory_order_release);
     trace_logging_enabled_.store(
       params_.trace_logging_enabled, std::memory_order_release);
-    feedback_rate_hz_ = params_.feedback_rate_hz;
-    diagnostic_rate_hz_ = params_.diagnostic_rate_hz;
+    feedback_rate_hz_ = configuration.timing.feedback_rate_hz;
+    diagnostic_rate_hz_ = configuration.timing.diagnostic_rate_hz;
     last_feedback_publish_ = std::chrono::steady_clock::time_point{};
     last_diagnostic_publish_ = std::chrono::steady_clock::time_point{};
     last_diagnostic_sequence_ = 0;
@@ -2157,6 +1649,8 @@ controller_interface::CallbackReturn MoonJtacController::on_configure(
   if (!action_server_)
   {
     RCLCPP_ERROR(get_node()->get_logger(), "无法创建 FollowJointTrajectory Action 服务");
+    // 核心已配置但宿主适配未完成：回到未配置状态，不留下半有效实例。
+    core_.cleanup();
     return controller_interface::CallbackReturn::ERROR;
   }
 
@@ -2179,20 +1673,12 @@ controller_interface::CallbackReturn MoonJtacController::on_configure(
     });
   pending_goal_.writeFromNonRT(PendingGoal{});
   pending_cancel_.writeFromNonRT(PendingCancel{});
-  last_consumed_cancel_ = 0;
-  next_cancel_sequence_ = 1;
-  reserved_goal_slot_ = GoalLedger::kInvalidSlot;
-  reset_feedback_channels();
+  // 核心 configure 已重置账本/反馈通道；这里只清 ROS 句柄与诊断发布状态。
   for (auto & handle : goal_handles_)
   {
     handle.reset();
   }
-  goal_ledger_.reset();
-  current_goal_slot_ = GoalLedger::kInvalidSlot;
-  current_trajectory_slot_ = 0;
-  last_consumed_request_ = 0;
-  goal_active_.store(false);
-  state_machine_.reset();
+  last_reported_diagnostic_event_drops_ = 0;
   trace_buffer_.reset();
   cycle_sequence_ = 0;
   reset_cycle_timing();
@@ -2201,14 +1687,13 @@ controller_interface::CallbackReturn MoonJtacController::on_configure(
   written_command_sequence_ = 0;
   written_command_hash_ = 0;
   written_command_position0_ = 0.0;
-  configured_ = true;
   return controller_interface::CallbackReturn::SUCCESS;
 }
 
 controller_interface::CallbackReturn MoonJtacController::on_activate(
   const rclcpp_lifecycle::State & /*previous_state*/)
 {
-  if (!configured_)
+  if (!core_.configured())
   {
     return controller_interface::CallbackReturn::ERROR;
   }
@@ -2256,99 +1741,45 @@ controller_interface::CallbackReturn MoonJtacController::on_activate(
     }
   }
 
-  initial_positions_.assign(joint_names_.size(), 0.0);
-  initial_velocities_.assign(joint_names_.size(), 0.0);
-  feedback_.assign(joint_names_.size(), 0.0);
-  if (!read_joint_positions(initial_positions_))
+  // 封装读取一次纯反馈快照；速度接口不可用时明确标记 Unavailable。
+  const size_t joint_count = joint_names_.size();
+  feedback_input_.positions.assign(joint_count, 0.0);
+  feedback_input_.velocities.assign(joint_count, 0.0);
+  read_joint_feedback(get_node()->now().nanoseconds(), feedback_input_);
+  if (!feedback_input_.positions_available)
   {
     RCLCPP_ERROR(get_node()->get_logger(), "激活时无法读取有效位置反馈");
     return controller_interface::CallbackReturn::ERROR;
   }
-  // 激活时不能无条件假设机械臂静止：速度接口可用且实际速度在
-  // start_velocity_tolerance 内，才发布可接管的静止状态。速度不可用或
-  // 非有限时保持“未验证”，目标接收会拒绝，直到后续周期确认静止。
-  const bool initial_velocity_valid =
-    velocity_configured && read_joint_velocities(initial_velocities_);
-  hold_positions_ = initial_positions_;
-  command_positions_ = initial_positions_;
-  command_velocities_.assign(joint_names_.size(), 0.0);
-  command_accelerations_.assign(joint_names_.size(), 0.0);
-  zero_velocity_.assign(joint_names_.size(), 0.0);
-  zero_acceleration_.assign(joint_names_.size(), 0.0);
-  last_written_positions_ = initial_positions_;
-  endpoint_positions_ = initial_positions_;
-  endpoint_velocities_.assign(joint_names_.size(), 0.0);
-  previous_feedback_ = initial_positions_;
-  feedback_velocity_estimate_.assign(joint_names_.size(), 0.0);
-  feedback_velocity_valid_ = false;
-  feedback_ = initial_positions_;
-  if (initial_velocity_valid)
+  const CoreOperationResult activate_result = core_.activate(feedback_input_);
+  if (!activate_result.ok())
   {
-    actual_velocities_ = initial_velocities_;
-    velocity_source_ = VelocitySource::Hardware;
+    RCLCPP_ERROR(
+      get_node()->get_logger(), "核心激活失败（%u）: %s",
+      static_cast<unsigned>(activate_result.status),
+      activate_result.detail.c_str());
+    return controller_interface::CallbackReturn::ERROR;
   }
-  else
-  {
-    actual_velocities_.assign(joint_names_.size(), 0.0);
-    velocity_source_ = VelocitySource::Unavailable;
-  }
-  position_error_buffer_.assign(joint_names_.size(), 0.0);
-  velocity_error_buffer_.assign(joint_names_.size(), 0.0);
 
-  // 参考与候选缓冲在激活时一次性分配；实时周期只写元素。
-  reference_positions_ = initial_positions_;
-  reference_velocities_.assign(joint_names_.size(), 0.0);
-  reference_accelerations_.assign(joint_names_.size(), 0.0);
-  reference_point_.positions = initial_positions_;
-  reference_point_.velocities.assign(joint_names_.size(), 0.0);
-  reference_point_.accelerations.assign(joint_names_.size(), 0.0);
-  candidate_point_.positions = initial_positions_;
-  candidate_point_.velocities.assign(joint_names_.size(), 0.0);
-  candidate_point_.accelerations.assign(joint_names_.size(), 0.0);
-  current_state_point_.positions = initial_positions_;
+  // ROS 消息适配缓冲仍由封装持有，内容来自核心的激活快照。
+  reference_point_.positions = core_.initial_positions_;
+  reference_point_.velocities.assign(joint_count, 0.0);
+  reference_point_.accelerations.assign(joint_count, 0.0);
+  candidate_point_.positions = core_.initial_positions_;
+  candidate_point_.velocities.assign(joint_count, 0.0);
+  candidate_point_.accelerations.assign(joint_count, 0.0);
+  current_state_point_.positions = core_.initial_positions_;
   measured_wrench_ = geometry_msgs::msg::Wrench{};
-  reference_acceleration_source_ = ReferenceAccelerationSource::None;
-  reference_acceleration_valid_ = false;
-  admittance_candidate_prepared_ = false;
-
-  // 本实例自己的命令历史与输出缓冲；不与其它控制器实例共享。
-  output_command_.positions = initial_positions_;
-  output_command_.velocities = zero_velocity_;
-  output_command_.accelerations = zero_acceleration_;
+  output_command_.positions = core_.initial_positions_;
+  output_command_.velocities = core_.zero_velocity_;
+  output_command_.accelerations = core_.zero_acceleration_;
   last_commanded_ = output_command_;
-  admittance_controller::ensure_command_history_storage(
-    command_history_, joint_names_.size());
-  admittance_controller::ensure_command_history_storage(
-    candidate_history_, joint_names_.size());
-  // 命令历史描述控制器自己的保持命令（位置=激活位置、速度=0）。
-  // 实际机械臂是否静止由速度反馈单独验证；命令基准不能替代接管检查。
-  admittance_controller::establish_command_history_baseline(
-    command_history_, initial_positions_, joint_names_.size(), true);
-  command_baseline_ready_ = true;
 
-  // 停止闭环缓冲在激活时一次性分配；实时周期只写元素。
-  stop_target_position_.assign(joint_names_.size(), 0.0);
-  stop_endpoint_position_.assign(joint_names_.size(), 0.0);
-  stop_positions_ = initial_positions_;
-  stop_velocities_.assign(joint_names_.size(), 0.0);
-  stop_accelerations_.assign(joint_names_.size(), 0.0);
-  reset_stop_runtime();
-
-  current_goal_slot_ = GoalLedger::kInvalidSlot;
-  current_trajectory_slot_ = 0;
-  reserved_goal_slot_ = GoalLedger::kInvalidSlot;
-  last_consumed_request_ = 0;
-  next_cancel_sequence_ = 1;
-  last_consumed_cancel_ = 0;
   pending_goal_.writeFromNonRT(PendingGoal{});
   pending_cancel_.writeFromNonRT(PendingCancel{});
-  next_feedback_sequence_ = 1;
-  reset_feedback_channels();
-  goal_active_.store(false);
   last_feedback_publish_ = std::chrono::steady_clock::time_point{};
   last_diagnostic_publish_ = std::chrono::steady_clock::time_point{};
   last_diagnostic_sequence_ = 0;
-
   trace_buffer_.reset();
   cycle_sequence_ = 0;
   reset_cycle_timing();
@@ -2357,47 +1788,42 @@ controller_interface::CallbackReturn MoonJtacController::on_activate(
   written_command_sequence_ = 0;
   written_command_hash_ = 0;
   written_command_position0_ = 0.0;
-
-  state_machine_.reset();
-  admittance_controller::TransitionConditions conditions;
-  conditions.baseline_ready = true;
-  state_machine_.handle(admittance_controller::ExecutionEvent::BaselineEstablished, conditions);
-  if (state_machine_.state() != admittance_controller::ExecutionState::Hold)
-  {
-    return controller_interface::CallbackReturn::ERROR;
-  }
-  // 发布激活时刻的完整接管状态；速度不可用时该快照明确标记 invalid。
-  publish_takeover_state();
-  active_.store(true);
+  return controller_interface::CallbackReturn::SUCCESS;
   return controller_interface::CallbackReturn::SUCCESS;
 }
 
 controller_interface::CallbackReturn MoonJtacController::on_deactivate(
   const rclcpp_lifecycle::State & /*previous_state*/)
 {
-  active_.store(false);
   {
     // 生命周期切换与非实时结果发送串行化：先发送已决定的结果并确认发送，
     // 再清理槽位；不留下“已发送但资源已回收”的窗口。
     std::lock_guard<std::mutex> lock(non_realtime_mutex_);
-    abort_active_goal();
+    core_.abort_active_goal();
     deliver_goal_results_locked();
     // 停用前把最后几个周期的轨迹记录刷出，避免诊断信息随槽位一起清空。
     publish_traces_locked();
+    const CoreOperationResult result = core_.deactivate();
+    if (!result.ok())
+    {
+      RCLCPP_ERROR(
+        get_node()->get_logger(), "核心停用失败（%u）: %s",
+        static_cast<unsigned>(result.status), result.detail.c_str());
+      return controller_interface::CallbackReturn::ERROR;
+    }
     on_deactivate_cleanup();
   }
-  configured_ = true;
   return controller_interface::CallbackReturn::SUCCESS;
 }
-
 controller_interface::CallbackReturn MoonJtacController::on_cleanup(
   const rclcpp_lifecycle::State & /*previous_state*/)
 {
   {
     std::lock_guard<std::mutex> lock(non_realtime_mutex_);
-    abort_active_goal();
+    core_.abort_active_goal();
     deliver_goal_results_locked();
     publish_traces_locked();
+    core_.cleanup();
     on_deactivate_cleanup();
   }
   if (completion_timer_)
@@ -2406,44 +1832,29 @@ controller_interface::CallbackReturn MoonJtacController::on_cleanup(
   }
   completion_timer_.reset();
   action_server_.reset();
-  configured_ = false;
   return controller_interface::CallbackReturn::SUCCESS;
 }
-
 controller_interface::CallbackReturn MoonJtacController::on_error(
   const rclcpp_lifecycle::State & /*previous_state*/)
 {
   {
     std::lock_guard<std::mutex> lock(non_realtime_mutex_);
-    abort_active_goal();
+    core_.abort_active_goal();
     deliver_goal_results_locked();
     publish_traces_locked();
+    core_.error();
     on_deactivate_cleanup();
   }
   return controller_interface::CallbackReturn::SUCCESS;
 }
-
 void MoonJtacController::abort_active_goal()
 {
-  const size_t slot = goal_ledger_.active_slot();
-  if (slot == GoalLedger::kInvalidSlot)
-  {
-    return;
-  }
-  goal_ledger_.mark_waiting_stop_result(slot);
-  // 停用/切错不能确认硬件已经停止：终态 Aborted，停止失败单独保存。
-  goal_ledger_.finish_with_stop_failure(
-    slot, admittance_controller::StopReason::None,
-    admittance_controller::StopReason::Deactivated);
-  if (current_goal_slot_ == slot)
-  {
-    current_goal_slot_ = GoalLedger::kInvalidSlot;
-  }
-  goal_active_.store(false);
+  core_.abort_active_goal();
 }
 
 void MoonJtacController::on_deactivate_cleanup()
 {
+  // 只清理 ROS 封装自有资源；纯运行状态已由核心 deactivate/cleanup/error 清理。
   if (force_torque_sensor_ != nullptr)
   {
     force_torque_sensor_->release_interfaces();
@@ -2451,29 +1862,16 @@ void MoonJtacController::on_deactivate_cleanup()
   ft_valid_state_.reset();
   ft_age_state_.reset();
   ft_sequence_state_.reset();
-  ft_freshness_valid_ = false;
-  admittance_candidate_prepared_ = false;
-  feedback_velocity_valid_ = false;
-  active_.store(false);
   pending_goal_.writeFromNonRT(PendingGoal{});
   pending_cancel_.writeFromNonRT(PendingCancel{});
-  current_goal_slot_ = GoalLedger::kInvalidSlot;
-  current_trajectory_slot_ = 0;
-  reserved_goal_slot_ = GoalLedger::kInvalidSlot;
-  last_consumed_request_ = 0;
-  next_cancel_sequence_ = 1;
-  last_consumed_cancel_ = 0;
-  next_feedback_sequence_ = 1;
-  reset_feedback_channels();
-  goal_active_.store(false);
-  last_feedback_publish_ = std::chrono::steady_clock::time_point{};
-  last_diagnostic_publish_ = std::chrono::steady_clock::time_point{};
-  last_diagnostic_sequence_ = 0;
-  goal_ledger_.reset();
   for (auto & handle : goal_handles_)
   {
     handle.reset();
   }
+  reset_feedback_channels();
+  last_feedback_publish_ = std::chrono::steady_clock::time_point{};
+  last_diagnostic_publish_ = std::chrono::steady_clock::time_point{};
+  last_diagnostic_sequence_ = 0;
   trace_buffer_.reset();
   cycle_sequence_ = 0;
   reset_cycle_timing();
@@ -2482,66 +1880,54 @@ void MoonJtacController::on_deactivate_cleanup()
   written_command_sequence_ = 0;
   written_command_hash_ = 0;
   written_command_position0_ = 0.0;
-  state_machine_.reset();
-  command_baseline_ready_ = false;
-  endpoint_positions_.clear();
-  endpoint_velocities_.clear();
-  previous_feedback_.clear();
-  feedback_velocity_estimate_.clear();
-  feedback_velocity_valid_ = false;
-  actual_velocities_.clear();
-  position_error_buffer_.clear();
-  velocity_error_buffer_.clear();
-  velocity_source_ = VelocitySource::Unavailable;
-  velocity_state_.clear();
-  reset_stop_runtime();
-  stop_target_position_.clear();
-  stop_endpoint_position_.clear();
-  stop_positions_.clear();
-  stop_velocities_.clear();
-  stop_accelerations_.clear();
-  command_history_ = admittance_controller::CommandHistory{};
-  candidate_history_ = admittance_controller::CommandHistory{};
   output_command_ = trajectory_msgs::msg::JointTrajectoryPoint{};
   last_commanded_ = trajectory_msgs::msg::JointTrajectoryPoint{};
+  reference_point_ = trajectory_msgs::msg::JointTrajectoryPoint{};
+  candidate_point_ = trajectory_msgs::msg::JointTrajectoryPoint{};
+  current_state_point_ = trajectory_msgs::msg::JointTrajectoryPoint{};
+  measured_wrench_ = geometry_msgs::msg::Wrench{};
+  feedback_input_.positions.clear();
+  feedback_input_.velocities.clear();
   position_state_.clear();
+  velocity_state_.clear();
   position_command_.clear();
 }
-
-bool MoonJtacController::read_joint_positions(std::vector<double> & positions) const
+void MoonJtacController::read_joint_feedback(
+  int64_t receive_time_ns, JointFeedbackSample & sample) const
 {
-  if (positions.size() != joint_names_.size() || position_state_.size() != joint_names_.size())
+  const size_t joint_count = joint_names_.size();
+  sample.positions_available =
+    sample.positions.size() == joint_count &&
+    position_state_.size() == joint_count;
+  sample.velocities_available =
+    sample.velocities.size() == joint_count &&
+    velocity_state_.size() == joint_count;
+  sample.positions_finite = sample.positions_available;
+  sample.velocities_finite = sample.velocities_available;
+  if (sample.positions_available)
   {
-    return false;
-  }
-  for (size_t i = 0; i < joint_names_.size(); ++i)
-  {
-    positions[i] = position_state_[i].get().get_value();
-    if (!std::isfinite(positions[i]))
+    for (size_t joint = 0; joint < joint_count; ++joint)
     {
-      return false;
+      sample.positions[joint] = position_state_[joint].get().get_value();
+      sample.positions_finite =
+        sample.positions_finite && std::isfinite(sample.positions[joint]);
     }
   }
-  return true;
-}
-
-bool MoonJtacController::read_joint_velocities(std::vector<double> & velocities) const
-{
-  if (
-    velocities.size() != joint_names_.size() ||
-    velocity_state_.size() != joint_names_.size())
+  if (sample.velocities_available)
   {
-    return false;
-  }
-  for (size_t i = 0; i < joint_names_.size(); ++i)
-  {
-    velocities[i] = velocity_state_[i].get().get_value();
-    if (!std::isfinite(velocities[i]))
+    for (size_t joint = 0; joint < joint_count; ++joint)
     {
-      return false;
+      sample.velocities[joint] = velocity_state_[joint].get().get_value();
+      sample.velocities_finite =
+        sample.velocities_finite && std::isfinite(sample.velocities[joint]);
     }
   }
-  return true;
+  // 关节状态接口没有硬件序列/接收时间元数据：不构造序列号，来源标记 Unknown。
+  sample.has_sequence = false;
+  sample.sequence = 0;
+  sample.has_receive_time = true;
+  sample.receive_time_ns = receive_time_ns;
+  sample.freshness = FreshnessEvidence::Unknown;
 }
 
 bool MoonJtacController::write_joint_positions(const std::vector<double> & positions)
@@ -2562,7 +1948,7 @@ bool MoonJtacController::write_joint_positions(const std::vector<double> & posit
   {
     position_command_[i].get().set_value(positions[i]);
   }
-  last_written_positions_ = positions;
+  core_.last_written_positions_ = positions;
   return true;
 }
 
@@ -2572,7 +1958,7 @@ bool MoonJtacController::sample_reference(
   std::vector<double> & acceleration, size_t & segment_index,
   bool & at_trajectory_end, ReferenceAccelerationSource * acceleration_source)
 {
-  return sampler_.sample_into(
+  return core_.sampler_.sample_into(
     trajectory, time, position, velocity, acceleration, segment_index,
     at_trajectory_end, acceleration_source);
 }
@@ -2601,30 +1987,30 @@ bool MoonJtacController::write_checked_command(
 
   // 使用公共库的同一份命令历史与最终检查实现。
   admittance_controller::compute_candidate_command_history(
-    admittance_controller::mutable_view(output_command_), command_history_,
-    command_limits_, joint_count, dt, candidate_history_);
+    admittance_controller::mutable_view(output_command_), core_.command_history_,
+    core_.command_limits_, joint_count, dt, core_.candidate_history_);
 
   // 正常跟踪候选还必须满足“从该候选状态出发仍能在停止边界前停住”。
   // 这是对接下来一段运动的可行性约束，不能等到越界后再停止。
   // 停止/保持候选不重复做该检查：它们本身就是停止策略的输出。
-  if (require_normal_tracking && stop_configured_)
+  if (require_normal_tracking && core_.stop_configured_)
   {
     admittance_controller::BrakeFeasibilityInput brake_input;
     brake_input.num_joints = joint_count;
-    brake_input.position = &candidate_history_.position;
-    brake_input.velocity = &candidate_history_.velocity;
-    brake_input.lower = &stop_lower_;
-    brake_input.upper = &stop_upper_;
-    brake_input.deceleration = &stop_deceleration_;
-    brake_input.position_margin = &stop_position_margin_;
-    brake_input.following_error = &stop_following_error_;
-    brake_input.acceleration_limit = &limits_.max_acceleration;
+    brake_input.position = &core_.candidate_history_.position;
+    brake_input.velocity = &core_.candidate_history_.velocity;
+    brake_input.lower = &core_.stop_lower_;
+    brake_input.upper = &core_.stop_upper_;
+    brake_input.deceleration = &core_.stop_deceleration_;
+    brake_input.position_margin = &core_.stop_position_margin_;
+    brake_input.following_error = &core_.stop_following_error_;
+    brake_input.acceleration_limit = &core_.limits_.max_acceleration;
     brake_input.acceleration_limit_enabled =
-      limits_.max_acceleration.size() == joint_count;
+      core_.limits_.max_acceleration.size() == joint_count;
     brake_input.velocity_step_limit = nullptr;
     brake_input.velocity_step_limit_enabled = false;
-    brake_input.settle_duration = stop_settle_duration_;
-    brake_input.timeout = stop_timeout_;
+    brake_input.settle_duration = core_.stop_settle_duration_;
+    brake_input.timeout = core_.stop_timeout_;
     brake_input.dt = dt;
     if (!admittance_controller::check_brake_feasibility(brake_input, detail))
     {
@@ -2635,13 +2021,13 @@ bool MoonJtacController::write_checked_command(
   admittance_controller::FinalCommandCheckContext context;
   context.num_joints = joint_count;
   context.dt = dt;
-  context.limits = &command_limits_;
+  context.limits = &core_.command_limits_;
   context.last_commanded = admittance_controller::view(last_commanded_);
-  context.history = &command_history_;
-  context.candidate_history = &candidate_history_;
-  context.command_baseline_valid = command_baseline_ready_;
+  context.history = &core_.command_history_;
+  context.candidate_history = &core_.candidate_history_;
+  context.command_baseline_valid = core_.command_baseline_ready_;
   context.normal_tracking_allowed =
-    state_machine_.state() == admittance_controller::ExecutionState::Running;
+    core_.state_machine_.state() == admittance_controller::ExecutionState::Running;
   context.require_normal_tracking = require_normal_tracking;
   context.reference_acceleration_available = true;
   context.command_acceleration_trustworthy = true;
@@ -2660,7 +2046,7 @@ bool MoonJtacController::write_checked_command(
   }
   // 写入成功后才提交候选历史与最后命令快照。
   admittance_controller::copy_command_history(
-    command_history_, candidate_history_, joint_count);
+    core_.command_history_, core_.candidate_history_, joint_count);
   // 记录“实际写入”的命令身份，供非实时诊断日志对照；不参与控制。
   written_command_sequence_ = next_command_sequence_++;
   written_command_hash_ = command_hash(output_command_);
@@ -2685,57 +2071,57 @@ bool MoonJtacController::prepare_normal_candidate(
   admittance_controller::FaultDetail & detail)
 {
   detail = admittance_controller::FaultDetail{};
-  admittance_candidate_prepared_ = false;
+  core_.admittance_candidate_prepared_ = false;
   const size_t joint_count = joint_names_.size();
-  trace.admittance_enabled = admittance_enabled_;
+  trace.admittance_enabled = core_.admittance_enabled_;
   trace.admittance_candidate_prepared = false;
-  trace.reference_acceleration_valid = reference_acceleration_valid_;
+  trace.reference_acceleration_valid = core_.reference_acceleration_valid_;
   trace.reference_acceleration_source =
-    static_cast<uint8_t>(reference_acceleration_source_);
+    static_cast<uint8_t>(core_.reference_acceleration_source_);
 
   if (
-    reference_positions_.size() != joint_count ||
-    reference_velocities_.size() != joint_count ||
-    reference_accelerations_.size() != joint_count ||
+    core_.reference_positions_.size() != joint_count ||
+    core_.reference_velocities_.size() != joint_count ||
+    core_.reference_accelerations_.size() != joint_count ||
     reference_point_.positions.size() != joint_count ||
     reference_point_.velocities.size() != joint_count ||
     reference_point_.accelerations.size() != joint_count ||
-    command_positions_.size() != joint_count ||
-    command_velocities_.size() != joint_count ||
-    command_accelerations_.size() != joint_count)
+    core_.command_positions_.size() != joint_count ||
+    core_.command_velocities_.size() != joint_count ||
+    core_.command_accelerations_.size() != joint_count)
   {
     detail.reason = admittance_controller::StopReason::InvalidInput;
     detail.status = admittance_controller::CheckStatus::InputError;
     return false;
   }
-  trace.reference_position0 = reference_positions_[0];
-  trace.reference_velocity0 = reference_velocities_[0];
-  trace.reference_acceleration0 = reference_accelerations_[0];
+  trace.reference_position0 = core_.reference_positions_[0];
+  trace.reference_velocity0 = core_.reference_velocities_[0];
+  trace.reference_acceleration0 = core_.reference_accelerations_[0];
 
   // 参考点与本周期的 q/v/a 完全同源；摘要用于与最终命令逐周期对照。
   std::copy(
-    reference_positions_.begin(), reference_positions_.end(),
+    core_.reference_positions_.begin(), core_.reference_positions_.end(),
     reference_point_.positions.begin());
   std::copy(
-    reference_velocities_.begin(), reference_velocities_.end(),
+    core_.reference_velocities_.begin(), core_.reference_velocities_.end(),
     reference_point_.velocities.begin());
   std::copy(
-    reference_accelerations_.begin(), reference_accelerations_.end(),
+    core_.reference_accelerations_.begin(), core_.reference_accelerations_.end(),
     reference_point_.accelerations.begin());
   trace.reference_hash = command_hash(reference_point_);
 
-  if (!admittance_enabled_ || admittance_input_ == nullptr)
+  if (!core_.admittance_enabled_ || core_.admittance_input_ == nullptr)
   {
     // 导纳关闭：正常候选直接由名义轨迹生成，后面仍走全部最终检查。
     std::copy(
-      reference_positions_.begin(), reference_positions_.end(),
-      command_positions_.begin());
+      core_.reference_positions_.begin(), core_.reference_positions_.end(),
+      core_.command_positions_.begin());
     std::copy(
-      reference_velocities_.begin(), reference_velocities_.end(),
-      command_velocities_.begin());
+      core_.reference_velocities_.begin(), core_.reference_velocities_.end(),
+      core_.command_velocities_.begin());
     std::copy(
-      reference_accelerations_.begin(), reference_accelerations_.end(),
-      command_accelerations_.begin());
+      core_.reference_accelerations_.begin(), core_.reference_accelerations_.end(),
+      core_.command_accelerations_.begin());
     trace.correction_position0 = 0.0;
     trace.correction_velocity0 = 0.0;
     trace.correction_acceleration0 = 0.0;
@@ -2756,7 +2142,7 @@ bool MoonJtacController::prepare_normal_candidate(
   }
 
   if (
-    !reference_acceleration_valid_ ||
+    !core_.reference_acceleration_valid_ ||
     reference_point_.positions.size() != joint_count ||
     reference_point_.velocities.size() != joint_count ||
     reference_point_.accelerations.size() != joint_count ||
@@ -2764,7 +2150,7 @@ bool MoonJtacController::prepare_normal_candidate(
     candidate_point_.velocities.size() != joint_count ||
     candidate_point_.accelerations.size() != joint_count ||
     current_state_point_.positions.size() != joint_count ||
-    feedback_.size() != joint_count)
+    core_.feedback_.size() != joint_count)
   {
     detail.reason = admittance_controller::StopReason::InvalidInput;
     detail.status = admittance_controller::CheckStatus::InputError;
@@ -2772,12 +2158,12 @@ bool MoonJtacController::prepare_normal_candidate(
     trace.check_component = -1;
     trace.check_value = 0.0;
     trace.check_limit = 0.0;
-    admittance_input_->discard_candidate();
+    core_.admittance_input_->discard_candidate();
     return false;
   }
 
   std::copy(
-    feedback_.begin(), feedback_.end(), current_state_point_.positions.begin());
+    core_.feedback_.begin(), core_.feedback_.end(), current_state_point_.positions.begin());
 
   if (force_torque_sensor_ != nullptr)
   {
@@ -2791,29 +2177,29 @@ bool MoonJtacController::prepare_normal_candidate(
 
   // ROS 消息 -> 纯周期输入；配置期已按关节数预分配，这里只写元素。
   const auto admittance_joints = static_cast<Eigen::Index>(joint_count);
-  admittance_cycle_input_.current_joint_positions = Eigen::Map<const Eigen::VectorXd>(
+  core_.admittance_cycle_input_.current_joint_positions = Eigen::Map<const Eigen::VectorXd>(
     current_state_point_.positions.data(), admittance_joints);
-  admittance_cycle_input_.reference_joint_positions = Eigen::Map<const Eigen::VectorXd>(
+  core_.admittance_cycle_input_.reference_joint_positions = Eigen::Map<const Eigen::VectorXd>(
     reference_point_.positions.data(), admittance_joints);
-  admittance_cycle_input_.reference_joint_velocities = Eigen::Map<const Eigen::VectorXd>(
+  core_.admittance_cycle_input_.reference_joint_velocities = Eigen::Map<const Eigen::VectorXd>(
     reference_point_.velocities.data(), admittance_joints);
-  admittance_cycle_input_.reference_joint_accelerations = Eigen::Map<const Eigen::VectorXd>(
+  core_.admittance_cycle_input_.reference_joint_accelerations = Eigen::Map<const Eigen::VectorXd>(
     reference_point_.accelerations.data(), admittance_joints);
-  admittance_cycle_input_.measured_wrench <<
+  core_.admittance_cycle_input_.measured_wrench <<
     measured_wrench_.force.x, measured_wrench_.force.y, measured_wrench_.force.z,
     measured_wrench_.torque.x, measured_wrench_.torque.y, measured_wrench_.torque.z;
 
-  auto reason = admittance_input_->prepare(
-    admittance_cycle_input_, period.seconds(), admittance_candidate_command_);
+  auto reason = core_.admittance_input_->prepare(
+    core_.admittance_cycle_input_, period.seconds(), core_.admittance_candidate_command_);
   if (reason == admittance_controller::StopReason::None)
   {
-    const auto & command = admittance_candidate_command_;
+    const auto & command = core_.admittance_candidate_command_;
     if (
       command.positions.size() != admittance_joints ||
       command.velocities.size() != admittance_joints ||
       command.accelerations.size() != admittance_joints)
     {
-      admittance_input_->discard_candidate();
+      core_.admittance_input_->discard_candidate();
       reason = admittance_controller::StopReason::InvalidInput;
     }
     else
@@ -2828,23 +2214,23 @@ bool MoonJtacController::prepare_normal_candidate(
     }
   }
   // 本周期确实调用了真实导纳规则：保存原始/补偿后输入和变换状态。
-  admittance_input_->last_wrench_sample(wrench_sample_);
-  admittance_input_->last_transform(transform_sample_);
-  wrench_sample_fresh_ = true;
+  core_.admittance_input_->last_wrench_sample(core_.wrench_sample_);
+  core_.admittance_input_->last_transform(core_.transform_sample_);
+  core_.wrench_sample_fresh_ = true;
   if (reason == admittance_controller::StopReason::None &&
-    !check_force_exit(wrench_sample_, detail))
+    !core_.check_force_exit(core_.wrench_sample_, detail))
   {
     trace.check_joint = detail.joint;
     trace.check_component = detail.component;
     trace.check_value = detail.value;
     trace.check_limit = detail.limit;
     trace.reason = static_cast<int32_t>(detail.reason);
-    admittance_input_->discard_candidate();
+    core_.admittance_input_->discard_candidate();
     return false;
   }
   if (reason != admittance_controller::StopReason::None)
   {
-    detail = admittance_input_->last_fault_detail();
+    detail = core_.admittance_input_->last_fault_detail();
     if (detail.reason == admittance_controller::StopReason::None)
     {
       detail.reason = reason;
@@ -2856,25 +2242,25 @@ bool MoonJtacController::prepare_normal_candidate(
     trace.check_component = detail.component;
     trace.check_value = detail.value;
     trace.check_limit = detail.limit;
-    admittance_input_->discard_candidate();
+    core_.admittance_input_->discard_candidate();
     return false;
   }
 
   std::copy(
     candidate_point_.positions.begin(), candidate_point_.positions.end(),
-    command_positions_.begin());
+    core_.command_positions_.begin());
   std::copy(
     candidate_point_.velocities.begin(), candidate_point_.velocities.end(),
-    command_velocities_.begin());
+    core_.command_velocities_.begin());
   std::copy(
     candidate_point_.accelerations.begin(), candidate_point_.accelerations.end(),
-    command_accelerations_.begin());
+    core_.command_accelerations_.begin());
 
-  trace.correction_position0 = command_positions_[0] - reference_positions_[0];
-  trace.correction_velocity0 = command_velocities_[0] - reference_velocities_[0];
+  trace.correction_position0 = core_.command_positions_[0] - core_.reference_positions_[0];
+  trace.correction_velocity0 = core_.command_velocities_[0] - core_.reference_velocities_[0];
   trace.correction_acceleration0 =
-    command_accelerations_[0] - reference_accelerations_[0];
-  admittance_candidate_prepared_ = true;
+    core_.command_accelerations_[0] - core_.reference_accelerations_[0];
+  core_.admittance_candidate_prepared_ = true;
   trace.admittance_candidate_prepared = true;
   return true;
 }
@@ -2884,14 +2270,14 @@ bool MoonJtacController::prepare_endpoint_candidate(
   admittance_controller::FaultDetail & detail)
 {
   detail = admittance_controller::FaultDetail{};
-  admittance_candidate_prepared_ = false;
+  core_.admittance_candidate_prepared_ = false;
   const size_t joint_count = joint_names_.size();
   if (
-    endpoint_positions_.size() != joint_count ||
-    reference_positions_.size() != joint_count ||
-    reference_velocities_.size() != joint_count ||
-    reference_accelerations_.size() != joint_count ||
-    !all_finite(endpoint_positions_))
+    core_.endpoint_positions_.size() != joint_count ||
+    core_.reference_positions_.size() != joint_count ||
+    core_.reference_velocities_.size() != joint_count ||
+    core_.reference_accelerations_.size() != joint_count ||
+    !all_finite(core_.endpoint_positions_))
   {
     detail.reason = admittance_controller::StopReason::InvalidInput;
     detail.status = admittance_controller::CheckStatus::InputError;
@@ -2901,74 +2287,15 @@ bool MoonJtacController::prepare_endpoint_candidate(
   // 不调用 TrajectorySampler：tau 已到 T，名义终点固定，绝不外推。
   // 速度/加速度显式为零并标明来源，避免把“没有采样”伪装成参考导数为零。
   std::copy(
-    endpoint_positions_.begin(), endpoint_positions_.end(),
-    reference_positions_.begin());
-  std::fill(reference_velocities_.begin(), reference_velocities_.end(), 0.0);
-  std::fill(reference_accelerations_.begin(), reference_accelerations_.end(), 0.0);
-  reference_acceleration_source_ = ReferenceAccelerationSource::HoldConstant;
-  reference_acceleration_valid_ = true;
+    core_.endpoint_positions_.begin(), core_.endpoint_positions_.end(),
+    core_.reference_positions_.begin());
+  std::fill(core_.reference_velocities_.begin(), core_.reference_velocities_.end(), 0.0);
+  std::fill(core_.reference_accelerations_.begin(), core_.reference_accelerations_.end(), 0.0);
+  core_.reference_acceleration_source_ = ReferenceAccelerationSource::HoldConstant;
+  core_.reference_acceleration_valid_ = true;
   trace.sampled = false;
-  trace.admittance_enabled = admittance_enabled_;
+  trace.admittance_enabled = core_.admittance_enabled_;
   return prepare_normal_candidate(period, trace, detail);
-}
-
-void MoonJtacController::update_feedback_velocity_estimate(double dt)
-{
-  const size_t joint_count = joint_names_.size();
-  const bool have_history = feedback_velocity_valid_;
-  difference_velocity_current_valid_ = false;
-  if (
-    feedback_.size() != joint_count || previous_feedback_.size() != joint_count ||
-    feedback_velocity_estimate_.size() != joint_count || dt <= 0.0)
-  {
-    feedback_velocity_valid_ = false;
-    return;
-  }
-  if (have_history)
-  {
-    for (size_t joint = 0; joint < joint_count; ++joint)
-    {
-      feedback_velocity_estimate_[joint] =
-        (feedback_[joint] - previous_feedback_[joint]) / dt;
-    }
-    difference_velocity_current_valid_ = true;
-  }
-  else
-  {
-    // 首个周期没有上一帧，不能把补零值当作“已测得速度”。
-    std::fill(feedback_velocity_estimate_.begin(), feedback_velocity_estimate_.end(), 0.0);
-  }
-  std::copy(feedback_.begin(), feedback_.end(), previous_feedback_.begin());
-  feedback_velocity_valid_ = true;
-}
-
-void MoonJtacController::update_actual_velocity()
-{
-  const size_t joint_count = joint_names_.size();
-  velocity_source_ = VelocitySource::Unavailable;
-  if (actual_velocities_.size() != joint_count)
-  {
-    return;
-  }
-  // 硬件速度优先；不可用或非有限时退回有效的差分估计。
-  if (
-    velocity_state_.size() == joint_count &&
-    read_joint_velocities(actual_velocities_))
-  {
-    velocity_source_ = VelocitySource::Hardware;
-    return;
-  }
-  if (
-    difference_velocity_current_valid_ &&
-    feedback_velocity_estimate_.size() == joint_count)
-  {
-    std::copy(
-      feedback_velocity_estimate_.begin(), feedback_velocity_estimate_.end(),
-      actual_velocities_.begin());
-    velocity_source_ = VelocitySource::Difference;
-    return;
-  }
-  // 保持 Unavailable；不把零填充写成有效速度。
 }
 
 namespace
@@ -3034,9 +2361,9 @@ bool MoonJtacController::check_path_tolerance(
   if (
     context.tolerances.path.size() != joint_count ||
     reference_position.size() != joint_count ||
-    reference_velocity.size() != joint_count || feedback_.size() != joint_count ||
-    position_error_buffer_.size() != joint_count ||
-    velocity_error_buffer_.size() != joint_count)
+    reference_velocity.size() != joint_count || core_.feedback_.size() != joint_count ||
+    core_.position_error_buffer_.size() != joint_count ||
+    core_.velocity_error_buffer_.size() != joint_count)
   {
     detail.reason = admittance_controller::StopReason::InvalidInput;
     detail.status = admittance_controller::CheckStatus::InputError;
@@ -3050,21 +2377,21 @@ bool MoonJtacController::check_path_tolerance(
   }
   for (size_t joint = 0; joint < joint_count; ++joint)
   {
-    position_error_buffer_[joint] = joint_error(
-      feedback_[joint] - reference_position[joint],
+    core_.position_error_buffer_[joint] = joint_error(
+      core_.feedback_[joint] - reference_position[joint],
       context.tolerances.path[joint].continuous);
-    velocity_error_buffer_[joint] =
-      actual_velocities_.size() == joint_count
-        ? actual_velocities_[joint] - reference_velocity[joint]
+    core_.velocity_error_buffer_[joint] =
+      core_.actual_velocities_.size() == joint_count
+        ? core_.actual_velocities_[joint] - reference_velocity[joint]
         : 0.0;
   }
-  trace.path_error0 = position_error_buffer_[0];
+  trace.path_error0 = core_.position_error_buffer_[0];
   const bool velocity_available =
-    velocity_source_ != VelocitySource::Unavailable &&
-    actual_velocities_.size() == joint_count;
+    core_.velocity_source_ != VelocitySource::Unavailable &&
+    core_.actual_velocities_.size() == joint_count;
   const auto result = check_tolerances(
-    context.tolerances.path, position_error_buffer_,
-    velocity_available ? &velocity_error_buffer_ : nullptr,
+    context.tolerances.path, core_.position_error_buffer_,
+    velocity_available ? &core_.velocity_error_buffer_ : nullptr,
     admittance_controller::ConstraintType::PathPosition,
     admittance_controller::ConstraintType::PathVelocity);
   trace.path_check = check_status_code(result.status);
@@ -3086,8 +2413,8 @@ bool MoonJtacController::check_following_protection(
   const size_t joint_count = joint_names_.size();
   if (
     context.tolerances.following.size() != joint_count ||
-    last_written_positions_.size() != joint_count || feedback_.size() != joint_count ||
-    position_error_buffer_.size() != joint_count)
+    core_.last_written_positions_.size() != joint_count || core_.feedback_.size() != joint_count ||
+    core_.position_error_buffer_.size() != joint_count)
   {
     detail.reason = admittance_controller::StopReason::InvalidInput;
     detail.status = admittance_controller::CheckStatus::InputError;
@@ -3102,13 +2429,13 @@ bool MoonJtacController::check_following_protection(
   for (size_t joint = 0; joint < joint_count; ++joint)
   {
     // 与反馈时间对应的命令是上一周期已经写入的命令，不是本周期候选。
-    position_error_buffer_[joint] = joint_error(
-      feedback_[joint] - last_written_positions_[joint],
+    core_.position_error_buffer_[joint] = joint_error(
+      core_.feedback_[joint] - core_.last_written_positions_[joint],
       context.tolerances.following[joint].continuous);
   }
-  trace.following_error0 = position_error_buffer_[0];
+  trace.following_error0 = core_.position_error_buffer_[0];
   const auto result = check_tolerances(
-    context.tolerances.following, position_error_buffer_, nullptr,
+    context.tolerances.following, core_.position_error_buffer_, nullptr,
     admittance_controller::ConstraintType::FollowingPosition,
     admittance_controller::ConstraintType::None);
   trace.following_check = check_status_code(result.status);
@@ -3130,10 +2457,10 @@ bool MoonJtacController::standard_goal_satisfied(
   const size_t joint_count = joint_names_.size();
   if (
     context.tolerances.goal.size() != joint_count ||
-    endpoint_positions_.size() != joint_count ||
-    endpoint_velocities_.size() != joint_count || feedback_.size() != joint_count ||
-    position_error_buffer_.size() != joint_count ||
-    velocity_error_buffer_.size() != joint_count)
+    core_.endpoint_positions_.size() != joint_count ||
+    core_.endpoint_velocities_.size() != joint_count || core_.feedback_.size() != joint_count ||
+    core_.position_error_buffer_.size() != joint_count ||
+    core_.velocity_error_buffer_.size() != joint_count)
   {
     detail.reason = admittance_controller::StopReason::InvalidInput;
     detail.status = admittance_controller::CheckStatus::InputError;
@@ -3147,12 +2474,12 @@ bool MoonJtacController::standard_goal_satisfied(
   }
   for (size_t joint = 0; joint < joint_count; ++joint)
   {
-    position_error_buffer_[joint] = joint_error(
-      feedback_[joint] - endpoint_positions_[joint],
+    core_.position_error_buffer_[joint] = joint_error(
+      core_.feedback_[joint] - core_.endpoint_positions_[joint],
       context.tolerances.goal[joint].continuous);
-    velocity_error_buffer_[joint] =
-      actual_velocities_.size() == joint_count
-        ? actual_velocities_[joint] - endpoint_velocities_[joint]
+    core_.velocity_error_buffer_[joint] =
+      core_.actual_velocities_.size() == joint_count
+        ? core_.actual_velocities_[joint] - core_.endpoint_velocities_[joint]
         : 0.0;
   }
   trace.goal_position_error = 0.0;
@@ -3160,19 +2487,19 @@ bool MoonJtacController::standard_goal_satisfied(
   for (size_t joint = 0; joint < joint_count; ++joint)
   {
     trace.goal_position_error =
-      std::max(trace.goal_position_error, std::abs(position_error_buffer_[joint]));
+      std::max(trace.goal_position_error, std::abs(core_.position_error_buffer_[joint]));
     trace.goal_velocity_error = std::max(
       trace.goal_velocity_error,
-      actual_velocities_.size() == joint_count
-        ? std::abs(velocity_error_buffer_[joint])
+      core_.actual_velocities_.size() == joint_count
+        ? std::abs(core_.velocity_error_buffer_[joint])
         : 0.0);
   }
   const bool velocity_available =
-    velocity_source_ != VelocitySource::Unavailable &&
-    actual_velocities_.size() == joint_count;
+    core_.velocity_source_ != VelocitySource::Unavailable &&
+    core_.actual_velocities_.size() == joint_count;
   const auto result = check_tolerances(
-    context.tolerances.goal, position_error_buffer_,
-    velocity_available ? &velocity_error_buffer_ : nullptr,
+    context.tolerances.goal, core_.position_error_buffer_,
+    velocity_available ? &core_.velocity_error_buffer_ : nullptr,
     admittance_controller::ConstraintType::GoalPosition,
     admittance_controller::ConstraintType::GoalVelocity);
   trace.goal_check = check_status_code(result.status);
@@ -3195,10 +2522,10 @@ bool MoonJtacController::completion_conditions_satisfied(
   const size_t joint_count = joint_names_.size();
   if (
     context.tolerances.completion.size() != joint_count ||
-    endpoint_positions_.size() != joint_count ||
-    last_written_positions_.size() != joint_count ||
-    position_error_buffer_.size() != joint_count ||
-    velocity_error_buffer_.size() != joint_count)
+    core_.endpoint_positions_.size() != joint_count ||
+    core_.last_written_positions_.size() != joint_count ||
+    core_.position_error_buffer_.size() != joint_count ||
+    core_.velocity_error_buffer_.size() != joint_count)
   {
     detail.reason = admittance_controller::StopReason::InvalidInput;
     detail.status = admittance_controller::CheckStatus::InputError;
@@ -3214,18 +2541,18 @@ bool MoonJtacController::completion_conditions_satisfied(
   {
     // 项目附加条件：停止点（最后已写命令）必须落在名义终点附近；
     // 实际速度必须足够低，不能因为“目标位置满足”就视为已经停止。
-    position_error_buffer_[joint] = joint_error(
-      last_written_positions_[joint] - endpoint_positions_[joint],
+    core_.position_error_buffer_[joint] = joint_error(
+      core_.last_written_positions_[joint] - core_.endpoint_positions_[joint],
       context.tolerances.completion[joint].continuous);
-    velocity_error_buffer_[joint] =
-      actual_velocities_.size() == joint_count ? actual_velocities_[joint] : 0.0;
+    core_.velocity_error_buffer_[joint] =
+      core_.actual_velocities_.size() == joint_count ? core_.actual_velocities_[joint] : 0.0;
   }
   const bool velocity_available =
-    velocity_source_ != VelocitySource::Unavailable &&
-    actual_velocities_.size() == joint_count;
+    core_.velocity_source_ != VelocitySource::Unavailable &&
+    core_.actual_velocities_.size() == joint_count;
   const auto result = check_tolerances(
-    context.tolerances.completion, position_error_buffer_,
-    velocity_available ? &velocity_error_buffer_ : nullptr,
+    context.tolerances.completion, core_.position_error_buffer_,
+    velocity_available ? &core_.velocity_error_buffer_ : nullptr,
     admittance_controller::ConstraintType::CompletionCommandPosition,
     admittance_controller::ConstraintType::CompletionVelocity);
   trace.completion_check = check_status_code(result.status);
@@ -3259,42 +2586,24 @@ MoonJtacController::EndpointWaitLimit MoonJtacController::endpoint_wait_limit(
   return limit;
 }
 
-bool MoonJtacController::establish_hold_baseline()
-{
-  const size_t joint_count = joint_names_.size();
-  if (hold_positions_.size() != joint_count || last_written_positions_.size() != joint_count)
-  {
-    return false;
-  }
-  // 保持基准取最后实际写入的命令，而不是未提交的候选或理想终点。
-  std::copy(
-    last_written_positions_.begin(), last_written_positions_.end(),
-    hold_positions_.begin());
-  if (admittance_input_ != nullptr && !admittance_input_->reset_for_hold(hold_positions_))
-  {
-    return false;
-  }
-  return true;
-}
-
 void MoonJtacController::finish_goal(
   GoalOutcome outcome, admittance_controller::StopReason reason,
   const admittance_controller::FaultDetail * detail)
 {
-  if (current_goal_slot_ == GoalLedger::kInvalidSlot)
+  if (core_.current_goal_slot_ == GoalLedger::kInvalidSlot)
   {
     return;
   }
   // finish 把槽位从 Active 变为 ResultReady：运动输出权立即释放，旧结果
   // 继续占用自己的槽位等待非实时发送。新目标不必等网络结果即可入账。
-  auto * context = goal_ledger_.context(current_goal_slot_);
+  auto * context = core_.goal_ledger_.context(core_.current_goal_slot_);
   if (context != nullptr && detail != nullptr)
   {
     context->result_detail = *detail;
   }
-  goal_ledger_.finish(current_goal_slot_, outcome, reason);
-  current_goal_slot_ = GoalLedger::kInvalidSlot;
-  goal_active_.store(false);
+  core_.goal_ledger_.finish(core_.current_goal_slot_, outcome, reason);
+  core_.current_goal_slot_ = GoalLedger::kInvalidSlot;
+  core_.goal_active_.store(false);
 }
 
 void MoonJtacController::finish_goal_with_stop_failure(
@@ -3302,19 +2611,19 @@ void MoonJtacController::finish_goal_with_stop_failure(
   admittance_controller::StopReason stop_reason,
   const admittance_controller::FaultDetail & stop_detail)
 {
-  if (current_goal_slot_ == GoalLedger::kInvalidSlot)
+  if (core_.current_goal_slot_ == GoalLedger::kInvalidSlot)
   {
     return;
   }
-  auto * context = goal_ledger_.context(current_goal_slot_);
+  auto * context = core_.goal_ledger_.context(core_.current_goal_slot_);
   if (context != nullptr)
   {
     context->stop_failure_detail = stop_detail;
   }
-  goal_ledger_.finish_with_stop_failure(
-    current_goal_slot_, task_reason, stop_reason);
-  current_goal_slot_ = GoalLedger::kInvalidSlot;
-  goal_active_.store(false);
+  core_.goal_ledger_.finish_with_stop_failure(
+    core_.current_goal_slot_, task_reason, stop_reason);
+  core_.current_goal_slot_ = GoalLedger::kInvalidSlot;
+  core_.goal_active_.store(false);
   if (exit_requested_.load(std::memory_order_acquire))
   {
     exit_phase_.store(static_cast<uint8_t>(ExitPhase::Fault));
@@ -3328,11 +2637,11 @@ void MoonJtacController::return_to_hold()
   conditions.stop_capable = true;
   conditions.reference_synced = true;
   conditions.blocking_fault = false;
-  state_machine_.handle(admittance_controller::ExecutionEvent::StopRequested, conditions);
-  state_machine_.handle(admittance_controller::ExecutionEvent::StopCommandReady, conditions);
-  state_machine_.handle(admittance_controller::ExecutionEvent::StopProfileComplete, conditions);
+  core_.state_machine_.handle(admittance_controller::ExecutionEvent::StopRequested, conditions);
+  core_.state_machine_.handle(admittance_controller::ExecutionEvent::StopCommandReady, conditions);
+  core_.state_machine_.handle(admittance_controller::ExecutionEvent::StopProfileComplete, conditions);
   conditions.stop_confirmed = true;
-  state_machine_.handle(admittance_controller::ExecutionEvent::StopConfirmed, conditions);
+  core_.state_machine_.handle(admittance_controller::ExecutionEvent::StopConfirmed, conditions);
   if (exit_requested_.load(std::memory_order_acquire))
   {
     // 这里的 confirmed 来自多周期停止反馈确认，不是 final/Hold 标签。
@@ -3341,28 +2650,18 @@ void MoonJtacController::return_to_hold()
   }
 }
 
-void MoonJtacController::reset_stop_runtime()
-{
-  stop_runtime_ = StopRuntime{};
-  stop_candidate_ready_ = false;
-  stop_candidate_complete_ = false;
-  stop_candidate_state_ = admittance_controller::StopState{};
-  stop_state_ = admittance_controller::StopState{};
-  stop_generator_.reset();
-}
-
 bool MoonJtacController::stop_capability_available(
   admittance_controller::FaultDetail & detail) const
 {
   detail = admittance_controller::FaultDetail{};
   const size_t joint_count = joint_names_.size();
   if (
-    !stop_configured_ || stop_deceleration_.size() != joint_count ||
-    stop_position_margin_.size() != joint_count ||
-    stop_lower_.size() != joint_count || stop_upper_.size() != joint_count ||
-    stop_velocity_tolerance_.size() != joint_count ||
-    stop_position_tolerance_.size() != joint_count ||
-    stop_following_error_.size() != joint_count)
+    !core_.stop_configured_ || core_.stop_deceleration_.size() != joint_count ||
+    core_.stop_position_margin_.size() != joint_count ||
+    core_.stop_lower_.size() != joint_count || core_.stop_upper_.size() != joint_count ||
+    core_.stop_velocity_tolerance_.size() != joint_count ||
+    core_.stop_position_tolerance_.size() != joint_count ||
+    core_.stop_following_error_.size() != joint_count)
   {
     detail.reason = admittance_controller::StopReason::StopNotAvailable;
     detail.status = admittance_controller::CheckStatus::NotReady;
@@ -3371,16 +2670,16 @@ bool MoonJtacController::stop_capability_available(
   // 停止只能从“最近一次成功写入”的命令历史衔接；速度历史必须由位置差分得到，
   // 不能用 last_commanded_ 中可能不一致的字段替代。
   if (
-    !command_baseline_ready_ || !command_history_.valid ||
-    !command_history_.velocity_valid ||
-    command_history_.position.size() != joint_count ||
-    command_history_.velocity.size() != joint_count)
+    !core_.command_baseline_ready_ || !core_.command_history_.valid ||
+    !core_.command_history_.velocity_valid ||
+    core_.command_history_.position.size() != joint_count ||
+    core_.command_history_.velocity.size() != joint_count)
   {
     detail.reason = admittance_controller::StopReason::StopNotAvailable;
     detail.status = admittance_controller::CheckStatus::NotReady;
     return false;
   }
-  if (stop_generator_.size() != joint_count)
+  if (core_.stop_generator_.size() != joint_count)
   {
     detail.reason = admittance_controller::StopReason::StopNotAvailable;
     detail.status = admittance_controller::CheckStatus::NotReady;
@@ -3395,7 +2694,7 @@ bool MoonJtacController::start_controlled_stop(
   admittance_controller::FaultDetail & failure_detail)
 {
   failure_detail = admittance_controller::FaultDetail{};
-  if (state_machine_.state() != admittance_controller::ExecutionState::Running)
+  if (core_.state_machine_.state() != admittance_controller::ExecutionState::Running)
   {
     failure_detail.reason = admittance_controller::StopReason::ExecutionNotReady;
     failure_detail.status = admittance_controller::CheckStatus::NotReady;
@@ -3408,7 +2707,7 @@ bool MoonJtacController::start_controlled_stop(
   conditions.stop_capable = capable;
   conditions.reference_synced = true;
   conditions.blocking_fault = false;
-  const auto transition = state_machine_.handle(
+  const auto transition = core_.state_machine_.handle(
     admittance_controller::ExecutionEvent::StopRequested, conditions);
   if (!capable || transition.next_state != admittance_controller::ExecutionState::Stopping)
   {
@@ -3423,17 +2722,17 @@ bool MoonJtacController::start_controlled_stop(
   }
 
   // 本次停止的正式状态从零开始；停止原因只由首次请求决定，后续取消不覆盖。
-  reset_stop_runtime();
-  stop_runtime_.active = true;
-  stop_runtime_.stop_id = next_stop_id_++;
-  stop_runtime_.outcome = outcome;
-  stop_runtime_.task_reason = task_reason;
+  core_.reset_stop_runtime();
+  core_.stop_runtime_.active = true;
+  core_.stop_runtime_.stop_id = core_.next_stop_id_++;
+  core_.stop_runtime_.outcome = outcome;
+  core_.stop_runtime_.task_reason = task_reason;
   if (task_detail != nullptr)
   {
-    stop_runtime_.task_detail = *task_detail;
-    stop_runtime_.task_detail_valid = true;
+    core_.stop_runtime_.task_detail = *task_detail;
+    core_.stop_runtime_.task_detail_valid = true;
   }
-  if (auto * context = goal_ledger_.context(current_goal_slot_); context != nullptr)
+  if (auto * context = core_.goal_ledger_.context(core_.current_goal_slot_); context != nullptr)
   {
     context->freeze_trajectory();
     context->mark_waiting_stop_result();
@@ -3452,39 +2751,39 @@ bool MoonJtacController::start_stop_profile(
   const size_t joint_count = joint_names_.size();
   admittance_controller::StopGeneratorInput input;
   input.num_joints = joint_count;
-  input.position = command_history_.position.data();
-  input.velocity = command_history_.velocity.data();
-  input.lower = stop_lower_.data();
-  input.upper = stop_upper_.data();
-  input.deceleration = stop_deceleration_.data();
-  input.position_margin = stop_position_margin_.data();
+  input.position = core_.command_history_.position.data();
+  input.velocity = core_.command_history_.velocity.data();
+  input.lower = core_.stop_lower_.data();
+  input.upper = core_.stop_upper_.data();
+  input.deceleration = core_.stop_deceleration_.data();
+  input.position_margin = core_.stop_position_margin_.data();
   input.acceleration_limit =
-    limits_.max_acceleration.size() == joint_count
-    ? limits_.max_acceleration.data()
+    core_.limits_.max_acceleration.size() == joint_count
+    ? core_.limits_.max_acceleration.data()
     : nullptr;
-  input.history_valid = command_history_.valid;
-  input.velocity_valid = command_history_.velocity_valid;
+  input.history_valid = core_.command_history_.valid;
+  input.velocity_valid = core_.command_history_.velocity_valid;
 
-  const auto result = stop_generator_.start(input);
+  const auto result = core_.stop_generator_.start(input);
   if (result != admittance_controller::StopGeneratorResult::Ok)
   {
     assign_stop_generator_failure(result, detail);
     return false;
   }
-  stop_state_ = stop_generator_.initial_state(stop_runtime_.stop_id);
-  stop_runtime_.command_complete = stop_state_.complete;
-  stop_runtime_.endpoint_valid = false;
-  stop_runtime_.feedback_settled = false;
-  stop_runtime_.confirm_count = 0;
-  stop_runtime_.settle_elapsed = 0.0;
+  core_.stop_state_ = core_.stop_generator_.initial_state(core_.stop_runtime_.stop_id);
+  core_.stop_runtime_.command_complete = core_.stop_state_.complete;
+  core_.stop_runtime_.endpoint_valid = false;
+  core_.stop_runtime_.feedback_settled = false;
+  core_.stop_runtime_.confirm_count = 0;
+  core_.stop_runtime_.settle_elapsed = 0.0;
   // 初始速度为零时停止曲线已经在起点完成：终点就是最后一条已写命令。
-  if (stop_state_.complete)
+  if (core_.stop_state_.complete)
   {
-    stop_runtime_.endpoint_valid = true;
-    stop_runtime_.command_complete = true;
+    core_.stop_runtime_.endpoint_valid = true;
+    core_.stop_runtime_.command_complete = true;
     std::copy(
-      command_history_.position.begin(), command_history_.position.end(),
-      stop_endpoint_position_.begin());
+      core_.command_history_.position.begin(), core_.command_history_.position.end(),
+      core_.stop_endpoint_position_.begin());
   }
   return true;
 }
@@ -3493,9 +2792,9 @@ bool MoonJtacController::prepare_stop_candidate(
   double dt, admittance_controller::FaultDetail & detail)
 {
   detail = admittance_controller::FaultDetail{};
-  stop_candidate_ready_ = false;
-  stop_candidate_complete_ = false;
-  if (!stop_runtime_.active)
+  core_.stop_candidate_ready_ = false;
+  core_.stop_candidate_complete_ = false;
+  if (!core_.stop_runtime_.active)
   {
     detail.reason = admittance_controller::StopReason::StopNotAvailable;
     detail.status = admittance_controller::CheckStatus::NotReady;
@@ -3503,10 +2802,10 @@ bool MoonJtacController::prepare_stop_candidate(
   }
   const size_t joint_count = joint_names_.size();
   if (
-    stop_positions_.size() != joint_count ||
-    stop_velocities_.size() != joint_count ||
-    stop_accelerations_.size() != joint_count ||
-    stop_target_position_.size() != joint_count)
+    core_.stop_positions_.size() != joint_count ||
+    core_.stop_velocities_.size() != joint_count ||
+    core_.stop_accelerations_.size() != joint_count ||
+    core_.stop_target_position_.size() != joint_count)
   {
     detail.reason = admittance_controller::StopReason::StopNotAvailable;
     detail.status = admittance_controller::CheckStatus::NotReady;
@@ -3514,79 +2813,79 @@ bool MoonJtacController::prepare_stop_candidate(
   }
 
   admittance_controller::StopState step_state;
-  if (state_machine_.phase() == admittance_controller::StopPhase::Requested)
+  if (core_.state_machine_.phase() == admittance_controller::StopPhase::Requested)
   {
     // 第一次停止只建立停止计划并推进一个周期；尚未写入，不提交正式状态。
     if (!start_stop_profile(detail))
     {
       return false;
     }
-    step_state = stop_state_;
+    step_state = core_.stop_state_;
   }
   else
   {
     if (
-      !stop_state_.active || stop_state_.stop_id != stop_runtime_.stop_id)
+      !core_.stop_state_.active || core_.stop_state_.stop_id != core_.stop_runtime_.stop_id)
     {
       detail.reason = admittance_controller::StopReason::StopNotAvailable;
       detail.status = admittance_controller::CheckStatus::NotReady;
       return false;
     }
-    step_state = stop_state_;
+    step_state = core_.stop_state_;
   }
 
   admittance_controller::StopGeneratorInput input;
   input.num_joints = joint_count;
-  input.position = command_history_.position.data();
-  input.velocity = command_history_.velocity.data();
-  input.lower = stop_lower_.data();
-  input.upper = stop_upper_.data();
-  input.deceleration = stop_deceleration_.data();
-  input.position_margin = stop_position_margin_.data();
+  input.position = core_.command_history_.position.data();
+  input.velocity = core_.command_history_.velocity.data();
+  input.lower = core_.stop_lower_.data();
+  input.upper = core_.stop_upper_.data();
+  input.deceleration = core_.stop_deceleration_.data();
+  input.position_margin = core_.stop_position_margin_.data();
   input.acceleration_limit =
-    limits_.max_acceleration.size() == joint_count
-    ? limits_.max_acceleration.data()
+    core_.limits_.max_acceleration.size() == joint_count
+    ? core_.limits_.max_acceleration.data()
     : nullptr;
-  input.history_valid = command_history_.valid;
-  input.velocity_valid = command_history_.velocity_valid;
+  input.history_valid = core_.command_history_.valid;
+  input.velocity_valid = core_.command_history_.velocity_valid;
 
   admittance_controller::StopGeneratorOutput output;
-  output.position = stop_positions_.data();
-  output.velocity = stop_velocities_.data();
-  output.acceleration = stop_accelerations_.data();
-  output.target_position = stop_target_position_.data();
-  const auto result = stop_generator_.step(step_state, input, dt, output);
+  output.position = core_.stop_positions_.data();
+  output.velocity = core_.stop_velocities_.data();
+  output.acceleration = core_.stop_accelerations_.data();
+  output.target_position = core_.stop_target_position_.data();
+  const auto result = core_.stop_generator_.step(step_state, input, dt, output);
   if (result != admittance_controller::StopGeneratorResult::Ok)
   {
     assign_stop_generator_failure(result, detail);
     return false;
   }
-  stop_candidate_state_ = output.next_state;
-  stop_candidate_complete_ = output.profile_complete;
-  stop_candidate_ready_ = true;
+  core_.stop_candidate_state_ = output.next_state;
+  core_.stop_candidate_complete_ = output.profile_complete;
+  core_.stop_candidate_ready_ = true;
   return true;
 }
 
 bool MoonJtacController::commit_stop_candidate()
 {
-  if (!stop_candidate_ready_)
+  if (!core_.stop_candidate_ready_)
   {
     return false;
   }
-  stop_state_ = stop_candidate_state_;
-  if (stop_candidate_complete_ && !stop_runtime_.command_complete)
+  core_.stop_state_ = core_.stop_candidate_state_;
+  if (core_.stop_candidate_complete_ && !core_.stop_runtime_.command_complete)
   {
     // 只有停止曲线最后一条命令已经成功写入，才锁存终点并开始反馈确认。
-    stop_runtime_.command_complete = true;
-    stop_runtime_.endpoint_valid = true;
+    core_.stop_runtime_.command_complete = true;
+    core_.stop_runtime_.endpoint_valid = true;
     std::copy(
-      last_written_positions_.begin(), last_written_positions_.end(),
-      stop_endpoint_position_.begin());
-    stop_runtime_.feedback_settled = false;
-    stop_runtime_.confirm_count = 0;
-    stop_runtime_.settle_elapsed = 0.0;
+      core_.last_written_positions_.begin(), core_.last_written_positions_.end(),
+      core_.stop_endpoint_position_.begin());
+    core_.stop_runtime_.feedback_settled = false;
+    core_.stop_runtime_.confirm_count = 0;
+    core_.stop_runtime_.settle_elapsed = 0.0;
   }
-  stop_candidate_ready_ = false;
+  core_.stop_candidate_ready_ = false;
   return true;
 }
 
@@ -3597,31 +2896,31 @@ bool MoonJtacController::confirm_stop_feedback(
   const size_t joint_count = joint_names_.size();
   const auto reset_settle = [this]() {
       if (
-        stop_runtime_.settle_elapsed > 0.0 ||
-        stop_runtime_.confirm_count > 0)
+        core_.stop_runtime_.settle_elapsed > 0.0 ||
+        core_.stop_runtime_.confirm_count > 0)
       {
-        ++stop_runtime_.settle_reset_count;
+        ++core_.stop_runtime_.settle_reset_count;
       }
-      stop_runtime_.confirm_count = 0;
-      stop_runtime_.settle_elapsed = 0.0;
+      core_.stop_runtime_.confirm_count = 0;
+      core_.stop_runtime_.settle_elapsed = 0.0;
     };
 
   // 命令侧完成只是反馈确认的前置条件，绝不能直接令停止确认成立。
-  if (!stop_runtime_.command_complete || !stop_runtime_.endpoint_valid)
+  if (!core_.stop_runtime_.command_complete || !core_.stop_runtime_.endpoint_valid)
   {
-    stop_runtime_.feedback_settled = false;
+    core_.stop_runtime_.feedback_settled = false;
     reset_settle();
     return false;
   }
   if (
-    feedback_.size() != joint_count ||
-    actual_velocities_.size() != joint_count ||
-    last_written_positions_.size() != joint_count ||
-    stop_endpoint_position_.size() != joint_count ||
-    velocity_source_ == VelocitySource::Unavailable)
+    core_.feedback_.size() != joint_count ||
+    core_.actual_velocities_.size() != joint_count ||
+    core_.last_written_positions_.size() != joint_count ||
+    core_.stop_endpoint_position_.size() != joint_count ||
+    core_.velocity_source_ == VelocitySource::Unavailable)
   {
     // 没有可用的速度/位置反馈就没有停止证据；缺速度时不能用零替代。
-    stop_runtime_.feedback_settled = false;
+    core_.stop_runtime_.feedback_settled = false;
     reset_settle();
     detail.reason = admittance_controller::StopReason::InvalidInput;
     detail.status = admittance_controller::CheckStatus::InputError;
@@ -3632,10 +2931,10 @@ bool MoonJtacController::confirm_stop_feedback(
   for (size_t joint = 0; joint < joint_count; ++joint)
   {
     if (
-      !std::isfinite(feedback_[joint]) ||
-      !std::isfinite(actual_velocities_[joint]) ||
-      !std::isfinite(stop_endpoint_position_[joint]) ||
-      !std::isfinite(last_written_positions_[joint]))
+      !std::isfinite(core_.feedback_[joint]) ||
+      !std::isfinite(core_.actual_velocities_[joint]) ||
+      !std::isfinite(core_.stop_endpoint_position_[joint]) ||
+      !std::isfinite(core_.last_written_positions_[joint]))
     {
       detail.reason = admittance_controller::StopReason::InvalidInput;
       detail.status = admittance_controller::CheckStatus::InputError;
@@ -3643,48 +2942,48 @@ bool MoonJtacController::confirm_stop_feedback(
       satisfied = false;
       break;
     }
-    const double speed = std::abs(actual_velocities_[joint]);
+    const double speed = std::abs(core_.actual_velocities_[joint]);
     const double endpoint_error =
-      std::abs(feedback_[joint] - stop_endpoint_position_[joint]);
+      std::abs(core_.feedback_[joint] - core_.stop_endpoint_position_[joint]);
     const double following_error =
-      std::abs(feedback_[joint] - last_written_positions_[joint]);
-    if (speed > stop_velocity_tolerance_[joint])
+      std::abs(core_.feedback_[joint] - core_.last_written_positions_[joint]);
+    if (speed > core_.stop_velocity_tolerance_[joint])
     {
       detail.reason = admittance_controller::StopReason::StopConfirmationTimeout;
       detail.status = admittance_controller::CheckStatus::NotReady;
       detail.joint = static_cast<int>(joint);
       detail.value = speed;
-      detail.limit = stop_velocity_tolerance_[joint];
+      detail.limit = core_.stop_velocity_tolerance_[joint];
       satisfied = false;
       break;
     }
-    if (endpoint_error > stop_position_tolerance_[joint])
+    if (endpoint_error > core_.stop_position_tolerance_[joint])
     {
       detail.reason = admittance_controller::StopReason::StopConfirmationTimeout;
       detail.status = admittance_controller::CheckStatus::NotReady;
       detail.joint = static_cast<int>(joint);
       detail.value = endpoint_error;
-      detail.limit = stop_position_tolerance_[joint];
+      detail.limit = core_.stop_position_tolerance_[joint];
       satisfied = false;
       break;
     }
-    if (following_error > stop_following_error_[joint])
+    if (following_error > core_.stop_following_error_[joint])
     {
       detail.reason = admittance_controller::StopReason::StopFollowingError;
       detail.status = admittance_controller::CheckStatus::ConstraintViolation;
       detail.joint = static_cast<int>(joint);
       detail.value = following_error;
-      detail.limit = stop_following_error_[joint];
+      detail.limit = core_.stop_following_error_[joint];
       satisfied = false;
       break;
     }
   }
 
-  stop_runtime_.feedback_settled = satisfied;
+  core_.stop_runtime_.feedback_settled = satisfied;
   if (satisfied)
   {
-    ++stop_runtime_.confirm_count;
-    stop_runtime_.settle_elapsed += dt;
+    ++core_.stop_runtime_.confirm_count;
+    core_.stop_runtime_.settle_elapsed += dt;
   }
   else
   {
@@ -3693,9 +2992,9 @@ bool MoonJtacController::confirm_stop_feedback(
 
   if (
     satisfied &&
-    stop_runtime_.settle_elapsed + 1e-12 >= stop_settle_duration_)
+    core_.stop_runtime_.settle_elapsed + 1e-12 >= core_.stop_settle_duration_)
   {
-    stop_runtime_.confirmed = true;
+    core_.stop_runtime_.confirmed = true;
     detail = admittance_controller::FaultDetail{};
     return true;
   }
@@ -3712,18 +3011,18 @@ void MoonJtacController::deliver_goal_results()
 void MoonJtacController::deliver_goal_results_locked()
 {
   size_t slot = GoalLedger::kInvalidSlot;
-  while (goal_ledger_.take_ready(slot))
+  while (core_.goal_ledger_.take_ready(slot))
   {
-    const bool was_active = goal_ledger_.active_slot() == slot;
+    const bool was_active = core_.goal_ledger_.active_slot() == slot;
     std::shared_ptr<GoalHandle> handle = goal_handles_[slot];
-    const auto * context = goal_ledger_.context(slot);
+    const auto * context = core_.goal_ledger_.context(slot);
     if (handle == nullptr || context == nullptr)
     {
       // 非实时线程暂忙或 handle 尚未就绪：保留 ResultReady 状态，下次重试。
       RCLCPP_ERROR(
         get_node()->get_logger(), "目标结果缺少 handle 或上下文，槽位 %zu，保留待发送",
         slot);
-      goal_ledger_.requeue(slot);
+      core_.goal_ledger_.requeue(slot);
       break;
     }
 
@@ -3807,7 +3106,7 @@ void MoonJtacController::deliver_goal_results_locked()
         RCLCPP_ERROR(
           get_node()->get_logger(),
           "目标结果发送失败，保留待发送: 槽位 %zu, %s", slot, exception.what());
-        goal_ledger_.requeue(slot);
+        core_.goal_ledger_.requeue(slot);
         break;
       }
       // 终态已不可逆地生效，重复发送会产生第二个终态；只记录并回收。
@@ -3820,13 +3119,13 @@ void MoonJtacController::deliver_goal_results_locked()
 
     if (!send_complete)
     {
-      goal_ledger_.requeue(slot);
+      core_.goal_ledger_.requeue(slot);
       break;
     }
 
     // 结果发布后再回收目标资源；只有核心确认该槽位仍处于 Delivering 时
     // 才释放。释放后槽位才允许接收下一目标。
-    if (!goal_ledger_.acknowledge_result(slot))
+    if (!core_.goal_ledger_.acknowledge_result(slot))
     {
       RCLCPP_ERROR(
         get_node()->get_logger(),
@@ -3835,80 +3134,19 @@ void MoonJtacController::deliver_goal_results_locked()
     }
     goal_handles_[slot].reset();
     // 该槽位的 final 只属于刚发送的目标；清空后才允许下一目标复用。
-    final_feedback_slots_[slot] = GoalFeedbackSnapshot{};
-    final_feedback_sequences_[slot].store(0, std::memory_order_release);
-    last_published_final_sequence_[slot] = 0;
+    core_.final_feedback_slots_[slot] = GoalFeedbackSnapshot{};
+    core_.final_feedback_sequences_[slot].store(0, std::memory_order_release);
+    core_.last_published_final_sequence_[slot] = 0;
     if (was_active)
     {
-      goal_active_.store(false);
+      core_.goal_active_.store(false);
     }
   }
-}
-
-bool MoonJtacController::takeover_state_stationary() const
-{
-  const size_t joint_count = joint_names_.size();
-  if (
-    velocity_source_ == VelocitySource::Unavailable ||
-    actual_velocities_.size() != joint_count ||
-    feedback_.size() != joint_count ||
-    hold_positions_.size() != joint_count || joint_count > kMaxFeedbackJoints)
-  {
-    return false;
-  }
-  for (size_t joint = 0; joint < joint_count; ++joint)
-  {
-    if (
-      !std::isfinite(actual_velocities_[joint]) ||
-      !std::isfinite(feedback_[joint]) ||
-      !std::isfinite(hold_positions_[joint]))
-    {
-      return false;
-    }
-    if (std::abs(actual_velocities_[joint]) > start_velocity_tolerance_)
-    {
-      return false;
-    }
-    if (std::abs(feedback_[joint] - hold_positions_[joint]) > start_position_tolerance_)
-    {
-      return false;
-    }
-  }
-  return true;
 }
 
 void MoonJtacController::publish_takeover_state()
 {
-  const size_t joint_count = joint_names_.size();
-  TakeoverStateSnapshot snapshot;
-  snapshot.sequence = next_takeover_sequence_++;
-  snapshot.joint_count = joint_count;
-  snapshot.position_valid =
-    feedback_.size() == joint_count && all_finite(feedback_);
-  snapshot.velocity_valid =
-    velocity_source_ != VelocitySource::Unavailable &&
-    actual_velocities_.size() == joint_count &&
-    all_finite(actual_velocities_);
-  if (snapshot.position_valid)
-  {
-    std::copy(
-      feedback_.begin(), feedback_.end(), snapshot.position.begin());
-  }
-  if (snapshot.velocity_valid)
-  {
-    std::copy(
-      actual_velocities_.begin(), actual_velocities_.end(),
-      snapshot.velocity.begin());
-  }
-  takeover_stationary_verified_.store(
-    takeover_state_stationary(), std::memory_order_release);
-  takeover_buffer_.write(snapshot);
-}
-
-bool MoonJtacController::read_takeover_state(TakeoverStateSnapshot & snapshot)
-{
-  snapshot = takeover_buffer_.read();
-  return snapshot.sequence != 0;
+  core_.publish_takeover_state();
 }
 
 void MoonJtacController::capture_feedback_snapshot(
@@ -3920,18 +3158,18 @@ void MoonJtacController::capture_feedback_snapshot(
   const size_t joint_count = joint_names_.size();
   if (
     slot == GoalLedger::kInvalidSlot || joint_count > kMaxFeedbackJoints ||
-    feedback_.size() != joint_count || reference_positions_.size() != joint_count ||
-    reference_velocities_.size() != joint_count ||
-    command_positions_.size() != joint_count ||
-    command_velocities_.size() != joint_count ||
-    command_accelerations_.size() != joint_count)
+    core_.feedback_.size() != joint_count || core_.reference_positions_.size() != joint_count ||
+    core_.reference_velocities_.size() != joint_count ||
+    core_.command_positions_.size() != joint_count ||
+    core_.command_velocities_.size() != joint_count ||
+    core_.command_accelerations_.size() != joint_count)
   {
     return;
   }
   // 栈上组装完整快照，再交给三缓冲。实时线程只写自己独占的槽位，
   // 消费者复制期间生产者不会覆盖它；不分配、不发布。
   GoalFeedbackSnapshot snapshot;
-  snapshot.sequence = next_feedback_sequence_++;
+  snapshot.sequence = core_.next_feedback_sequence_++;
   snapshot.slot = slot;
   snapshot.goal_id = context.goal_id;
   snapshot.execution_generation = context.execution_generation;
@@ -3939,14 +3177,14 @@ void MoonJtacController::capture_feedback_snapshot(
   snapshot.segment_index = context.segment_index;
   snapshot.joint_count = joint_count;
   snapshot.goal_phase = static_cast<uint8_t>(context.phase);
-  snapshot.execution_state = static_cast<uint8_t>(state_machine_.state());
+  snapshot.execution_state = static_cast<uint8_t>(core_.state_machine_.state());
   snapshot.final = final;
   snapshot.event = event_kind != DiagnosticEventKind::None;
   snapshot.event_kind = static_cast<uint8_t>(event_kind);
   snapshot.outcome = static_cast<uint8_t>(context.outcome);
-  snapshot.diagnostic_event_drops = diagnostic_events_.dropped();
+  snapshot.diagnostic_event_drops = core_.diagnostic_events_.dropped();
   snapshot.cycle_sequence = cycle_sequence_;
-  snapshot.control_time_ns = current_cycle_time_ns_;
+  snapshot.control_time_ns = core_.current_cycle_time_ns_;
   snapshot.cycle_compute_ns = cycle_compute_ns_;
   snapshot.cycle_compute_max_ns = cycle_compute_max_ns_;
   snapshot.cycle_overrun_count = cycle_overrun_count_;
@@ -3954,23 +3192,23 @@ void MoonJtacController::capture_feedback_snapshot(
   snapshot.written_command_sequence = written_command_sequence_;
   snapshot.written_command_hash = written_command_hash_;
   snapshot.goal_uuid = context.uuid;
-  snapshot.fixed_configuration = fixed_configuration_;
-  snapshot.admittance_enabled = admittance_enabled_;
-  snapshot.admittance_inputs_evaluated = wrench_sample_fresh_;
-  snapshot.velocity_source = static_cast<uint8_t>(velocity_source_);
+  snapshot.fixed_configuration = core_.fixed_configuration_;
+  snapshot.admittance_enabled = core_.admittance_enabled_;
+  snapshot.admittance_inputs_evaluated = core_.wrench_sample_fresh_;
+  snapshot.velocity_source = static_cast<uint8_t>(core_.velocity_source_);
   snapshot.reference_acceleration_source =
-    static_cast<uint8_t>(reference_acceleration_source_);
-  snapshot.reference_acceleration_valid = reference_acceleration_valid_;
+    static_cast<uint8_t>(core_.reference_acceleration_source_);
+  snapshot.reference_acceleration_valid = core_.reference_acceleration_valid_;
   snapshot.stop_phase =
-    state_machine_.state() == admittance_controller::ExecutionState::Stopping
+    core_.state_machine_.state() == admittance_controller::ExecutionState::Stopping
     ? 1
-    : (state_machine_.state() == admittance_controller::ExecutionState::Fault ? 2 : 0);
+    : (core_.state_machine_.state() == admittance_controller::ExecutionState::Fault ? 2 : 0);
   snapshot.velocity_valid =
-    velocity_source_ != VelocitySource::Unavailable &&
-    actual_velocities_.size() == joint_count;
+    core_.velocity_source_ != VelocitySource::Unavailable &&
+    core_.actual_velocities_.size() == joint_count;
   // 导纳偏移只在本次确实生成了导纳候选时有效；否则用 null，不补零。
   snapshot.admittance_offset_valid =
-    admittance_enabled_ && admittance_candidate_valid &&
+    core_.admittance_enabled_ && admittance_candidate_valid &&
     candidate_point_.positions.size() == joint_count &&
     candidate_point_.velocities.size() == joint_count;
   snapshot.admittance_candidate_valid =
@@ -4009,7 +3247,7 @@ void MoonJtacController::capture_feedback_snapshot(
     snapshot.candidate_rejection.remaining_space =
       candidate_rejection->remaining_space;
   }
-  // 最终命令必须来自“最后成功写入”的快照；拒绝候选周期里 command_positions_
+  // 最终命令必须来自“最后成功写入”的快照；拒绝候选周期里 core_.command_positions_
   // 仍持有未被接受的候选，不能把它当成本周期已写命令。
   const bool use_written_command =
     written_command_sequence_ != 0 &&
@@ -4020,23 +3258,23 @@ void MoonJtacController::capture_feedback_snapshot(
   {
     // Action desired 保持名义参考；error 使用同一符号约定：
     // e_path = q_actual - q_nominal。
-    snapshot.desired_position[joint] = reference_positions_[joint];
-    snapshot.desired_velocity[joint] = reference_velocities_[joint];
-    snapshot.actual_position[joint] = feedback_[joint];
-    snapshot.error[joint] = feedback_[joint] - reference_positions_[joint];
+    snapshot.desired_position[joint] = core_.reference_positions_[joint];
+    snapshot.desired_velocity[joint] = core_.reference_velocities_[joint];
+    snapshot.actual_position[joint] = core_.feedback_[joint];
+    snapshot.error[joint] = core_.feedback_[joint] - core_.reference_positions_[joint];
     if (snapshot.velocity_valid)
     {
-      snapshot.actual_velocity[joint] = actual_velocities_[joint];
+      snapshot.actual_velocity[joint] = core_.actual_velocities_[joint];
       snapshot.error_velocity[joint] =
-        actual_velocities_[joint] - reference_velocities_[joint];
+        core_.actual_velocities_[joint] - core_.reference_velocities_[joint];
     }
     // 最终命令是“已经成功写入”的命令，不是本周期的候选。
     snapshot.command_position[joint] = use_written_command
-      ? last_commanded_.positions[joint] : command_positions_[joint];
+      ? last_commanded_.positions[joint] : core_.command_positions_[joint];
     snapshot.command_velocity[joint] = use_written_command
-      ? last_commanded_.velocities[joint] : command_velocities_[joint];
+      ? last_commanded_.velocities[joint] : core_.command_velocities_[joint];
     snapshot.command_acceleration[joint] = use_written_command
-      ? last_commanded_.accelerations[joint] : command_accelerations_[joint];
+      ? last_commanded_.accelerations[joint] : core_.command_accelerations_[joint];
     if (snapshot.admittance_candidate_valid)
     {
       snapshot.candidate_position[joint] = candidate_point_.positions[joint];
@@ -4047,9 +3285,9 @@ void MoonJtacController::capture_feedback_snapshot(
     if (snapshot.admittance_offset_valid)
     {
       snapshot.offset_position[joint] =
-        candidate_point_.positions[joint] - reference_positions_[joint];
+        candidate_point_.positions[joint] - core_.reference_positions_[joint];
       snapshot.offset_velocity[joint] =
-        candidate_point_.velocities[joint] - reference_velocities_[joint];
+        candidate_point_.velocities[joint] - core_.reference_velocities_[joint];
     }
   }
 
@@ -4088,10 +3326,10 @@ void MoonJtacController::capture_feedback_snapshot(
     assign_trigger_detail(context.result_detail);
   }
   else if (
-    stop_runtime_.task_detail_valid &&
-    stop_runtime_.task_detail.reason != admittance_controller::StopReason::None)
+    core_.stop_runtime_.task_detail_valid &&
+    core_.stop_runtime_.task_detail.reason != admittance_controller::StopReason::None)
   {
-    assign_trigger_detail(stop_runtime_.task_detail);
+    assign_trigger_detail(core_.stop_runtime_.task_detail);
   }
   else if (snapshot.candidate_rejected)
   {
@@ -4103,8 +3341,8 @@ void MoonJtacController::capture_feedback_snapshot(
     snapshot.candidate_rejection.joint = candidate_rejection->joint;
   }
   snapshot.original_reason = static_cast<int32_t>(context.original_reason);
-  snapshot.stop_requested = stop_runtime_.stop_id != 0;
-  snapshot.stop_confirmed = stop_runtime_.confirmed;
+  snapshot.stop_requested = core_.stop_runtime_.stop_id != 0;
+  snapshot.stop_confirmed = core_.stop_runtime_.confirmed;
   snapshot.stop_unconfirmed = context.stop_unconfirmed;
   snapshot.stop_failure.reason =
     static_cast<int32_t>(context.stop_failure_reason);
@@ -4130,25 +3368,25 @@ void MoonJtacController::capture_feedback_snapshot(
   snapshot.active_motion_parameter_version = active_versions.motion;
   snapshot.active_admittance_parameter_version = active_versions.admittance;
   snapshot.active_stop_parameter_version = active_versions.stop;
-  if (wrench_sample_fresh_)
+  if (core_.wrench_sample_fresh_)
   {
     // 原始输入与补偿后控制输入分别保存，并各自带自己的坐标系名称。
-    snapshot.raw_wrench_valid = wrench_sample_.raw_valid;
-    snapshot.compensated_wrench_valid = wrench_sample_.compensated_valid;
-    snapshot.raw_wrench = wrench_sample_.raw;
-    snapshot.compensated_wrench = wrench_sample_.compensated;
-    copy_frame_name(snapshot.raw_wrench_frame, raw_wrench_frame_);
-    copy_frame_name(snapshot.compensated_wrench_frame, compensated_wrench_frame_);
-    snapshot.external_transform_required = transform_sample_.required;
-    snapshot.external_transform_valid = transform_sample_.valid;
+    snapshot.raw_wrench_valid = core_.wrench_sample_.raw_valid;
+    snapshot.compensated_wrench_valid = core_.wrench_sample_.compensated_valid;
+    snapshot.raw_wrench = core_.wrench_sample_.raw;
+    snapshot.compensated_wrench = core_.wrench_sample_.compensated;
+    copy_frame_name(snapshot.raw_wrench_frame, core_.raw_wrench_frame_);
+    copy_frame_name(snapshot.compensated_wrench_frame, core_.compensated_wrench_frame_);
+    snapshot.external_transform_required = core_.transform_sample_.required;
+    snapshot.external_transform_valid = core_.transform_sample_.valid;
   }
-  if (ft_freshness_fresh_)
+  if (core_.ft_freshness_fresh_)
   {
     snapshot.ft_freshness_available = true;
-    snapshot.ft_freshness_valid = ft_freshness_valid_;
-    snapshot.ft_valid_value = ft_valid_value_;
-    snapshot.ft_age = ft_age_value_;
-    snapshot.ft_sequence = ft_sequence_value_;
+    snapshot.ft_freshness_valid = core_.ft_freshness_valid_;
+    snapshot.ft_valid_value = core_.ft_valid_value_;
+    snapshot.ft_age = core_.ft_age_value_;
+    snapshot.ft_sequence = core_.ft_sequence_value_;
   }
 
   // 配置身份整个配置期不变；每次快照只做定长复制。
@@ -4213,9 +3451,9 @@ void MoonJtacController::capture_feedback_snapshot(
   // 事件仍会逐条交付给非实时侧。事件与采样共用同一份完整快照字段。
   if (event_kind != DiagnosticEventKind::None)
   {
-    diagnostic_events_.push(snapshot);
+    core_.diagnostic_events_.push(snapshot);
   }
-  feedback_buffer_.write(snapshot);
+  core_.feedback_buffer_.write(snapshot);
   if (final)
   {
     // final 还按槽位独立锁存：即使发布线程慢于更新线程、或下一目标已经
@@ -4231,27 +3469,27 @@ void MoonJtacController::latch_final_feedback(
   {
     return;
   }
-  final_feedback_slots_[slot] = snapshot;
-  final_feedback_sequences_[slot].store(
+  core_.final_feedback_slots_[slot] = snapshot;
+  core_.final_feedback_sequences_[slot].store(
     snapshot.sequence, std::memory_order_release);
 }
 
 void MoonJtacController::reset_feedback_channels()
 {
-  feedback_buffer_.reset();
-  diagnostic_events_.reset();
+  core_.feedback_buffer_.reset();
+  core_.diagnostic_events_.reset();
   last_reported_diagnostic_event_drops_ = 0;
-  latest_feedback_snapshot_ = GoalFeedbackSnapshot{};
-  last_feedback_sequence_.store(0, std::memory_order_release);
+  core_.latest_feedback_snapshot_ = GoalFeedbackSnapshot{};
+  core_.last_feedback_sequence_.store(0, std::memory_order_release);
   for (size_t slot = 0; slot < GoalLedger::kSlotCount; ++slot)
   {
-    final_feedback_slots_[slot] = GoalFeedbackSnapshot{};
-    final_feedback_sequences_[slot].store(0, std::memory_order_release);
-    last_published_final_sequence_[slot] = 0;
+    core_.final_feedback_slots_[slot] = GoalFeedbackSnapshot{};
+    core_.final_feedback_sequences_[slot].store(0, std::memory_order_release);
+    core_.last_published_final_sequence_[slot] = 0;
   }
-  takeover_buffer_.reset();
-  next_takeover_sequence_ = 1;
-  takeover_stationary_verified_.store(false, std::memory_order_release);
+  core_.takeover_buffer_.reset();
+  core_.next_takeover_sequence_ = 1;
+  core_.takeover_stationary_verified_.store(false, std::memory_order_release);
 }
 
 void MoonJtacController::publish_feedback()
@@ -4264,18 +3502,18 @@ void MoonJtacController::publish_feedback_locked()
 {
   // 周期快照：消费者从三缓冲取一份完整副本；发布线程慢于更新线程时只会
   // 跳过中间帧，不会读到撕裂或混合周期的字段。
-  const GoalFeedbackSnapshot snapshot = feedback_buffer_.read();
+  const GoalFeedbackSnapshot snapshot = core_.feedback_buffer_.read();
   if (snapshot.sequence != 0)
   {
-    latest_feedback_snapshot_ = snapshot;
+    core_.latest_feedback_snapshot_ = snapshot;
   }
   if (
     snapshot.sequence != 0 && !snapshot.final &&
-    snapshot.sequence != last_feedback_sequence_.load(std::memory_order_acquire))
+    snapshot.sequence != core_.last_feedback_sequence_.load(std::memory_order_acquire))
   {
     if (publish_feedback_snapshot_locked(snapshot, false))
     {
-      last_feedback_sequence_.store(snapshot.sequence, std::memory_order_release);
+      core_.last_feedback_sequence_.store(snapshot.sequence, std::memory_order_release);
     }
   }
   // final 反馈按槽位独立交付，不受周期快照覆盖和限频影响。
@@ -4292,18 +3530,18 @@ bool MoonJtacController::publish_final_feedback_locked(size_t slot)
     return false;
   }
   const uint64_t sequence =
-    final_feedback_sequences_[slot].load(std::memory_order_acquire);
+    core_.final_feedback_sequences_[slot].load(std::memory_order_acquire);
   if (
-    sequence == 0 || sequence == last_published_final_sequence_[slot])
+    sequence == 0 || sequence == core_.last_published_final_sequence_[slot])
   {
     return false;
   }
-  const GoalFeedbackSnapshot snapshot = final_feedback_slots_[slot];
+  const GoalFeedbackSnapshot snapshot = core_.final_feedback_slots_[slot];
   if (!publish_feedback_snapshot_locked(snapshot, true))
   {
     return false;
   }
-  last_published_final_sequence_[slot] = sequence;
+  core_.last_published_final_sequence_[slot] = sequence;
   return true;
 }
 
@@ -4319,11 +3557,11 @@ bool MoonJtacController::publish_feedback_snapshot_locked(
   const size_t slot = snapshot.slot;
   // 周期反馈只属于活动目标；final 反馈在槽位进入 ResultReady、结果尚未发送时
   // 仍可发布，即使新目标已接管运动输出权。
-  if (!goal_ledger_.is_active(slot) && !goal_ledger_.is_ready(slot))
+  if (!core_.goal_ledger_.is_active(slot) && !core_.goal_ledger_.is_ready(slot))
   {
     return false;
   }
-  const auto * context = goal_ledger_.context(slot);
+  const auto * context = core_.goal_ledger_.context(slot);
   std::shared_ptr<GoalHandle> handle = goal_handles_[slot];
   if (
     context == nullptr || handle == nullptr || context->goal_id != snapshot.goal_id ||
@@ -4405,7 +3643,7 @@ void MoonJtacController::publish_diagnostic_status_locked()
   // 事件通道优先且不受 diagnostic_rate_hz 影响：候选拒绝、目标终态和停止
   // 失败必须逐条交付，不能被采样限频或“0 关闭周期诊断”吞掉。
   GoalFeedbackSnapshot event;
-  while (diagnostic_events_.pop(event))
+  while (core_.diagnostic_events_.pop(event))
   {
     if (event.sequence == 0 || event.joint_count == 0)
     {
@@ -4416,7 +3654,7 @@ void MoonJtacController::publish_diagnostic_status_locked()
       event, get_node()->now().nanoseconds());
     diagnostic_status_publisher_->publish(message);
   }
-  const uint64_t dropped_events = diagnostic_events_.dropped();
+  const uint64_t dropped_events = core_.diagnostic_events_.dropped();
   if (dropped_events != last_reported_diagnostic_event_drops_)
   {
     RCLCPP_WARN(
@@ -4429,7 +3667,7 @@ void MoonJtacController::publish_diagnostic_status_locked()
 
   // 周期采样使用周期发布器最近取出的完整快照；事件已经单独发布，
   // 不再作为采样重复发送。
-  const auto & snapshot = latest_feedback_snapshot_;
+  const auto & snapshot = core_.latest_feedback_snapshot_;
   if (
     snapshot.sequence == 0 || snapshot.slot == GoalLedger::kInvalidSlot ||
     snapshot.sequence == last_diagnostic_sequence_ || snapshot.event)
@@ -4437,8 +3675,8 @@ void MoonJtacController::publish_diagnostic_status_locked()
     return;
   }
   if (
-    !goal_ledger_.is_active(snapshot.slot) &&
-    !goal_ledger_.is_ready(snapshot.slot))
+    !core_.goal_ledger_.is_active(snapshot.slot) &&
+    !core_.goal_ledger_.is_ready(snapshot.slot))
   {
     return;
   }
@@ -4630,13 +3868,13 @@ rclcpp_action::GoalResponse MoonJtacController::handle_goal(
 {
   std::lock_guard<std::mutex> lock(non_realtime_mutex_);
   GoalAdmissionInput admission_input;
-  admission_input.controller_active = active_.load();
+  admission_input.controller_active = core_.active();
   admission_input.exit_requested = exit_requested_.load(std::memory_order_acquire);
-  admission_input.execution_state = state_machine_.state();
+  admission_input.execution_state = core_.state_machine_.state();
   admission_input.has_reserved_goal =
-    reserved_goal_slot_ != GoalLedger::kInvalidSlot;
-  admission_input.ledger_has_active_goal = goal_ledger_.has_active_goal();
-  admission_input.ledger_has_free_slot = goal_ledger_.has_free_slot();
+    core_.reserved_goal_slot_ != GoalLedger::kInvalidSlot;
+  admission_input.ledger_has_active_goal = core_.goal_ledger_.has_active_goal();
+  admission_input.ledger_has_free_slot = core_.goal_ledger_.has_free_slot();
   const GoalAdmissionDecision admission = evaluate_goal_admission(admission_input);
   if (!admission.accepted)
   {
@@ -4677,11 +3915,11 @@ rclcpp_action::GoalResponse MoonJtacController::handle_goal(
   preparation_input.start_snapshot_available = make_start_state(start);
   preparation_input.start = start;
   preparation_input.joint_names = joint_names_;
-  preparation_input.limits = limits_;
-  preparation_input.tolerance_defaults = tolerance_defaults_;
-  preparation_input.continuous_joints = continuous_joints_;
+  preparation_input.limits = core_.limits_;
+  preparation_input.tolerance_defaults = core_.tolerance_defaults_;
+  preparation_input.continuous_joints = core_.continuous_joints_;
   preparation_input.now_ns = now_ns;
-  preparation_input.start_lateness_tolerance = goal_start_lateness_tolerance_;
+  preparation_input.start_lateness_tolerance = core_.goal_start_lateness_tolerance_;
   preparation_input.build_tolerances = false;
   GoalPreparationResult preparation;
   if (!prepare_goal(preparation_input, preparation))
@@ -4706,19 +3944,19 @@ rclcpp_action::GoalResponse MoonJtacController::handle_goal(
   // 通过校验后立即预留账本槽位；此时还没有 pending 请求，实时侧不会启动。
   GoalContext reservation;
   reservation.uuid = uuid;
-  reservation.goal_id = next_goal_id_++;
-  reservation.execution_generation = next_execution_generation_++;
+  reservation.goal_id = core_.next_goal_id_++;
+  reservation.execution_generation = core_.next_execution_generation_++;
   reservation.received_time_ns = now_ns;
   reservation.phase = GoalPhase::Pending;
-  reservation.parameter_version = parameter_version_.load(std::memory_order_acquire);
-  const size_t slot = goal_ledger_.admit(reservation);
+  reservation.parameter_version = core_.parameter_version_.load(std::memory_order_acquire);
+  const size_t slot = core_.goal_ledger_.admit(reservation);
   if (slot == GoalLedger::kInvalidSlot)
   {
     RCLCPP_WARN(get_node()->get_logger(), "目标账本预留失败，拒绝新目标");
     return rclcpp_action::GoalResponse::REJECT;
   }
-  reserved_goal_slot_ = slot;
-  goal_active_.store(true);
+  core_.reserved_goal_slot_ = slot;
+  core_.goal_active_.store(true);
   return rclcpp_action::GoalResponse::ACCEPT_AND_EXECUTE;
 }
 
@@ -4726,15 +3964,15 @@ rclcpp_action::CancelResponse MoonJtacController::handle_cancel(
   const std::shared_ptr<GoalHandle> goal_handle)
 {
   std::lock_guard<std::mutex> lock(non_realtime_mutex_);
-  const size_t slot = goal_ledger_.active_slot();
-  const auto * context = goal_ledger_.context(slot);
+  const size_t slot = core_.goal_ledger_.active_slot();
+  const auto * context = core_.goal_ledger_.context(slot);
   if (
     slot == GoalLedger::kInvalidSlot || context == nullptr ||
     goal_handles_[slot].get() != goal_handle.get())
   {
     return rclcpp_action::CancelResponse::REJECT;
   }
-  const auto match = goal_ledger_.match_cancel(
+  const auto match = core_.goal_ledger_.match_cancel(
     goal_handle->get_goal_id(), context->goal_id,
     context->execution_generation);
   if (match.status != GoalLedger::CancelMatchStatus::Matched)
@@ -4746,7 +3984,7 @@ rclcpp_action::CancelResponse MoonJtacController::handle_cancel(
   cancel.slot = match.slot;
   cancel.goal_id = context->goal_id;
   cancel.execution_generation = context->execution_generation;
-  cancel.request_sequence = next_cancel_sequence_++;
+  cancel.request_sequence = core_.next_cancel_sequence_++;
   pending_cancel_.writeFromNonRT(cancel);
   return rclcpp_action::CancelResponse::ACCEPT;
 }
@@ -4756,11 +3994,11 @@ void MoonJtacController::handle_accepted(const std::shared_ptr<GoalHandle> goal_
   std::lock_guard<std::mutex> lock(non_realtime_mutex_);
   const auto goal = goal_handle->get_goal();
   const auto goal_uuid = goal_handle->get_goal_id();
-  const size_t slot = reserved_goal_slot_;
-  auto * context = goal_ledger_.context(slot);
+  const size_t slot = core_.reserved_goal_slot_;
+  auto * context = core_.goal_ledger_.context(slot);
   if (
     slot == GoalLedger::kInvalidSlot || context == nullptr ||
-    !goal_ledger_.is_active(slot) ||
+    !core_.goal_ledger_.is_active(slot) ||
     !GoalLedger::same_uuid(context->uuid, goal_uuid))
   {
     auto result = std::make_shared<FollowJointTrajectory::Result>();
@@ -4779,11 +4017,11 @@ void MoonJtacController::handle_accepted(const std::shared_ptr<GoalHandle> goal_
     return;
   }
   // 预留资源在 accepted 阶段转换为正式目标；失败时必须释放。
-  reserved_goal_slot_ = GoalLedger::kInvalidSlot;
+  core_.reserved_goal_slot_ = GoalLedger::kInvalidSlot;
   const auto release_reservation = [this, slot]() {
       goal_handles_[slot].reset();
-      goal_ledger_.release(slot);
-      goal_active_.store(false);
+      core_.goal_ledger_.release(slot);
+      core_.goal_active_.store(false);
     };
 
   // 新目标接收是延迟运动/停止参数的唯一应用点：此时旧目标的运动输出权已经
@@ -4864,11 +4102,11 @@ void MoonJtacController::handle_accepted(const std::shared_ptr<GoalHandle> goal_
   preparation_input.start_snapshot_available = make_start_state(start);
   preparation_input.start = start;
   preparation_input.joint_names = joint_names_;
-  preparation_input.limits = limits_;
-  preparation_input.tolerance_defaults = tolerance_defaults_;
-  preparation_input.continuous_joints = continuous_joints_;
+  preparation_input.limits = core_.limits_;
+  preparation_input.tolerance_defaults = core_.tolerance_defaults_;
+  preparation_input.continuous_joints = core_.continuous_joints_;
   preparation_input.now_ns = now_ns;
-  preparation_input.start_lateness_tolerance = goal_start_lateness_tolerance_;
+  preparation_input.start_lateness_tolerance = core_.goal_start_lateness_tolerance_;
   GoalPreparationResult preparation;
   if (!prepare_goal(preparation_input, preparation))
   {
@@ -4890,8 +4128,8 @@ void MoonJtacController::handle_accepted(const std::shared_ptr<GoalHandle> goal_
   context->start_position = start.position;
   context->start_velocity = start.velocity;
   context->prepared_execution_state =
-    static_cast<int32_t>(state_machine_.state());
-  context->trajectory_slot = next_trajectory_slot_++;
+    static_cast<int32_t>(core_.state_machine_.state());
+  context->trajectory_slot = core_.next_trajectory_slot_++;
   context->phase = GoalPhase::Pending;
   context->trajectory = std::move(preparation.prepared);
   context->path_tolerance = request.path_tolerance;
@@ -4969,8 +4207,8 @@ void MoonJtacController::handle_accepted(const std::shared_ptr<GoalHandle> goal_
   pending.slot = slot;
   pending.goal_id = context->goal_id;
   pending.execution_generation = context->execution_generation;
-  pending.request_sequence = next_request_sequence_++;
-  if (!goal_ledger_.publish_pending(slot, pending.request_sequence))
+  pending.request_sequence = core_.next_request_sequence_++;
+  if (!core_.goal_ledger_.publish_pending(slot, pending.request_sequence))
   {
     abort_direct(
       FollowJointTrajectory::Result::INVALID_GOAL,
@@ -5026,7 +4264,7 @@ void MoonJtacController::reset_cycle_timing()
 controller_interface::return_type MoonJtacController::update(
   const rclcpp::Time & time, const rclcpp::Duration & period)
 {
-  if (!configured_)
+  if (!core_.configured())
   {
     return controller_interface::return_type::ERROR;
   }
@@ -5038,24 +4276,24 @@ controller_interface::return_type MoonJtacController::update(
   // 本周期可能访问当前目标及待接管目标的上下文；两者都在读取前登记，
   // 非实时 release() 必须等待本周期结束才能清空/复用对应槽位。
   // 所有返回路径都由 RAII 退出登记。
-  RtSlotGuard rt_slot_guard(goal_ledger_);
-  rt_slot_guard.enter(current_goal_slot_);
+  RtSlotGuard rt_slot_guard(core_.goal_ledger_);
+  rt_slot_guard.enter(core_.current_goal_slot_);
 
   // 实际控制周期 dt 只用于导纳积分、命令差分、轨迹时间推进和超时计时。
   // ROS 时间只用于外部启动时刻判定，绝不参与积分；这里保存一份仅用于
   // 诊断的采样时间戳，随快照交给非实时侧。
-  current_cycle_time_ns_ = time.nanoseconds();
+  core_.current_cycle_time_ns_ = time.nanoseconds();
 
   // 力/变换诊断只在本周期真正调用导纳规则时有效；停止、保持和故障周期
   // 不沿用上一周期的值。
-  wrench_sample_fresh_ = false;
-  ft_freshness_fresh_ = false;
+  core_.wrench_sample_fresh_ = false;
+  core_.ft_freshness_fresh_ = false;
   ExecutionTrace trace;
   trace.cycle = ++cycle_sequence_;
   trace.dt = dt;
-  trace.execution_state = static_cast<int32_t>(state_machine_.state());
+  trace.execution_state = static_cast<int32_t>(core_.state_machine_.state());
   // 即使本周期在读取反馈前就失败，也让诊断记录带上当前目标身份。
-  if (const auto * active = goal_ledger_.context(current_goal_slot_); active != nullptr)
+  if (const auto * active = core_.goal_ledger_.context(core_.current_goal_slot_); active != nullptr)
   {
     trace.have_goal = true;
     trace.goal_id = active->goal_id;
@@ -5078,7 +4316,8 @@ controller_interface::return_type MoonJtacController::update(
     return controller_interface::return_type::ERROR;
   }
 
-  if (!read_joint_positions(feedback_))
+  read_joint_feedback(time.nanoseconds(), feedback_input_);
+  if (!core_.ingest_joint_feedback(feedback_input_, dt))
   {
     // 位置反馈失效时不能继续等到“超时”：明确结束为停止未确认，
     // 不尝试用不可信反馈生成新的停止命令。
@@ -5087,7 +4326,7 @@ controller_interface::return_type MoonJtacController::update(
       admittance_controller::StopReason::FeedbackStale);
     trace.stop_failure_reason = static_cast<int32_t>(
       admittance_controller::StopReason::StopNotAvailable);
-    if (current_goal_slot_ != GoalLedger::kInvalidSlot)
+    if (core_.current_goal_slot_ != GoalLedger::kInvalidSlot)
     {
       admittance_controller::FaultDetail detail;
       detail.reason = admittance_controller::StopReason::FeedbackStale;
@@ -5099,26 +4338,24 @@ controller_interface::return_type MoonJtacController::update(
     trace_buffer_.push(trace);
     return controller_interface::return_type::ERROR;
   }
-  const auto & feedback = feedback_;
-  update_feedback_velocity_estimate(dt);
-  update_actual_velocity();
-  trace.velocity_source = static_cast<uint8_t>(velocity_source_);
-  if (actual_velocities_.size() == joint_names_.size())
+  const auto & feedback = core_.feedback_;
+  trace.velocity_source = static_cast<uint8_t>(core_.velocity_source_);
+  if (core_.actual_velocities_.size() == joint_names_.size())
   {
-    trace.actual_velocity0 = actual_velocities_[0];
+    trace.actual_velocity0 = core_.actual_velocities_[0];
   }
   // 每周期发布一份完整接管状态；目标接收/接管检查只读该快照，
   // 不在非实时回调中直接读写实时数组。
   publish_takeover_state();
 
-  auto state = state_machine_.state();
+  auto state = core_.state_machine_.state();
   if (state == admittance_controller::ExecutionState::Uninitialized)
   {
-    hold_positions_ = feedback;
+    core_.hold_positions_ = feedback;
     admittance_controller::TransitionConditions conditions;
     conditions.baseline_ready = true;
-    state_machine_.handle(admittance_controller::ExecutionEvent::BaselineEstablished, conditions);
-    state = state_machine_.state();
+    core_.state_machine_.handle(admittance_controller::ExecutionEvent::BaselineEstablished, conditions);
+    state = core_.state_machine_.state();
   }
 
   // 周期边界消费已准备目标。取消请求携带目标身份，必须同时匹配槽位和代次。
@@ -5135,39 +4372,39 @@ controller_interface::return_type MoonJtacController::update(
   if (
     exit_requested_.load(std::memory_order_acquire) &&
     pending != nullptr && pending->request_sequence != 0 &&
-    pending->request_sequence != last_consumed_request_)
+    pending->request_sequence != core_.last_consumed_request_)
   {
-    const auto * pending_context = goal_ledger_.context(pending->slot);
+    const auto * pending_context = core_.goal_ledger_.context(pending->slot);
     if (
       pending_context != nullptr &&
-      goal_ledger_.pending_request_matches(
+      core_.goal_ledger_.pending_request_matches(
         pending->slot, pending->goal_id, pending->execution_generation,
         pending->request_sequence))
     {
-      goal_ledger_.finish(
+      core_.goal_ledger_.finish(
         pending->slot, GoalOutcome::Aborted,
         admittance_controller::StopReason::Deactivated);
-      goal_active_.store(false);
+      core_.goal_active_.store(false);
     }
-    last_consumed_request_ = pending->request_sequence;
+    core_.last_consumed_request_ = pending->request_sequence;
   }
   bool cancel_available =
     cancel != nullptr && cancel->request_sequence != 0 &&
-    cancel->request_sequence != last_consumed_cancel_;
+    cancel->request_sequence != core_.last_consumed_cancel_;
   if (
     pending != nullptr && pending->request_sequence != 0 &&
-    pending->request_sequence != last_consumed_request_)
+    pending->request_sequence != core_.last_consumed_request_)
   {
-    const auto * pending_context = goal_ledger_.context(pending->slot);
+    const auto * pending_context = core_.goal_ledger_.context(pending->slot);
     const bool identity_ok =
       pending_context != nullptr &&
-      goal_ledger_.pending_request_matches(
+      core_.goal_ledger_.pending_request_matches(
         pending->slot, pending->goal_id, pending->execution_generation,
         pending->request_sequence);
     if (!identity_ok)
     {
       // 陈旧 pending 请求：只消费，不影响槽位当前目标，也不启动。
-      last_consumed_request_ = pending->request_sequence;
+      core_.last_consumed_request_ = pending->request_sequence;
     }
     else
     {
@@ -5175,7 +4412,7 @@ controller_interface::return_type MoonJtacController::update(
       bool consume = true;
       bool can_start =
         state == admittance_controller::ExecutionState::Hold &&
-        goal_ledger_.is_active(pending->slot);
+        core_.goal_ledger_.is_active(pending->slot);
       admittance_controller::StopReason start_reject_reason =
         admittance_controller::StopReason::StartRejected;
 
@@ -5192,9 +4429,9 @@ controller_interface::return_type MoonJtacController::update(
         // 尚未启动的目标可以直接取消，不进入执行状态，也不生成运动。
         consume = true;
         can_start = false;
-        last_consumed_cancel_ = cancel->request_sequence;
+        core_.last_consumed_cancel_ = cancel->request_sequence;
         cancel_available = false;
-        goal_ledger_.finish(
+        core_.goal_ledger_.finish(
           pending->slot, GoalOutcome::Cancelled,
           admittance_controller::StopReason::Cancel);
         trace.kind = TraceKind::Cancel;
@@ -5212,7 +4449,7 @@ controller_interface::return_type MoonJtacController::update(
           // 不会因时钟跳变产生负的等待时间或错误启动。
           consume = false;
         }
-        else if (now_s > start_s + goal_start_lateness_tolerance_)
+        else if (now_s > start_s + core_.goal_start_lateness_tolerance_)
         {
           // 已过期：第一版拒绝，不截去前半段执行。使用标准时间戳语义。
           consume = true;
@@ -5228,7 +4465,7 @@ controller_interface::return_type MoonJtacController::update(
       if (consume && can_start)
       {
         // 接管时复核反馈、保持基准、故障状态/三个参数版本与起点连续性。
-        const auto start_check = start_snapshot_matches(*pending_context);
+        const auto start_check = core_.start_snapshot_matches(*pending_context);
         if (start_check != admittance_controller::StopReason::None)
         {
           can_start = false;
@@ -5236,9 +4473,9 @@ controller_interface::return_type MoonJtacController::update(
         }
         // 新目标开始时按恢复规则建立一致的参考与积分基准：名义参考=保持点，
         // 导纳修正与滤波记忆清零。只写预分配状态，不分配内存。
-        if (can_start && admittance_input_ != nullptr)
+        if (can_start && core_.admittance_input_ != nullptr)
         {
-          can_start = admittance_input_->reset_for_hold(pending_context->start_position);
+          can_start = core_.admittance_input_->reset_for_hold(pending_context->start_position);
           if (!can_start)
           {
             start_reject_reason = admittance_controller::StopReason::ExecutionNotReady;
@@ -5248,17 +4485,17 @@ controller_interface::return_type MoonJtacController::update(
 
       if (consume)
       {
-        last_consumed_request_ = pending->request_sequence;
-        if (can_start && goal_ledger_.start(pending->slot))
+        core_.last_consumed_request_ = pending->request_sequence;
+        if (can_start && core_.goal_ledger_.start(pending->slot))
         {
           // 新目标从干净的停止诊断状态开始：上一个目标的 stop_confirmed/
           // stop_id 不能延续到本目标，否则新目标的采样会被误报为已确认停止。
-          reset_stop_runtime();
+          core_.reset_stop_runtime();
           // 命令历史基准与接管时的实际状态对齐：位置取准备/保持点，速度取
           // 已校验的接管速度。这样首段候选的差分加速度不会把“真实起始速度”
           // 误当成从零速度跳变。
           admittance_controller::establish_command_history_baseline(
-            command_history_, pending_context->start_position,
+            core_.command_history_, pending_context->start_position,
             joint_names_.size(), true);
           if (
             pending_context->start_velocity.size() == joint_names_.size() &&
@@ -5267,23 +4504,23 @@ controller_interface::return_type MoonJtacController::update(
             std::copy(
               pending_context->start_velocity.begin(),
               pending_context->start_velocity.end(),
-              command_history_.velocity.begin());
-            command_history_.velocity_valid = true;
+              core_.command_history_.velocity.begin());
+            core_.command_history_.velocity_valid = true;
           }
-          current_goal_slot_ = pending->slot;
-          current_trajectory_slot_ = pending_context->trajectory_slot;
+          core_.current_goal_slot_ = pending->slot;
+          core_.current_trajectory_slot_ = pending_context->trajectory_slot;
           admittance_controller::TransitionConditions conditions;
           conditions.reference_synced = true;
           conditions.blocking_fault = false;
-          state_machine_.handle(
+          core_.state_machine_.handle(
             admittance_controller::ExecutionEvent::StartRequested, conditions);
-          state = state_machine_.state();
+          state = core_.state_machine_.state();
           trace.kind = TraceKind::Start;
         }
-        else if (goal_ledger_.is_active(pending->slot))
+        else if (core_.goal_ledger_.is_active(pending->slot))
         {
           // 起点复核失败或状态不允许启动：拒绝，不在实时线程重新规划。
-          goal_ledger_.finish(
+          core_.goal_ledger_.finish(
             pending->slot, GoalOutcome::Aborted, start_reject_reason);
           trace.have_goal = true;
           trace.goal_id = pending_context->goal_id;
@@ -5293,8 +4530,8 @@ controller_interface::return_type MoonJtacController::update(
           trace.reason = static_cast<int32_t>(start_reject_reason);
         }
       }
-      if (pending_trace_context != nullptr && goal_ledger_.is_ready(pending->slot) &&
-          pending->slot != current_goal_slot_)
+      if (pending_trace_context != nullptr && core_.goal_ledger_.is_ready(pending->slot) &&
+          pending->slot != core_.current_goal_slot_)
       {
         // 取消/过期等在本周期已决定结果：把身份带进诊断记录。
         trace.have_goal = true;
@@ -5313,7 +4550,7 @@ controller_interface::return_type MoonJtacController::update(
   }
 
   // 本周期诊断身份：优先当前活动目标；等待启动的目标也记录为 Pending。
-  GoalContext * goal_context = goal_ledger_.context(current_goal_slot_);
+  GoalContext * goal_context = core_.goal_ledger_.context(core_.current_goal_slot_);
   if (goal_context != nullptr)
   {
     trace.have_goal = true;
@@ -5329,7 +4566,7 @@ controller_interface::return_type MoonJtacController::update(
   }
   else if (
     pending_trace_context != nullptr && pending != nullptr &&
-    goal_ledger_.is_active(pending->slot))
+    core_.goal_ledger_.is_active(pending->slot))
   {
     // 等待未来启动时刻的目标还没有成为 current，但仍属于本周期诊断上下文。
     trace.have_goal = true;
@@ -5386,15 +4623,15 @@ controller_interface::return_type MoonJtacController::update(
         stop_trace_kind = kind;
         trace.stop_failure_reason = static_cast<int32_t>(failure_detail.reason);
         stop_requested = true;
-        state = state_machine_.state();
+        state = core_.state_machine_.state();
         return;
       }
       stop_requested = true;
       pending_outcome = outcome;
       pending_reason = task_reason;
       stop_trace_kind = kind;
-      stop_runtime_.trace_kind = kind;
-      state = state_machine_.state();
+      core_.stop_runtime_.trace_kind = kind;
+      state = core_.state_machine_.state();
     };
 
   // 1) 取消请求按目标身份匹配。旧目标的取消只消费，不影响当前新目标。
@@ -5402,13 +4639,13 @@ controller_interface::return_type MoonJtacController::update(
   if (cancel_available)
   {
     if (
-      goal_context != nullptr && cancel->slot == current_goal_slot_ &&
+      goal_context != nullptr && cancel->slot == core_.current_goal_slot_ &&
       cancel->goal_id == goal_context->goal_id &&
       cancel->execution_generation == goal_context->execution_generation)
     {
       cancel_matched_active = true;
     }
-    last_consumed_cancel_ = cancel->request_sequence;
+    core_.last_consumed_cancel_ = cancel->request_sequence;
     cancel_available = false;
   }
 
@@ -5440,10 +4677,10 @@ controller_interface::return_type MoonJtacController::update(
       else if (state == admittance_controller::ExecutionState::Stopping)
       {
         // 已经在停止：第一次停止原因优先，后续取消不覆盖任务结果。
-        if (stop_runtime_.outcome == GoalOutcome::None)
+        if (core_.stop_runtime_.outcome == GoalOutcome::None)
         {
-          stop_runtime_.outcome = GoalOutcome::Cancelled;
-          stop_runtime_.task_reason = admittance_controller::StopReason::Cancel;
+          core_.stop_runtime_.outcome = GoalOutcome::Cancelled;
+          core_.stop_runtime_.task_reason = admittance_controller::StopReason::Cancel;
         }
       }
     }
@@ -5452,7 +4689,7 @@ controller_interface::return_type MoonJtacController::update(
   // 3) 参数版本变化：只在没有取消/停止请求时触发新的停止。
   if (!stop_requested && goal_context != nullptr)
   {
-    if (goal_context->trajectory_slot != current_trajectory_slot_)
+    if (goal_context->trajectory_slot != core_.current_trajectory_slot_)
     {
       trace.kind = TraceKind::Anomaly;
       trace.reason = static_cast<int32_t>(
@@ -5490,28 +4727,28 @@ controller_interface::return_type MoonJtacController::update(
     bool at_trajectory_end = false;
     size_t segment_index = 0;
     const bool sampled = sample_reference(
-      goal_context->trajectory, candidate_time, reference_positions_,
-      reference_velocities_, reference_accelerations_, segment_index,
-      at_trajectory_end, &reference_acceleration_source_);
-    reference_acceleration_valid_ =
-      sampled && all_finite(reference_positions_) &&
-      all_finite(reference_velocities_) && all_finite(reference_accelerations_);
+      goal_context->trajectory, candidate_time, core_.reference_positions_,
+      core_.reference_velocities_, core_.reference_accelerations_, segment_index,
+      at_trajectory_end, &core_.reference_acceleration_source_);
+    core_.reference_acceleration_valid_ =
+      sampled && all_finite(core_.reference_positions_) &&
+      all_finite(core_.reference_velocities_) && all_finite(core_.reference_accelerations_);
     trace.sampled = true;
     trace.sampled_time = candidate_time;
     trace.first_sample = first_sample;
     trace.segment_index = segment_index;
-    trace.admittance_enabled = admittance_enabled_;
-    trace.reference_acceleration_valid = reference_acceleration_valid_;
+    trace.admittance_enabled = core_.admittance_enabled_;
+    trace.reference_acceleration_valid = core_.reference_acceleration_valid_;
     trace.reference_acceleration_source =
-      static_cast<uint8_t>(reference_acceleration_source_);
-    if (reference_positions_.size() == joint_count)
+      static_cast<uint8_t>(core_.reference_acceleration_source_);
+    if (core_.reference_positions_.size() == joint_count)
     {
-      trace.reference_position0 = reference_positions_[0];
-      trace.reference_velocity0 = reference_velocities_[0];
-      trace.reference_acceleration0 = reference_accelerations_[0];
+      trace.reference_position0 = core_.reference_positions_[0];
+      trace.reference_velocity0 = core_.reference_velocities_[0];
+      trace.reference_acceleration0 = core_.reference_accelerations_[0];
     }
 
-    if (!reference_acceleration_valid_)
+    if (!core_.reference_acceleration_valid_)
     {
       request_stop(
         GoalOutcome::Aborted,
@@ -5525,7 +4762,7 @@ controller_interface::return_type MoonJtacController::update(
       admittance_controller::FaultDetail path_detail;
       admittance_controller::FaultDetail following_detail;
       const bool path_ok = check_path_tolerance(
-        *goal_context, reference_positions_, reference_velocities_, trace, path_detail);
+        *goal_context, core_.reference_positions_, core_.reference_velocities_, trace, path_detail);
       const bool following_ok = check_following_protection(
         *goal_context, trace, following_detail);
       if (!path_ok || !following_ok)
@@ -5562,8 +4799,8 @@ controller_interface::return_type MoonJtacController::update(
     // 正常候选和最终检查。名义终点仍继续执行路径容差检查；目标容差与
     // 项目收尾条件分别检查，只有全部满足才请求停止。
     if (
-      endpoint_positions_.size() != joint_count ||
-      endpoint_velocities_.size() != joint_count || zero_velocity_.size() != joint_count)
+      core_.endpoint_positions_.size() != joint_count ||
+      core_.endpoint_velocities_.size() != joint_count || core_.zero_velocity_.size() != joint_count)
     {
       trace.kind = TraceKind::Anomaly;
       trace.reason = static_cast<int32_t>(
@@ -5580,7 +4817,7 @@ controller_interface::return_type MoonJtacController::update(
     admittance_controller::FaultDetail goal_detail;
     admittance_controller::FaultDetail completion_detail;
     const bool path_ok = check_path_tolerance(
-      *goal_context, endpoint_positions_, zero_velocity_, trace, path_detail);
+      *goal_context, core_.endpoint_positions_, core_.zero_velocity_, trace, path_detail);
     bool following_ok = false;
     if (path_ok)
     {
@@ -5688,10 +4925,10 @@ controller_interface::return_type MoonJtacController::update(
 
   // 4) 组装唯一来源的候选。停止/保持/故障都从最后一次已写命令衔接。
   if (
-    command_positions_.size() != joint_count ||
-    command_velocities_.size() != joint_count ||
-    command_accelerations_.size() != joint_count ||
-    last_written_positions_.size() != joint_count)
+    core_.command_positions_.size() != joint_count ||
+    core_.command_velocities_.size() != joint_count ||
+    core_.command_accelerations_.size() != joint_count ||
+    core_.last_written_positions_.size() != joint_count)
   {
     trace.kind = TraceKind::Anomaly;
     trace.reason = static_cast<int32_t>(
@@ -5711,15 +4948,15 @@ controller_interface::return_type MoonJtacController::update(
       pending_stop_failure_detail = stop_detail;
       pending_outcome = GoalOutcome::Aborted;
       pending_reason = task_reason;
-      stop_runtime_.active = false;
-      stop_candidate_ready_ = false;
+      core_.stop_runtime_.active = false;
+      core_.stop_candidate_ready_ = false;
       admittance_controller::TransitionConditions conditions;
       conditions.stop_capable = false;
       conditions.reference_synced = false;
       conditions.blocking_fault = true;
-      state_machine_.handle(
+      core_.state_machine_.handle(
         admittance_controller::ExecutionEvent::StopFailed, conditions);
-      state = state_machine_.state();
+      state = core_.state_machine_.state();
       source = OutputSource::Fault;
       // 实时线程不直接打印日志：把停止失败写入本周期诊断事件，由非实时
       // 侧消费 trace 后统一输出。这样实时路径不触碰日志/分配/锁。
@@ -5738,7 +4975,7 @@ controller_interface::return_type MoonJtacController::update(
   {
     trace.write_attempted = true;
     write_ok = write_checked_command(
-      command_positions_, command_velocities_, command_accelerations_, dt,
+      core_.command_positions_, core_.command_velocities_, core_.command_accelerations_, dt,
       require_normal_tracking, detail);
     trace.candidate_write_attempted = true;
     trace.candidate_write_ok = write_ok;
@@ -5746,11 +4983,11 @@ controller_interface::return_type MoonJtacController::update(
     {
       // 正常候选被拒绝或写入失败：丢弃未提交的轨迹/导纳候选，并在同周期
       // 发起受控停止，立即生成第一段减速命令（速度来自最后成功写入的历史）。
-      const bool rejected_candidate_valid = admittance_candidate_prepared_;
-      if (admittance_candidate_prepared_ && admittance_input_ != nullptr)
+      const bool rejected_candidate_valid = core_.admittance_candidate_prepared_;
+      if (core_.admittance_candidate_prepared_ && core_.admittance_input_ != nullptr)
       {
-        admittance_input_->discard_candidate();
-        admittance_candidate_prepared_ = false;
+        core_.admittance_input_->discard_candidate();
+        core_.admittance_candidate_prepared_ = false;
       }
       endpoint_reach = false;
       commit_trajectory_progress = false;
@@ -5772,7 +5009,7 @@ controller_interface::return_type MoonJtacController::update(
         source = OutputSource::Stopping;
         require_normal_tracking = false;
         stop_requested = true;
-        stop_runtime_.trace_kind = TraceKind::Abort;
+        core_.stop_runtime_.trace_kind = TraceKind::Abort;
       }
       else
       {
@@ -5784,7 +5021,7 @@ controller_interface::return_type MoonJtacController::update(
       if (goal_context != nullptr)
       {
         capture_feedback_snapshot(
-          current_goal_slot_, *goal_context, false,
+          core_.current_goal_slot_, *goal_context, false,
           rejected_candidate_valid, false, &trace,
           DiagnosticEventKind::CandidateRejected, &detail);
       }
@@ -5796,28 +5033,28 @@ controller_interface::return_type MoonJtacController::update(
   {
     // 跨周期停止的退出类别保存在 StopRuntime；本周期生成/写入失败时，
     // 诊断事件也必须沿用最初的停止原因，不能退回默认类别。
-    stop_trace_kind = stop_runtime_.trace_kind;
+    stop_trace_kind = core_.stop_runtime_.trace_kind;
     admittance_controller::FaultDetail stop_detail;
     if (!prepare_stop_candidate(dt, stop_detail))
     {
       enter_fault_for_stop(
-        stop_detail.reason, stop_detail, stop_runtime_.task_reason);
+        stop_detail.reason, stop_detail, core_.stop_runtime_.task_reason);
     }
     else
     {
       std::copy(
-        stop_positions_.begin(), stop_positions_.end(),
-        command_positions_.begin());
+        core_.stop_positions_.begin(), core_.stop_positions_.end(),
+        core_.command_positions_.begin());
       std::copy(
-        stop_velocities_.begin(), stop_velocities_.end(),
-        command_velocities_.begin());
+        core_.stop_velocities_.begin(), core_.stop_velocities_.end(),
+        core_.command_velocities_.begin());
       std::copy(
-        stop_accelerations_.begin(), stop_accelerations_.end(),
-        command_accelerations_.begin());
+        core_.stop_accelerations_.begin(), core_.stop_accelerations_.end(),
+        core_.command_accelerations_.begin());
       require_normal_tracking = false;
       trace.write_attempted = true;
       write_ok = write_checked_command(
-        command_positions_, command_velocities_, command_accelerations_, dt,
+        core_.command_positions_, core_.command_velocities_, core_.command_accelerations_, dt,
         false, stop_detail);
       if (write_ok)
       {
@@ -5829,13 +5066,13 @@ controller_interface::return_type MoonJtacController::update(
           internal_failure.status = admittance_controller::CheckStatus::ExecutionError;
           enter_fault_for_stop(
             internal_failure.reason, internal_failure,
-            stop_runtime_.task_reason);
+            core_.stop_runtime_.task_reason);
         }
       }
       else
       {
         enter_fault_for_stop(
-          stop_detail.reason, stop_detail, stop_runtime_.task_reason);
+          stop_detail.reason, stop_detail, core_.stop_runtime_.task_reason);
       }
     }
   }
@@ -5845,7 +5082,7 @@ controller_interface::return_type MoonJtacController::update(
   if (source == OutputSource::Hold || source == OutputSource::Fault)
   {
     const std::vector<double> & base =
-      source == OutputSource::Fault ? last_written_positions_ : hold_positions_;
+      source == OutputSource::Fault ? core_.last_written_positions_ : core_.hold_positions_;
     if (base.size() != joint_count)
     {
       trace.kind = TraceKind::Anomaly;
@@ -5854,13 +5091,13 @@ controller_interface::return_type MoonJtacController::update(
       trace_buffer_.push(trace);
       return controller_interface::return_type::ERROR;
     }
-    std::copy(base.begin(), base.end(), command_positions_.begin());
-    std::fill(command_velocities_.begin(), command_velocities_.end(), 0.0);
-    std::fill(command_accelerations_.begin(), command_accelerations_.end(), 0.0);
+    std::copy(base.begin(), base.end(), core_.command_positions_.begin());
+    std::fill(core_.command_velocities_.begin(), core_.command_velocities_.end(), 0.0);
+    std::fill(core_.command_accelerations_.begin(), core_.command_accelerations_.end(), 0.0);
     require_normal_tracking = false;
     trace.write_attempted = true;
     write_ok = write_checked_command(
-      command_positions_, command_velocities_, command_accelerations_, dt,
+      core_.command_positions_, core_.command_velocities_, core_.command_accelerations_, dt,
       false, detail);
   }
 
@@ -5868,7 +5105,7 @@ controller_interface::return_type MoonJtacController::update(
   {
     // 停止命令也未能写入：不提交运动状态，但必须给出“停止未确认”的故障结果，
     // 不能静默丢弃，也不能伪装成正常取消完成。原始任务原因与停止失败分开保存。
-    const size_t failing_slot = current_goal_slot_;
+    const size_t failing_slot = core_.current_goal_slot_;
     if (failing_slot != GoalLedger::kInvalidSlot)
     {
       finish_goal_with_stop_failure(pending_reason, detail.reason, detail);
@@ -5881,7 +5118,7 @@ controller_interface::return_type MoonJtacController::update(
     trace.stop_failure_value = detail.value;
     trace.stop_failure_limit = detail.limit;
     trace.output_source = static_cast<uint8_t>(source);
-    trace.execution_state = static_cast<int32_t>(state_machine_.state());
+    trace.execution_state = static_cast<int32_t>(core_.state_machine_.state());
     if (goal_context != nullptr)
     {
       trace.goal_phase = static_cast<int32_t>(goal_context->phase);
@@ -5916,15 +5153,15 @@ controller_interface::return_type MoonJtacController::update(
         trace.kind = TraceKind::FirstCommit;
       }
     }
-    const bool had_admittance_candidate = admittance_candidate_prepared_;
+    const bool had_admittance_candidate = core_.admittance_candidate_prepared_;
     bool candidate_committed = false;
-    if (admittance_candidate_prepared_ && admittance_input_ != nullptr)
+    if (core_.admittance_candidate_prepared_ && core_.admittance_input_ != nullptr)
     {
-      candidate_committed = admittance_input_->commit_candidate();
-      admittance_candidate_prepared_ = false;
+      candidate_committed = core_.admittance_input_->commit_candidate();
+      core_.admittance_candidate_prepared_ = false;
     }
     capture_feedback_snapshot(
-      current_goal_slot_, *goal_context, false, had_admittance_candidate,
+      core_.current_goal_slot_, *goal_context, false, had_admittance_candidate,
       candidate_committed, &trace);
   }
   else if (source == OutputSource::Trajectory && endpoint_reach)
@@ -5932,25 +5169,25 @@ controller_interface::return_type MoonJtacController::update(
     // tau 到达 T：提交末点进度并把名义终点固定下来，进入末端等待。
     // 此时不产生成功结果；成功必须等实际反馈到位并停止确认之后。
     goal_context->commit_trajectory_time(progress_time, progress_segment);
-    const bool had_admittance_candidate = admittance_candidate_prepared_;
+    const bool had_admittance_candidate = core_.admittance_candidate_prepared_;
     bool candidate_committed = false;
-    if (admittance_candidate_prepared_ && admittance_input_ != nullptr)
+    if (core_.admittance_candidate_prepared_ && core_.admittance_input_ != nullptr)
     {
-      candidate_committed = admittance_input_->commit_candidate();
-      admittance_candidate_prepared_ = false;
+      candidate_committed = core_.admittance_input_->commit_candidate();
+      core_.admittance_candidate_prepared_ = false;
     }
     if (
-      reference_positions_.size() == joint_count &&
-      reference_velocities_.size() == joint_count &&
-      endpoint_positions_.size() == joint_count &&
-      endpoint_velocities_.size() == joint_count)
+      core_.reference_positions_.size() == joint_count &&
+      core_.reference_velocities_.size() == joint_count &&
+      core_.endpoint_positions_.size() == joint_count &&
+      core_.endpoint_velocities_.size() == joint_count)
     {
       std::copy(
-        reference_positions_.begin(), reference_positions_.end(),
-        endpoint_positions_.begin());
+        core_.reference_positions_.begin(), core_.reference_positions_.end(),
+        core_.endpoint_positions_.begin());
       std::copy(
-        reference_velocities_.begin(), reference_velocities_.end(),
-        endpoint_velocities_.begin());
+        core_.reference_velocities_.begin(), core_.reference_velocities_.end(),
+        core_.endpoint_velocities_.begin());
     }
     goal_context->mark_endpoint_wait();
     trace.committed = true;
@@ -5958,7 +5195,7 @@ controller_interface::return_type MoonJtacController::update(
     trace.segment_index = progress_segment;
     trace.kind = TraceKind::End;
     capture_feedback_snapshot(
-      current_goal_slot_, *goal_context, false, had_admittance_candidate,
+      core_.current_goal_slot_, *goal_context, false, had_admittance_candidate,
       candidate_committed, &trace);
   }
   else if (source == OutputSource::Stopping)
@@ -5969,28 +5206,28 @@ controller_interface::return_type MoonJtacController::update(
     stop_conditions.stop_capable = true;
     stop_conditions.reference_synced = true;
     stop_conditions.blocking_fault = false;
-    state_machine_.handle(
+    core_.state_machine_.handle(
       admittance_controller::ExecutionEvent::StopCommandReady, stop_conditions);
-    if (stop_runtime_.command_complete)
+    if (core_.stop_runtime_.command_complete)
     {
-      state_machine_.handle(
+      core_.state_machine_.handle(
         admittance_controller::ExecutionEvent::StopProfileComplete,
         stop_conditions);
     }
 
     admittance_controller::FaultDetail confirm_detail;
-    const bool confirmed = stop_runtime_.command_complete
+    const bool confirmed = core_.stop_runtime_.command_complete
       ? confirm_stop_feedback(dt, confirm_detail)
       : false;
     if (confirmed)
     {
       // 停止成功：按触发停止的任务结果结案。正常完成还要用实际反馈再核对
       // 一次目标与收尾条件，避免“停止成功但没到位”被报告为成功。
-      GoalOutcome final_outcome = stop_runtime_.outcome;
-      admittance_controller::StopReason final_reason = stop_runtime_.task_reason;
+      GoalOutcome final_outcome = core_.stop_runtime_.outcome;
+      admittance_controller::StopReason final_reason = core_.stop_runtime_.task_reason;
       admittance_controller::FaultDetail final_detail =
-        stop_runtime_.task_detail;
-      bool final_detail_valid = stop_runtime_.task_detail_valid;
+        core_.stop_runtime_.task_detail;
+      bool final_detail_valid = core_.stop_runtime_.task_detail_valid;
       if (final_outcome == GoalOutcome::Succeeded && goal_context != nullptr)
       {
         admittance_controller::FaultDetail post_goal_detail;
@@ -6014,7 +5251,7 @@ controller_interface::return_type MoonJtacController::update(
           trace.check_limit = final_detail.limit;
         }
       }
-      if (!establish_hold_baseline() && final_outcome == GoalOutcome::Succeeded)
+      if (!core_.establish_hold_baseline() && final_outcome == GoalOutcome::Succeeded)
       {
         final_outcome = GoalOutcome::Aborted;
         final_reason = admittance_controller::StopReason::ExecutionNotReady;
@@ -6026,7 +5263,7 @@ controller_interface::return_type MoonJtacController::update(
 
       // 先决定结果，再采集 final 事件：这样快照同时携带原始原因与停止失败
       // 原因，而状态机仍处于 Stopping，stop_phase 不会丢掉停止阶段。
-      const size_t finishing_slot = current_goal_slot_;
+      const size_t finishing_slot = core_.current_goal_slot_;
       if (finishing_slot != GoalLedger::kInvalidSlot)
       {
         finish_goal(
@@ -6040,10 +5277,10 @@ controller_interface::return_type MoonJtacController::update(
           DiagnosticEventKind::Result);
       }
       stop_conditions.stop_confirmed = true;
-      state_machine_.handle(
+      core_.state_machine_.handle(
         admittance_controller::ExecutionEvent::StopConfirmed, stop_conditions);
-      state = state_machine_.state();
-      stop_runtime_.active = false;
+      state = core_.state_machine_.state();
+      core_.stop_runtime_.active = false;
       if (exit_requested_.load(std::memory_order_acquire))
       {
         // 目标终态已决定且停止反馈已确认；结果发送完成后非实时侧再发布
@@ -6061,10 +5298,10 @@ controller_interface::return_type MoonJtacController::update(
       if (stop_requested)
       {
         trace.kind = stop_trace_kind;
-        trace.reason = static_cast<int32_t>(stop_runtime_.task_reason);
+        trace.reason = static_cast<int32_t>(core_.stop_runtime_.task_reason);
       }
-      stop_runtime_.elapsed += dt;
-      if (stop_runtime_.elapsed > stop_timeout_)
+      core_.stop_runtime_.elapsed += dt;
+      if (core_.stop_runtime_.elapsed > core_.stop_timeout_)
       {
         admittance_controller::FaultDetail timeout_detail = confirm_detail;
         if (timeout_detail.reason == admittance_controller::StopReason::None)
@@ -6072,11 +5309,11 @@ controller_interface::return_type MoonJtacController::update(
           timeout_detail.reason =
             admittance_controller::StopReason::StopConfirmationTimeout;
           timeout_detail.status = admittance_controller::CheckStatus::NotReady;
-          timeout_detail.value = stop_runtime_.elapsed;
-          timeout_detail.limit = stop_timeout_;
+          timeout_detail.value = core_.stop_runtime_.elapsed;
+          timeout_detail.limit = core_.stop_timeout_;
         }
-        const auto task_reason = stop_runtime_.task_reason;
-        const size_t failing_slot = current_goal_slot_;
+        const auto task_reason = core_.stop_runtime_.task_reason;
+        const size_t failing_slot = core_.current_goal_slot_;
         if (goal_context != nullptr)
         {
           // 先过渡到 Fault，再决定结果并采集 final 事件，stop_phase 记录 fault。
@@ -6084,11 +5321,11 @@ controller_interface::return_type MoonJtacController::update(
           fault_conditions.stop_capable = false;
           fault_conditions.reference_synced = false;
           fault_conditions.blocking_fault = true;
-          state_machine_.handle(
+          core_.state_machine_.handle(
             admittance_controller::ExecutionEvent::StopFailed, fault_conditions);
-          state = state_machine_.state();
+          state = core_.state_machine_.state();
         }
-        stop_runtime_.active = false;
+        core_.stop_runtime_.active = false;
         if (failing_slot != GoalLedger::kInvalidSlot)
         {
           finish_goal_with_stop_failure(
@@ -6109,7 +5346,7 @@ controller_interface::return_type MoonJtacController::update(
   else if (source == OutputSource::Fault)
   {
     // 故障策略为保持；状态已经是 Fault，保持命令写入成功后才产生结果。
-    const size_t failing_slot = current_goal_slot_;
+    const size_t failing_slot = core_.current_goal_slot_;
     bool result_decided_here = false;
     if (failing_slot != GoalLedger::kInvalidSlot)
     {
@@ -6154,7 +5391,7 @@ controller_interface::return_type MoonJtacController::update(
   }
   // Hold：只写保持命令；不提交轨迹、导纳或目标结果。
 
-  trace.execution_state = static_cast<int32_t>(state_machine_.state());
+  trace.execution_state = static_cast<int32_t>(core_.state_machine_.state());
   trace.output_source = static_cast<uint8_t>(source);
   if (goal_context != nullptr)
   {

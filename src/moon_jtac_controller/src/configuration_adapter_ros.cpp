@@ -18,7 +18,8 @@ namespace moon_jtac_controller
 {
 JtacConfigurationInput configuration_input_from_params(
   const Params & jtac, const admittance_controller::Params * admittance,
-  const ParameterVersions & versions, const std::string & model_digest)
+  const ParameterVersions & versions, const std::string & model_digest,
+  bool admittance_parameters_external)
 {
   JtacConfigurationInput input;
   input.joints = jtac.joints;
@@ -145,6 +146,7 @@ JtacConfigurationInput configuration_input_from_params(
     input.cog_force = admittance->gravity_compensation.CoG.force;
   }
   input.model_digest = model_digest;
+  input.admittance_parameters_external = admittance_parameters_external;
   input.versions = versions;
   return input;
 }
@@ -152,10 +154,11 @@ JtacConfigurationInput configuration_input_from_params(
 bool load_jtac_configuration(
   const Params & jtac, const admittance_controller::Params * admittance,
   const ParameterVersions & versions, JtacConfiguration & configuration,
-  ConfigurationError & error, const std::string & model_digest)
+  ConfigurationError & error, const std::string & model_digest,
+  bool admittance_parameters_external)
 {
   const JtacConfigurationInput input = configuration_input_from_params(
-    jtac, admittance, versions, model_digest);
+    jtac, admittance, versions, model_digest, admittance_parameters_external);
   return build_jtac_configuration(input, configuration, error);
 }
 

@@ -1,0 +1,407 @@
+// Copyright (c) 2026, swh
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+#ifndef MOON_JTAC_CONTROLLER__JTAC_CORE_HPP_
+#define MOON_JTAC_CONTROLLER__JTAC_CORE_HPP_
+
+#include <array>
+#include <atomic>
+#include <cstddef>
+#include <cstdint>
+#include <memory>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "admittance_controller/command_history.hpp"
+#include "admittance_controller/execution_state_machine.hpp"
+#include "admittance_controller/fault_types.hpp"
+#include "admittance_controller/stop_generator.hpp"
+#include "moon_jtac_controller/admittance_input.hpp"
+#include "moon_jtac_controller/execution_trace.hpp"
+#include "moon_jtac_controller/feedback_snapshot.hpp"
+#include "moon_jtac_controller/goal_context.hpp"
+#include "moon_jtac_controller/goal_ledger.hpp"
+#include "moon_jtac_controller/parameter_snapshot.hpp"
+#include "moon_jtac_controller/trajectory_sampler.hpp"
+#include "moon_jtac_controller/trajectory_tolerances.hpp"
+#include "moon_jtac_controller/trajectory_validator.hpp"
+#include "moon_jtac_controller/triple_buffer.hpp"
+#include "moon_jtac_controller/types/jtac_configuration.hpp"
+
+namespace moon_jtac_controller
+{
+/// 输入新鲜度证据来源。当前关节状态接口没有硬件序列/接收时间，
+/// 封装必须标记 Unknown，不能构造“看起来可信”的序列号。
+enum class FreshnessEvidence : uint8_t
+{
+  Unknown = 0,
+  Hardware = 1,
+};
+
+/// 宿主读取的一帧关节反馈。封装只负责取值与来源标记；
+/// 尺寸、可用性和有限性是否足以执行由核心判定。
+struct JointFeedbackSample
+{
+  std::vector<double> positions;
+  std::vector<double> velocities;
+  bool positions_available = false;
+  bool velocities_available = false;
+  bool positions_finite = false;
+  bool velocities_finite = false;
+  // 当前 ROS 状态接口不提供序列/接收时间；字段保留完整契约。
+  bool has_sequence = false;
+  uint64_t sequence = 0;
+  bool has_receive_time = false;
+  int64_t receive_time_ns = 0;
+  FreshnessEvidence freshness = FreshnessEvidence::Unknown;
+};
+
+/// 宿主读取的一帧 FT 有效性元数据。valid/age/sequence 三个接口是
+/// 硬件提供的显式证据；任一接口缺失都必须由核心拒绝，不能按数值猜测。
+struct FtFreshnessSample
+{
+  bool valid_present = false;
+  bool age_present = false;
+  bool sequence_present = false;
+  double valid = 0.0;
+  double age = -1.0;
+  double sequence = -1.0;
+  bool values_finite = false;
+  bool has_sequence = false;
+  uint64_t sequence_number = 0;
+  bool has_receive_time = false;
+  int64_t receive_time_ns = 0;
+  FreshnessEvidence freshness = FreshnessEvidence::Unknown;
+};
+
+enum class CoreLifecycleState : uint8_t
+{
+  Unconfigured = 0,
+  Configured = 1,
+  Active = 2,
+};
+
+enum class CoreOperationStatus : uint8_t
+{
+  Ok = 0,
+  WrongState,
+  InvalidConfiguration,
+  CannotAllocate,
+  AdmittanceUnavailable,
+  AdmittanceConfigureFailed,
+  StopConfigureFailed,
+  InvalidInput,
+  ExecutionNotReady,
+};
+
+/// 生命周期操作结果。detail 只在非实时路径使用，允许分配。
+struct CoreOperationResult
+{
+  CoreOperationStatus status = CoreOperationStatus::Ok;
+  std::string detail;
+
+  bool ok() const { return status == CoreOperationStatus::Ok; }
+};
+
+/// 建立目标启动快照时的拒绝位置；ROS 层只负责把原因写成日志。
+enum class StartStateRejection : uint8_t
+{
+  None = 0,
+  NoSnapshot,
+  IncompleteSnapshot,
+  NonFinite,
+  VelocityExceeded,
+  PositionOffset,
+};
+
+struct StartStateCheck
+{
+  StartStateRejection rejection = StartStateRejection::None;
+  size_t joint = 0;
+  double value = 0.0;
+  double limit = 0.0;
+
+  bool ok() const { return rejection == StartStateRejection::None; }
+};
+
+/// 停止参数原始输入：宿主读取参数后交给核心做唯一校验。
+struct StopParameterInput
+{
+  std::vector<double> deceleration;
+  std::vector<double> stopped_velocity_tolerance;
+  std::vector<double> position_tolerance;
+  std::vector<double> following_error;
+  std::vector<double> position_margin;
+  double settle_duration = 0.1;
+  double timeout = 1.0;
+  std::vector<double> position_min;
+  std::vector<double> position_max;
+};
+
+/// 停止闭环的每实例运行状态。与 ROS 无关，只由控制周期推进。
+struct StopRuntime
+{
+  bool active = false;
+  uint64_t stop_id = 0;
+  double elapsed = 0.0;
+  bool command_complete = false;
+  bool endpoint_valid = false;
+  bool feedback_settled = false;
+  bool confirmed = false;
+  uint64_t confirm_count = 0;
+  double settle_elapsed = 0.0;
+  uint64_t settle_reset_count = 0;
+  // 触发停止的任务结果。停止本身成功时按该结果结案；停止失败时保留为任务原因。
+  GoalOutcome outcome = GoalOutcome::None;
+  admittance_controller::StopReason task_reason =
+    admittance_controller::StopReason::None;
+  admittance_controller::FaultDetail task_detail;
+  bool task_detail_valid = false;
+  // 触发本次停止的退出类别（取消/超限/超时/完成）。停止可跨多个周期，
+  // 该类别必须随运行状态保存，不能依赖只在请求周期存在的局部变量。
+  TraceKind trace_kind = TraceKind::Abort;
+};
+
+/**
+ * @brief 与 ROS 无关的 JTAC 核心：配置、生命周期、输入管理与运行状态。
+ *
+ * 第 8 步把纯配置、轨迹组件、状态机、目标账本、导纳运行对象、停止上下文
+ * 和预分配数值缓冲集中到这里。ROS 插件只负责接口认领、Action/消息转换、
+ * 参数监听器与发布。控制周期流水线尚未整体迁入核心的部分（采样决策、
+ * 容差检查、停止执行和命令出口）仍由插件驱动，但只读写核心拥有的状态，
+ * 不再保留第二份积分/滤波/目标/停止状态。
+ *
+ * 状态字段在第 9 步前保持公开，供迁移中的 ROS 周期代码和现有测试直接读写；
+ * 生命周期与输入管理入口本身仍由核心做状态和数值校验。
+ */
+class JtacCore
+{
+public:
+  JtacCore() = default;
+  JtacCore(const JtacCore &) = delete;
+  JtacCore & operator=(const JtacCore &) = delete;
+
+  // ===== 生命周期 =====
+  /// 只允许在未配置或已配置（重新配置）时调用；失败不留下已配置状态。
+  CoreOperationResult configure(const JtacConfiguration & configuration);
+  /// 只允许在已配置且未激活时调用；初始反馈无效或状态机无法进入 Hold
+  /// 时不改变“已配置但未激活”的状态。
+  CoreOperationResult activate(const JointFeedbackSample & initial_feedback);
+  /// 允许重复停用；清理运动输出与运行期状态并保留配置。
+  /// 调用方应先 abort_active_goal() 并发送完已决定的结果，再调用本方法。
+  CoreOperationResult deactivate();
+  /// 清理到未配置状态。调用方应已发送完已决定的结果。
+  CoreOperationResult cleanup();
+  /// 与 cleanup 相同的清理语义；错误处理不保留半有效实例。
+  CoreOperationResult error();
+
+  // ===== 输入管理 =====
+  /// 校验一帧关节反馈并推进差分速度估计、实际速度来源与接管快照。
+  /// 返回 false 时反馈不可用，本周期不应继续执行控制。
+  bool ingest_joint_feedback(const JointFeedbackSample & sample, double dt);
+  /// 校验硬件 FT 有效性元数据；缺失、非有限、valid 非 1、age 越界或
+  /// 未知 sequence 都返回 false 并给出 FaultDetail。
+  bool ingest_ft_freshness(
+    const FtFreshnessSample & sample,
+    admittance_controller::FaultDetail & detail);
+  /// 只比较补偿后、滤波后的 base 系控制输入；未启用时直接通过。
+  bool check_force_exit(
+    const AdmittanceWrenchSample & sample,
+    admittance_controller::FaultDetail & detail) const;
+  /// 控制周期合法性：有限、大于 0，并在配置的可选上下界内。
+  bool control_period_valid(double dt) const;
+  /// 启动前的接管复核：状态、三个参数版本、速度来源与起点容差。
+  admittance_controller::StopReason start_snapshot_matches(
+    const GoalContext & context) const;
+  /// 用最近一份完整接管快照建立目标启动快照；拒绝时给出结构化位置。
+  bool make_start_state(TrajectoryStartState & start, StartStateCheck & check);
+  /// 保持基准取最后实际写入的命令，并同步导纳保持参考。
+  bool establish_hold_baseline();
+  /// 发布本周期接管快照；只写核心三缓冲，不分配。
+  void publish_takeover_state();
+  bool takeover_state_stationary() const;
+  bool read_takeover_state(TakeoverStateSnapshot & snapshot);
+
+  // ===== 停止参数与运行期状态 =====
+  void reset_stop_runtime();
+  /// 解析并应用停止参数快照；失败时保持调用前的停止配置。
+  bool apply_stop_parameters(const StopParameterInput & input);
+  /// 停用/清理时把活动目标结案为“停止未确认”，不释放结果槽位。
+  void abort_active_goal();
+
+  // ===== 参数版本 =====
+  void capture_parameter_versions(GoalContext & context) const;
+  ParameterVersions current_parameter_versions() const;
+  /// 配置期把注入对象已加载的版本固化进核心。
+  void set_admittance_input(std::unique_ptr<AdmittanceInput> input);
+  const AdmittanceInput * admittance_input() const { return admittance_input_.get(); }
+
+  bool configured() const;
+  bool active() const;
+  CoreLifecycleState lifecycle_state() const;
+
+  // ===== 预分配运行状态（第 9 步迁移窗口） =====
+  JtacConfiguration configuration_;
+  std::vector<std::string> joint_names_;
+  JointLimits limits_;
+  double start_position_tolerance_ = 0.1;
+  double start_velocity_tolerance_ = 0.1;
+  double goal_start_lateness_tolerance_ = 0.1;
+  double control_period_min_ = 0.0;
+  double control_period_max_ = 0.0;
+  double goal_completion_timeout_ = 1.0;
+  ToleranceDefaults tolerance_defaults_;
+  std::vector<bool> continuous_joints_;
+  bool fixed_configuration_ = true;
+  bool admittance_enabled_ = false;
+
+  TrajectoryValidator validator_;
+  TrajectorySampler sampler_;
+  admittance_controller::ExecutionStateMachine state_machine_;
+  GoalLedger goal_ledger_;
+  std::unique_ptr<AdmittanceInput> admittance_input_;
+
+  std::vector<double> initial_positions_;
+  std::vector<double> initial_velocities_;
+  std::vector<double> feedback_;
+  std::vector<double> hold_positions_;
+  std::vector<double> command_positions_;
+  std::vector<double> command_velocities_;
+  std::vector<double> command_accelerations_;
+  std::vector<double> zero_velocity_;
+  std::vector<double> zero_acceleration_;
+  std::vector<double> last_written_positions_;
+  std::vector<double> endpoint_positions_;
+  std::vector<double> endpoint_velocities_;
+  std::vector<double> previous_feedback_;
+  std::vector<double> feedback_velocity_estimate_;
+  bool feedback_velocity_valid_ = false;
+  bool difference_velocity_current_valid_ = false;
+  std::vector<double> actual_velocities_;
+  VelocitySource velocity_source_ = VelocitySource::Unavailable;
+  std::vector<double> position_error_buffer_;
+  std::vector<double> velocity_error_buffer_;
+  std::vector<admittance_controller::JointCommandLimit> command_limits_;
+
+  std::vector<double> reference_positions_;
+  std::vector<double> reference_velocities_;
+  std::vector<double> reference_accelerations_;
+  ReferenceAccelerationSource reference_acceleration_source_ =
+    ReferenceAccelerationSource::None;
+  bool reference_acceleration_valid_ = false;
+  bool admittance_candidate_prepared_ = false;
+  AdmittanceWrenchSample wrench_sample_;
+  AdmittanceTransformSample transform_sample_;
+  AdmittanceCycleInput admittance_cycle_input_;
+  AdmittanceCandidateCommand admittance_candidate_command_;
+  bool wrench_sample_fresh_ = false;
+  std::string raw_wrench_frame_;
+  std::string compensated_wrench_frame_;
+
+  double ft_freshness_max_age_ = 0.5;
+  double ft_valid_value_ = 0.0;
+  double ft_age_value_ = -1.0;
+  double ft_sequence_value_ = -1.0;
+  bool ft_freshness_valid_ = false;
+  bool ft_freshness_fresh_ = false;
+  bool force_exit_enabled_ = false;
+  std::array<double, 3> force_exit_max_force_{};
+  std::array<double, 3> force_exit_max_torque_{};
+
+  admittance_controller::CommandHistory command_history_;
+  admittance_controller::CommandHistory candidate_history_;
+  bool command_baseline_ready_ = false;
+
+  bool stop_configured_ = false;
+  std::vector<double> stop_deceleration_;
+  std::vector<double> stop_velocity_tolerance_;
+  std::vector<double> stop_position_tolerance_;
+  std::vector<double> stop_following_error_;
+  std::vector<double> stop_position_margin_;
+  std::vector<double> stop_lower_;
+  std::vector<double> stop_upper_;
+  std::vector<double> stop_target_position_;
+  std::vector<double> stop_endpoint_position_;
+  std::vector<double> stop_positions_;
+  std::vector<double> stop_velocities_;
+  std::vector<double> stop_accelerations_;
+  double stop_settle_duration_ = 0.1;
+  double stop_timeout_ = 1.0;
+  admittance_controller::StopGenerator stop_generator_;
+  admittance_controller::StopState stop_state_;
+  StopRuntime stop_runtime_;
+  bool stop_candidate_ready_ = false;
+  bool stop_candidate_complete_ = false;
+  admittance_controller::StopState stop_candidate_state_;
+
+  size_t current_goal_slot_ = GoalLedger::kInvalidSlot;
+  size_t reserved_goal_slot_ = GoalLedger::kInvalidSlot;
+  uint64_t current_trajectory_slot_ = 0;
+  uint64_t next_goal_id_ = 1;
+  uint64_t next_execution_generation_ = 1;
+  uint64_t next_trajectory_slot_ = 1;
+  uint64_t next_request_sequence_ = 1;
+  uint64_t last_consumed_request_ = 0;
+  uint64_t next_cancel_sequence_ = 1;
+  uint64_t last_consumed_cancel_ = 0;
+  uint64_t next_stop_id_ = 1;
+  std::atomic<bool> goal_active_{false};
+
+  std::atomic<uint64_t> parameter_version_{0};
+  std::atomic<uint64_t> admittance_parameter_version_{0};
+  std::atomic<uint64_t> stop_parameter_version_{0};
+
+  TripleBuffer<TakeoverStateSnapshot> takeover_buffer_;
+  uint64_t next_takeover_sequence_ = 1;
+  std::atomic<bool> takeover_stationary_verified_{false};
+
+  TripleBuffer<GoalFeedbackSnapshot> feedback_buffer_;
+  FeedbackEventBuffer diagnostic_events_;
+  std::array<GoalFeedbackSnapshot, GoalLedger::kSlotCount> final_feedback_slots_{};
+  std::array<std::atomic<uint64_t>, GoalLedger::kSlotCount> final_feedback_sequences_{};
+  std::array<uint64_t, GoalLedger::kSlotCount> last_published_final_sequence_{};
+  uint64_t next_feedback_sequence_ = 1;
+  std::atomic<uint64_t> last_feedback_sequence_{0};
+  GoalFeedbackSnapshot latest_feedback_snapshot_{};
+
+  int64_t current_cycle_time_ns_ = 0;
+
+  // 输入契约证据：只记录宿主实际提供的来源，不用于伪造新鲜度。
+  FreshnessEvidence feedback_evidence_ = FreshnessEvidence::Unknown;
+  bool feedback_has_sequence_ = false;
+  uint64_t feedback_sequence_ = 0;
+  bool feedback_has_receive_time_ = false;
+  int64_t feedback_receive_time_ns_ = 0;
+  FreshnessEvidence ft_evidence_ = FreshnessEvidence::Unknown;
+  bool ft_has_sequence_ = false;
+  uint64_t ft_sequence_number_ = 0;
+  bool ft_has_receive_time_ = false;
+  int64_t ft_receive_time_ns_ = 0;
+
+private:
+  void reset_configured_runtime();
+  void reset_allocated_buffers();
+  void allocate_buffers(size_t joint_count);
+  bool apply_stop_configuration(const JtacConfiguration & configuration);
+  bool all_finite(const std::vector<double> & values) const;
+  bool array_matches_joint_count(const std::vector<double> & values) const;
+
+  std::atomic<uint8_t> lifecycle_state_{
+    static_cast<uint8_t>(CoreLifecycleState::Unconfigured)};
+};
+
+}  // namespace moon_jtac_controller
+
+#endif  // MOON_JTAC_CONTROLLER__JTAC_CORE_HPP_

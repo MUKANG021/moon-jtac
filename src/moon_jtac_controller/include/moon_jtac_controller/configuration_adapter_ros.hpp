@@ -27,15 +27,19 @@
 namespace moon_jtac_controller
 {
 /// 将 JTAC 与导纳参数对象转换为纯输入。admittance 为空表示导纳关闭。
+/// admittance_parameters_external=true 时导纳数值/运动学字段由注入的运行对象
+/// 自行校验，本适配器只解析 JTAC 顶层配置。
 JtacConfigurationInput configuration_input_from_params(
   const Params & jtac, const admittance_controller::Params * admittance,
-  const ParameterVersions & versions, const std::string & model_digest = "");
+  const ParameterVersions & versions, const std::string & model_digest = "",
+  bool admittance_parameters_external = false);
 
 /// 转换后立即执行纯校验；失败原因带阶段与字段。
 bool load_jtac_configuration(
   const Params & jtac, const admittance_controller::Params * admittance,
   const ParameterVersions & versions, JtacConfiguration & configuration,
-  ConfigurationError & error, const std::string & model_digest = "");
+  ConfigurationError & error, const std::string & model_digest = "",
+  bool admittance_parameters_external = false);
 
 }  // namespace moon_jtac_controller
 

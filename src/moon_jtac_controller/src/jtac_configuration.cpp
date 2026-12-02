@@ -406,144 +406,152 @@ bool build_jtac_configuration(
 
   // ---- 导纳 ---------------------------------------------------------------
   JtacConfiguration::Admittance admittance;
-  if (
-    input.admittance_selected_axes.size() != 6 ||
-    input.admittance_mass.size() != 6 ||
-    input.admittance_damping_ratio.size() != 6 ||
-    input.admittance_stiffness.size() != 6)
+  JtacConfiguration::Kinematics kinematics;
+  if (input.admittance_parameters_external)
   {
-    if (input.enable_admittance)
+    // 导纳数值与运动学字段由注入的导纳运行对象自行校验/持有；
+    // 纯核心只消费 JTAC 顶层结构，不在这里复制第二份参数解析。
+  }
+  else
+  {
+    if (
+      input.admittance_selected_axes.size() != 6 ||
+      input.admittance_mass.size() != 6 ||
+      input.admittance_damping_ratio.size() != 6 ||
+      input.admittance_stiffness.size() != 6)
+    {
+      if (input.enable_admittance)
+      {
+        return fail(
+          ConfigurationStage::Admittance, "admittance",
+          "selected_axes/mass/damping_ratio/stiffness 必须各 6 项", error);
+      }
+    } else
+    {
+      for (std::size_t index = 0; index < 6; ++index)
+      {
+        admittance.selected_axes[index] = input.admittance_selected_axes[index];
+      }
+      if (!read_law_vector(
+          input.admittance_mass, admittance.mass, true, "admittance.mass", error) ||
+        !read_law_vector(
+          input.admittance_damping_ratio, admittance.damping_ratio, false,
+          "admittance.damping_ratio", error) ||
+        !read_law_vector(
+          input.admittance_stiffness, admittance.stiffness, false,
+          "admittance.stiffness", error))
+      {
+        return false;
+      }
+    }
+    if (!finite_nonnegative(input.admittance_joint_damping))
     {
       return fail(
-        ConfigurationStage::Admittance, "admittance",
-        "selected_axes/mass/damping_ratio/stiffness 必须各 6 项", error);
+        ConfigurationStage::Admittance, "admittance.joint_damping",
+        "必须为有限非负数", error);
     }
-  } else
-  {
-    for (std::size_t index = 0; index < 6; ++index)
-    {
-      admittance.selected_axes[index] = input.admittance_selected_axes[index];
-    }
-    if (!read_law_vector(
-        input.admittance_mass, admittance.mass, true, "admittance.mass", error) ||
-      !read_law_vector(
-        input.admittance_damping_ratio, admittance.damping_ratio, false,
-        "admittance.damping_ratio", error) ||
-      !read_law_vector(
-        input.admittance_stiffness, admittance.stiffness, false,
-        "admittance.stiffness", error))
+    admittance.joint_damping = input.admittance_joint_damping;
+    if (
+      !resolve_override(
+        ConfigurationStage::Admittance, "admittance.max_joint_position_offset",
+        input.position_offset_limit_enabled, input.max_joint_position_offset,
+        input.max_joint_position_offset_array, joint_count,
+        admittance.position_offset, error) ||
+      !resolve_override(
+        ConfigurationStage::Admittance, "admittance.max_joint_velocity_offset",
+        input.velocity_offset_limit_enabled, input.max_joint_velocity_offset,
+        input.max_joint_velocity_offset_array, joint_count,
+        admittance.velocity_offset, error) ||
+      !resolve_override(
+        ConfigurationStage::Admittance, "admittance.max_joint_acceleration_offset",
+        input.acceleration_offset_limit_enabled, input.max_joint_acceleration_offset,
+        input.max_joint_acceleration_offset_array, joint_count,
+        admittance.acceleration_offset, error) ||
+      !resolve_override(
+        ConfigurationStage::Admittance, "admittance.max_joint_position_step",
+        input.position_step_limit_enabled, input.max_joint_position_step,
+        input.max_joint_position_step_array, joint_count,
+        admittance.position_step, error) ||
+      !resolve_override(
+        ConfigurationStage::Admittance, "admittance.max_joint_velocity_step",
+        input.velocity_step_limit_enabled, input.max_joint_velocity_step,
+        input.max_joint_velocity_step_array, joint_count,
+        admittance.velocity_step, error))
     {
       return false;
     }
-  }
-  if (!finite_nonnegative(input.admittance_joint_damping))
-  {
-    return fail(
-      ConfigurationStage::Admittance, "admittance.joint_damping",
-      "必须为有限非负数", error);
-  }
-  admittance.joint_damping = input.admittance_joint_damping;
-  if (
-    !resolve_override(
-      ConfigurationStage::Admittance, "admittance.max_joint_position_offset",
-      input.position_offset_limit_enabled, input.max_joint_position_offset,
-      input.max_joint_position_offset_array, joint_count,
-      admittance.position_offset, error) ||
-    !resolve_override(
-      ConfigurationStage::Admittance, "admittance.max_joint_velocity_offset",
-      input.velocity_offset_limit_enabled, input.max_joint_velocity_offset,
-      input.max_joint_velocity_offset_array, joint_count,
-      admittance.velocity_offset, error) ||
-    !resolve_override(
-      ConfigurationStage::Admittance, "admittance.max_joint_acceleration_offset",
-      input.acceleration_offset_limit_enabled, input.max_joint_acceleration_offset,
-      input.max_joint_acceleration_offset_array, joint_count,
-      admittance.acceleration_offset, error) ||
-    !resolve_override(
-      ConfigurationStage::Admittance, "admittance.max_joint_position_step",
-      input.position_step_limit_enabled, input.max_joint_position_step,
-      input.max_joint_position_step_array, joint_count,
-      admittance.position_step, error) ||
-    !resolve_override(
-      ConfigurationStage::Admittance, "admittance.max_joint_velocity_step",
-      input.velocity_step_limit_enabled, input.max_joint_velocity_step,
-      input.max_joint_velocity_step_array, joint_count,
-      admittance.velocity_step, error))
-  {
-    return false;
-  }
-  admittance.position_limit_enabled = input.admittance_position_limit_enabled;
-  admittance.velocity_limit_enabled = input.admittance_velocity_limit_enabled;
-  admittance.acceleration_limit_enabled =
-    input.admittance_acceleration_limit_enabled;
-  if (
-    !array_size_valid(input.admittance_position_margin, joint_count) ||
-    !array_size_valid(input.admittance_max_velocity, joint_count) ||
-    !array_size_valid(input.admittance_max_acceleration, joint_count) ||
-    !finite_array(input.admittance_position_margin, true) ||
-    !finite_array(input.admittance_max_velocity, true) ||
-    !finite_array(input.admittance_max_acceleration, true))
-  {
-    return fail(
-      ConfigurationStage::Admittance, "admittance.joint_limits",
-      "逐关节限值长度必须为空或等于关节数，且为有限非负数", error);
-  }
-  admittance.position_margin = input.admittance_position_margin;
-  admittance.max_velocity = input.admittance_max_velocity;
-  admittance.max_acceleration = input.admittance_max_acceleration;
-
-  JtacConfiguration::Kinematics kinematics;
-  kinematics.plugin_package = input.kinematics_plugin_package;
-  kinematics.plugin_name = input.kinematics_plugin_name;
-  kinematics.base_frame = input.kinematics_base_frame;
-  kinematics.tip_frame = input.kinematics_tip_frame;
-  kinematics.ft_frame = input.ft_frame;
-  kinematics.control_frame = input.control_frame;
-  kinematics.world_frame = input.world_frame;
-  kinematics.cog_frame = input.cog_frame;
-  kinematics.alpha = input.kinematics_alpha;
-  kinematics.cog_force = input.cog_force;
-  kinematics.model_digest = input.model_digest;
-  kinematics.inverse_strategy = input.inverse_strategy;
-  if (input.enable_admittance)
-  {
+    admittance.position_limit_enabled = input.admittance_position_limit_enabled;
+    admittance.velocity_limit_enabled = input.admittance_velocity_limit_enabled;
+    admittance.acceleration_limit_enabled =
+      input.admittance_acceleration_limit_enabled;
     if (
-      kinematics.plugin_package.empty() || kinematics.plugin_name.empty() ||
-      kinematics.tip_frame.empty() || kinematics.ft_frame.empty() ||
-      kinematics.control_frame.empty() || kinematics.world_frame.empty() ||
-      kinematics.cog_frame.empty())
+      !array_size_valid(input.admittance_position_margin, joint_count) ||
+      !array_size_valid(input.admittance_max_velocity, joint_count) ||
+      !array_size_valid(input.admittance_max_acceleration, joint_count) ||
+      !finite_array(input.admittance_position_margin, true) ||
+      !finite_array(input.admittance_max_velocity, true) ||
+      !finite_array(input.admittance_max_acceleration, true))
     {
       return fail(
-        ConfigurationStage::Kinematics, "kinematics",
-        "启用导纳时必须提供插件、tip/FT/control/world/CoG frame", error);
+        ConfigurationStage::Admittance, "admittance.joint_limits",
+        "逐关节限值长度必须为空或等于关节数，且为有限非负数", error);
     }
-    if (!std::isfinite(kinematics.alpha) || kinematics.alpha <= 0.0)
+    admittance.position_margin = input.admittance_position_margin;
+    admittance.max_velocity = input.admittance_max_velocity;
+    admittance.max_acceleration = input.admittance_max_acceleration;
+
+    kinematics.plugin_package = input.kinematics_plugin_package;
+    kinematics.plugin_name = input.kinematics_plugin_name;
+    kinematics.base_frame = input.kinematics_base_frame;
+    kinematics.tip_frame = input.kinematics_tip_frame;
+    kinematics.ft_frame = input.ft_frame;
+    kinematics.control_frame = input.control_frame;
+    kinematics.world_frame = input.world_frame;
+    kinematics.cog_frame = input.cog_frame;
+    kinematics.alpha = input.kinematics_alpha;
+    kinematics.cog_force = input.cog_force;
+    kinematics.model_digest = input.model_digest;
+    kinematics.inverse_strategy = input.inverse_strategy;
+    if (input.enable_admittance)
     {
-      return fail(
-        ConfigurationStage::Kinematics, "kinematics.alpha",
-        "必须为有限正数", error);
-    }
-    if (input.cog_position.size() != 3)
-    {
-      return fail(
-        ConfigurationStage::Kinematics, "gravity_compensation.CoG.pos",
-        "必须恰好 3 项", error);
-    }
-    for (std::size_t index = 0; index < 3; ++index)
-    {
-      if (!std::isfinite(input.cog_position[index]))
+      if (
+        kinematics.plugin_package.empty() || kinematics.plugin_name.empty() ||
+        kinematics.tip_frame.empty() || kinematics.ft_frame.empty() ||
+        kinematics.control_frame.empty() || kinematics.world_frame.empty() ||
+        kinematics.cog_frame.empty())
+      {
+        return fail(
+          ConfigurationStage::Kinematics, "kinematics",
+          "启用导纳时必须提供插件、tip/FT/control/world/CoG frame", error);
+      }
+      if (!std::isfinite(kinematics.alpha) || kinematics.alpha <= 0.0)
+      {
+        return fail(
+          ConfigurationStage::Kinematics, "kinematics.alpha",
+          "必须为有限正数", error);
+      }
+      if (input.cog_position.size() != 3)
       {
         return fail(
           ConfigurationStage::Kinematics, "gravity_compensation.CoG.pos",
-          "每项必须为有限数", error);
+          "必须恰好 3 项", error);
       }
-      kinematics.cog_position[index] = input.cog_position[index];
-    }
-    if (!std::isfinite(kinematics.cog_force))
-    {
-      return fail(
-        ConfigurationStage::Kinematics, "gravity_compensation.CoG.force",
-        "必须为有限数", error);
+      for (std::size_t index = 0; index < 3; ++index)
+      {
+        if (!std::isfinite(input.cog_position[index]))
+        {
+          return fail(
+            ConfigurationStage::Kinematics, "gravity_compensation.CoG.pos",
+            "每项必须为有限数", error);
+        }
+        kinematics.cog_position[index] = input.cog_position[index];
+      }
+      if (!std::isfinite(kinematics.cog_force))
+      {
+        return fail(
+          ConfigurationStage::Kinematics, "gravity_compensation.CoG.force",
+          "必须为有限数", error);
+      }
     }
   }
 

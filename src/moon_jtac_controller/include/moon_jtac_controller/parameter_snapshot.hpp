@@ -19,6 +19,8 @@
 #include <string>
 #include <vector>
 
+#include "moon_jtac_controller/types/jtac_configuration.hpp"
+
 namespace moon_jtac_controller
 {
 /**
@@ -89,14 +91,6 @@ ParameterClass classify_parameter(const std::string & name);
  */
 ParameterDecision decide_parameter_update(
   ParameterClass parameter_class, bool fixed_configuration = false);
-
-/// 目标接收时固化的三个独立版本号。执行期间只比较数值，不读取参数服务器。
-struct ParameterVersions
-{
-  uint64_t motion = 0;       // 控制器运动限值/容差/时间参数
-  uint64_t admittance = 0;   // 导纳规则自身参数版本
-  uint64_t stop = 0;         // 停止边界参数
-};
 
 /// 三个版本都必须完全一致；任何一项变化都表示准备/启动不再使用同一配置。
 bool parameter_versions_match(

@@ -25,6 +25,7 @@ set(THIS_PACKAGE_INCLUDE_DEPENDS
 )
 
 find_package(ament_cmake REQUIRED)
+find_package(Eigen3 3.3 REQUIRED NO_MODULE)
 foreach(Dependency IN ITEMS ${THIS_PACKAGE_INCLUDE_DEPENDS})
   find_package(${Dependency} REQUIRED)
 endforeach()
@@ -84,6 +85,7 @@ target_include_directories(moon_jtac_trajectory PUBLIC
 )
 target_link_libraries(moon_jtac_trajectory PUBLIC
   admittance_controller::admittance_execution
+  Eigen3::Eigen
 )
 
 # 无 ROS 的核心值/账本/诊断实现：供纯测试独立链接，不经过控制器共享库。
@@ -103,6 +105,24 @@ target_include_directories(moon_jtac_core_types PUBLIC
 )
 target_link_libraries(moon_jtac_core_types PUBLIC
   admittance_controller::admittance_execution
+  Eigen3::Eigen
+)
+
+# 无 ROS 的 JtacCore：生命周期、输入管理、预分配运行状态。
+# 依赖轨迹子模块与核心类型/账本，但不链接任何 ROS 目标。
+add_library(moon_jtac_core STATIC
+  src/jtac_core.cpp
+)
+target_compile_features(moon_jtac_core PUBLIC cxx_std_17)
+set_target_properties(moon_jtac_core PROPERTIES POSITION_INDEPENDENT_CODE ON)
+target_include_directories(moon_jtac_core PUBLIC
+  $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/include>
+  $<INSTALL_INTERFACE:include/moon_jtac_controller>
+)
+target_link_libraries(moon_jtac_core PUBLIC
+  moon_jtac_trajectory
+  moon_jtac_core_types
+  Eigen3::Eigen
 )
 
 add_library(moon_jtac_controller SHARED
@@ -124,6 +144,7 @@ target_link_libraries(moon_jtac_controller PUBLIC
   moon_jtac_controller_parameters
   moon_jtac_trajectory
   moon_jtac_core_types
+  moon_jtac_core
   admittance_controller::admittance_execution
   # 复用现有 AdmittanceRule 的运动学、力滤波与导纳公式。
   admittance_controller::admittance_controller
@@ -223,6 +244,13 @@ if(BUILD_TESTING)
     moon_jtac_trajectory
     moon_jtac_core_types)
 
+  # 纯核心：生命周期、激活/停用、输入管理与实例隔离。不初始化 ROS。
+  ament_add_gmock(test_moon_jtac_core_pure
+    test/test_jtac_core_pure.cpp
+  )
+  target_link_libraries(test_moon_jtac_core_pure
+    moon_jtac_core)
+
   # ROS 配置适配层：生成参数对象到纯输入的映射。
   ament_add_gmock(test_moon_jtac_configuration_adapter
     test/test_configuration_adapter.cpp
@@ -280,7 +308,7 @@ install(
   DIRECTORY include/
   DESTINATION include/moon_jtac_controller
 )
-install(TARGETS moon_jtac_controller moon_jtac_trajectory moon_jtac_core_types moon_jtac_controller_parameters
+install(TARGETS moon_jtac_controller moon_jtac_trajectory moon_jtac_core_types moon_jtac_core moon_jtac_controller_parameters
   EXPORT export_moon_jtac_controller
   RUNTIME DESTINATION bin
   ARCHIVE DESTINATION lib
@@ -288,5 +316,5 @@ install(TARGETS moon_jtac_controller moon_jtac_trajectory moon_jtac_core_types m
 )
 
 ament_export_targets(export_moon_jtac_controller HAS_LIBRARY_TARGET)
-ament_export_dependencies(${THIS_PACKAGE_INCLUDE_DEPENDS})
+ament_export_dependencies(${THIS_PACKAGE_INCLUDE_DEPENDS} Eigen3)
 ament_package()

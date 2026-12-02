@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites tests="12" failures="0" disabled="0" errors="0" time="0" timestamp="2026-12-02T17:31:24" name="AllTests">
+  <testsuite name="JtacCoreLifecycleTest" tests="2" failures="0" disabled="0" errors="0" time="0" timestamp="2026-12-02T17:31:24">
+    <testcase name="configure_activate_hold_deactivate_cleanup" status="run" result="completed" time="0" timestamp="2026-12-02T17:31:24" classname="moon_jtac_controller.JtacCoreLifecycleTest" />
+    <testcase name="failures_do_not_leave_half_valid_state" status="run" result="completed" time="0" timestamp="2026-12-02T17:31:24" classname="moon_jtac_controller.JtacCoreLifecycleTest" />
+  </testsuite>
+  <testsuite name="JtacCoreInputTest" tests="5" failures="0" disabled="0" errors="0" time="0" timestamp="2026-12-02T17:31:24">
+    <testcase name="hardware_velocity_prefers_over_difference" status="run" result="completed" time="0" timestamp="2026-12-02T17:31:24" classname="moon_jtac_controller.JtacCoreInputTest" />
+    <testcase name="difference_requires_previous_sample" status="run" result="completed" time="0" timestamp="2026-12-02T17:31:24" classname="moon_jtac_controller.JtacCoreInputTest" />
+    <testcase name="takeover_snapshot_and_hold_baseline" status="run" result="completed" time="0" timestamp="2026-12-02T17:31:24" classname="moon_jtac_controller.JtacCoreInputTest" />
+    <testcase name="start_snapshot_checks_versions_and_motion" status="run" result="completed" time="0" timestamp="2026-12-02T17:31:24" classname="moon_jtac_controller.JtacCoreInputTest" />
+    <testcase name="ft_freshness_requires_hardware_evidence" status="run" result="completed" time="0" timestamp="2026-12-02T17:31:24" classname="moon_jtac_controller.JtacCoreInputTest" />
+  </testsuite>
+  <testsuite name="JtacCoreStopTest" tests="1" failures="0" disabled="0" errors="0" time="0" timestamp="2026-12-02T17:31:24">
+    <testcase name="parameter_update_is_atomic_on_failure" status="run" result="completed" time="0" timestamp="2026-12-02T17:31:24" classname="moon_jtac_controller.JtacCoreStopTest" />
+  </testsuite>
+  <testsuite name="JtacCoreAdmittanceTest" tests="1" failures="0" disabled="0" errors="0" time="0" timestamp="2026-12-02T17:31:24">
+    <testcase name="injected_runtime_is_owned_and_reset_for_hold" status="run" result="completed" time="0" timestamp="2026-12-02T17:31:24" classname="moon_jtac_controller.JtacCoreAdmittanceTest" />
+  </testsuite>
+  <testsuite name="JtacCoreTest" tests="3" failures="0" disabled="0" errors="0" time="0" timestamp="2026-12-02T17:31:24">
+    <testcase name="two_instances_keep_state_isolated" status="run" result="completed" time="0" timestamp="2026-12-02T17:31:24" classname="moon_jtac_controller.JtacCoreTest" />
+    <testcase name="control_period_bounds_are_enforced" status="run" result="completed" time="0" timestamp="2026-12-02T17:31:24" classname="moon_jtac_controller.JtacCoreTest" />
+    <testcase name="periodic_input_does_not_resize_preallocated_buffers" status="run" result="completed" time="0" timestamp="2026-12-02T17:31:24" classname="moon_jtac_controller.JtacCoreTest" />
+  </testsuite>
+</testsuites>

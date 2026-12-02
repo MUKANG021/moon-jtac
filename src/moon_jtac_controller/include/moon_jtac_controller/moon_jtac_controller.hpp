@@ -42,6 +42,7 @@
 #include "moon_jtac_controller/feedback_snapshot.hpp"
 #include "moon_jtac_controller/goal_context.hpp"
 #include "moon_jtac_controller/goal_ledger.hpp"
+#include "moon_jtac_controller/jtac_core.hpp"
 #include "moon_jtac_controller/moon_jtac_controller_parameters.hpp"
 #include "moon_jtac_controller/parameter_snapshot.hpp"
 #include "moon_jtac_controller/prepared_trajectory.hpp"
@@ -190,6 +191,7 @@ protected:
   // 所有非实时共享状态（账本、handle、反馈快照、结果发送）由同一把锁串行化。
   // 实时线程不取该锁：它只通过原子账本状态和定长缓冲交接。
   void deliver_goal_results();
+  /// 停用/清理前的核心结案：活动目标记为停止未确认，结果槽位保留。
   void abort_active_goal();
   /// final=true 的快照表示停止/故障/结束的最后一帧，不受发布限频影响。
   /// admittance_candidate_valid 表示本周期确实生成了导纳候选，用于发布偏移；
@@ -211,12 +213,8 @@ protected:
     const GoalFeedbackSnapshot & snapshot, bool bypass_rate);
 
   /// 实时线程每周期发布一份完整接管状态；非实时接收/接管检查只读取快照。
+  /// 真实接管状态、速度估计与起点复核由 JtacCore 持有。
   void publish_takeover_state();
-  /// 实际接管条件：位置/速度反馈有效、速度在 start_velocity_tolerance 内，
-  /// 且位置仍在保持点附近。任一不满足都不能按静止起点启动目标。
-  bool takeover_state_stationary() const;
-  /// 非实时读取最近一份完整接管快照；无数据或无法完整复制时返回 false。
-  bool read_takeover_state(TakeoverStateSnapshot & snapshot);
   /// 每个槽位的 final 反馈独立锁存；发布线程慢于更新线程也不会丢失。
   void latch_final_feedback(size_t slot, const GoalFeedbackSnapshot & snapshot);
   bool publish_final_feedback_locked(size_t slot);
@@ -234,9 +232,10 @@ protected:
   bool control_period_valid(double dt) const;
   static uint64_t command_hash(const trajectory_msgs::msg::JointTrajectoryPoint & command);
 
-  bool read_joint_positions(std::vector<double> & positions) const;
-  /// 读取已认领的速度状态接口；不可用或非有限时返回 false，不补零。
-  bool read_joint_velocities(std::vector<double> & velocities) const;
+  /// 封装读取：只取值和来源标记，不决定能否执行。核心负责尺寸/有限性/
+  /// 新鲜度校验。关节状态接口没有硬件序列证据，freshness 必须为 Unknown。
+  void read_joint_feedback(
+    int64_t receive_time_ns, JointFeedbackSample & sample) const;
   /// 写入前先检查全部位置有限，避免部分关节已写入后才失败。
   virtual bool write_joint_positions(const std::vector<double> & positions);
 
@@ -263,35 +262,13 @@ protected:
   // 2) 曲线完成后锁存停止终点，持续输出该点保持命令；
   // 3) 实际反馈的速度与位置连续满足阈值 stop_settle_duration 后才确认停止。
   // 反馈未确认前绝不产生正常取消/完成结果；任一阶段失败进入 Fault。
-  struct StopRuntime
-  {
-    bool active = false;
-    uint64_t stop_id = 0;
-    double elapsed = 0.0;
-    bool command_complete = false;
-    bool endpoint_valid = false;
-    bool feedback_settled = false;
-    bool confirmed = false;
-    uint64_t confirm_count = 0;
-    double settle_elapsed = 0.0;
-    uint64_t settle_reset_count = 0;
-    // 触发停止的任务结果。停止本身成功时按该结果结案；停止失败时保留为任务原因。
-    GoalOutcome outcome = GoalOutcome::None;
-    admittance_controller::StopReason task_reason =
-      admittance_controller::StopReason::None;
-    admittance_controller::FaultDetail task_detail;
-    bool task_detail_valid = false;
-    // 触发本次停止的退出类别（取消/超限/超时/完成）。停止可跨多个周期，
-    // 该类别必须随运行状态保存，不能依赖只在请求周期存在的局部变量。
-    TraceKind trace_kind = TraceKind::Abort;
-  };
+  // 停止上下文与 StopRuntime 由 JtacCore 持有。
 
-  /// 解析 stop.* 参数到本实例的定长快照；空减速度表示不具备软件停止能力。
-  /// 只在配置/参数应用等非实时路径调用，实时周期只读解析结果。
-  bool resolve_stop_parameters();
   /// 停止可行性：减速度、命令历史与生成器缓冲必须同时可用。
   bool stop_capability_available(
     admittance_controller::FaultDetail & detail) const;
+  /// 非实时读取 stop.* 参数并交给核心做唯一校验；失败保留旧快照。
+  bool apply_ros_stop_parameters();
   /// 进入 Stopping 并记录本次停止的任务结果；失败时状态机进入 Fault。
   bool start_controlled_stop(
     GoalOutcome outcome, admittance_controller::StopReason task_reason,
@@ -306,15 +283,7 @@ protected:
   bool commit_stop_candidate();
   /// 用实际反馈确认停止：速度、终点位置与停止跟随误差连续满足。
   bool confirm_stop_feedback(double dt, admittance_controller::FaultDetail & detail);
-  void reset_stop_runtime();
-  void update_command_limits();
-  /// 配置期解析容差默认值和连续关节标志；接收目标时复制进目标快照。
-  void update_tolerance_defaults();
   bool make_start_state(TrajectoryStartState & start);
-  /// 启动前复核：返回 None 表示可以启动；否则给出具体拒绝原因。
-  /// 三个参数版本必须与目标接收时完全一致，不能按旧限值验证后按新参数执行。
-  admittance_controller::StopReason start_snapshot_matches(
-    const GoalContext & context) const;
 
   /// 参数设置回调：先于 generated ParamListener 注册，负责运行时边界。
   /// 结构参数拒绝；运动/停止参数在持有运动输出权时延后；诊断参数立即应用。
@@ -372,16 +341,11 @@ protected:
     NotActive = 4,
   };
 
-  /// 解析并校验 FT 有效性/力阈值参数。只在配置期调用。
-  bool resolve_ft_input_parameters(std::string & error);
   /// 认领 FT 六维接口与 valid/age/sequence 元数据接口；失败时给出缺失名称。
   bool assign_ft_interfaces(std::string & error);
-  /// 读取硬件提供的 FT valid/age/sequence state 接口；未知或过期一律返回 false。
-  /// 不根据力数值是否变化判断新鲜度。
+  /// 封装读取硬件提供的 FT valid/age/sequence state 接口，再交给核心校验；
+  /// 未知或过期一律返回 false。不根据力数值是否变化判断新鲜度。
   bool read_ft_freshness(admittance_controller::FaultDetail & detail);
-  /// 比较补偿后、滤波后的 base 系控制输入；超限返回 false 并给出 ForceLimit。
-  bool check_force_exit(
-    const AdmittanceWrenchSample & sample, admittance_controller::FaultDetail & detail) const;
 
   /// 用本周期的采样参考生成正常候选：
   /// - 导纳关闭：候选 = 名义参考；
@@ -398,14 +362,6 @@ protected:
   bool prepare_endpoint_candidate(
     const rclcpp::Duration & period, ExecutionTrace & trace,
     admittance_controller::FaultDetail & detail);
-
-  /// 由相邻两周期反馈差分估计实际关节速度；只在实时线程写预分配缓冲。
-  /// 第一个周期没有历史，估计值不可用，不以补零冒充已测速度。
-  void update_feedback_velocity_estimate(double dt);
-
-  /// 选择本周期实际速度来源：硬件速度接口优先，其次有效差分估计，否则不可用。
-  /// 只在实时线程写预分配缓冲。
-  void update_actual_velocity();
 
   /// 四类检查分别对应独立输入、阈值和失败原因：
   /// - path：实际反馈 vs 本周期名义参考；
@@ -437,9 +393,6 @@ protected:
   };
   EndpointWaitLimit endpoint_wait_limit(const GoalContext & context) const;
 
-  /// 正常完成或退出停止流程后建立保持基准；导纳基准也按该保持点重置。
-  bool establish_hold_baseline();
-
   /// 通过公共执行库检查并写入本周期命令：命令历史差分、最终命令约束检查，
   /// 写入成功后才提交候选历史与最后命令快照。
   bool write_checked_command(
@@ -449,25 +402,10 @@ protected:
 
   std::shared_ptr<ParamListener> parameter_handler_;
   Params params_;
+  // 接口绑定缓存：只用于 ROS 接口认领/工厂构造，配置真值在 JtacCore。
   std::vector<std::string> joint_names_;
   std::vector<std::string> command_interface_types_;
   std::vector<std::string> state_interface_types_;
-  JointLimits limits_;
-  double start_position_tolerance_ = 0.1;
-  double start_velocity_tolerance_ = 0.1;
-  double goal_start_lateness_tolerance_ = 0.1;
-  // 允许的控制周期范围（秒）；0 表示不启用对应边界。
-  double control_period_min_ = 0.0;
-  double control_period_max_ = 0.0;
-  // 停止/完成等待超时（秒）；0 表示不启用超时。
-  double goal_completion_timeout_ = 1.0;
-  // 目标/路径/跟随/收尾默认容差在配置期解析，接收目标时生成逐目标快照。
-  // 运行中修改默认值只影响后续目标；活动目标只使用自己的快照。
-  ToleranceDefaults tolerance_defaults_;
-  std::vector<bool> continuous_joints_;
-  bool configured_ = false;
-  // 配置期确定、运行期只读：第一版运动/导纳/停止参数固定。
-  bool fixed_configuration_ = true;
   // 本次 configure 的运行标识与记录。会话标识每次 configure 重新生成，
   // 参数摘要只由实际加载参数计算；磁盘 YAML 修改不会在运行中改变它们。
   std::string configuration_name_;
@@ -480,66 +418,22 @@ protected:
   std::string configuration_record_path_;
   std::vector<std::pair<std::string, std::string>> configuration_default_tolerances_;
 
-  TrajectoryValidator validator_;
-  TrajectorySampler sampler_;
-  admittance_controller::ExecutionStateMachine state_machine_;
+  // ===== 核心与宿主边界 =====
+  // 纯配置、轨迹组件、状态机、目标账本、导纳运行对象、停止上下文与
+  // 预分配数值缓冲归 JtacCore 所有。ROS 层只保留接口/消息/句柄适配。
+  JtacCore core_;
+  // 预分配的关节反馈输入；封装只写元素与来源标记，核心负责校验。
+  JointFeedbackSample feedback_input_;
 
-  std::vector<double> initial_positions_;
-  std::vector<double> initial_velocities_;
-  std::vector<double> feedback_;
-  std::vector<double> hold_positions_;
-  std::vector<double> command_positions_;
-  std::vector<double> command_velocities_;
-  std::vector<double> command_accelerations_;
-  std::vector<double> zero_velocity_;
-  std::vector<double> zero_acceleration_;
-  std::vector<double> last_written_positions_;
-  // 末端等待的固定名义终点；只在 tau=T 的命令写入成功后提交。
-  std::vector<double> endpoint_positions_;
-  std::vector<double> endpoint_velocities_;
-  // 实际反馈差分速度估计：上一周期反馈与本周期的估计值。
-  std::vector<double> previous_feedback_;
-  std::vector<double> feedback_velocity_estimate_;
-  bool feedback_velocity_valid_ = false;  // 已有上一周期反馈，可计算差分
-  bool difference_velocity_current_valid_ = false;  // 本周期的差分值有效
-  // 本周期实际速度（硬件优先，其次差分估计）及其来源。
-  std::vector<double> actual_velocities_;
-  VelocitySource velocity_source_ = VelocitySource::Unavailable;
-  // 容差误差缓冲在激活时分配；实时周期只写元素。
-  std::vector<double> position_error_buffer_;
-  std::vector<double> velocity_error_buffer_;
-  // 公共执行库的每实例状态：命令历史、候选历史与显式限值快照。
-  // 这些缓冲只属于本控制器实例，不与其它控制器共享。
-  std::vector<admittance_controller::JointCommandLimit> command_limits_;
+  // ROS 消息适配缓冲（第 9 步随控制周期迁入核心前仍由封装持有）。
   trajectory_msgs::msg::JointTrajectoryPoint output_command_;
   trajectory_msgs::msg::JointTrajectoryPoint last_commanded_;
-
-  // 内部轨迹采样作为导纳输入：参考与候选都必须来自同一采样时刻。
-  std::vector<double> reference_positions_;
-  std::vector<double> reference_velocities_;
-  std::vector<double> reference_accelerations_;
   trajectory_msgs::msg::JointTrajectoryPoint reference_point_;
   trajectory_msgs::msg::JointTrajectoryPoint candidate_point_;
   trajectory_msgs::msg::JointTrajectoryPoint current_state_point_;
   geometry_msgs::msg::Wrench measured_wrench_;
-  ReferenceAccelerationSource reference_acceleration_source_ =
-    ReferenceAccelerationSource::None;
-  bool reference_acceleration_valid_ = false;
-  bool admittance_candidate_prepared_ = false;
-  bool admittance_enabled_ = false;
-  // 本周期导纳输入诊断：每个 update() 开始时标记为不新鲜，只有真正调用
-  // AdmittanceInput::prepare() 的周期才写入。停止/保持周期不会发布旧力值。
-  AdmittanceWrenchSample wrench_sample_;
-  AdmittanceTransformSample transform_sample_;
-  // 纯导纳周期输入与候选，配置期分配，实时周期只写元素。
-  AdmittanceCycleInput admittance_cycle_input_;
-  AdmittanceCandidateCommand admittance_candidate_command_;
-  bool wrench_sample_fresh_ = false;
-  // 配置期固定的坐标系名称；实时周期只复制，不查找、不分配。
-  std::string raw_wrench_frame_;
-  std::string compensated_wrench_frame_;
-  // FT 有效性：硬件必须提供 <sensor>/valid、/age、/sequence；缺失时配置失败。
-  // 三个接口都只读，实时周期不查找名称。
+
+  // FT 接口认领与六维读数属于 ROS 封装；有效性数值与阈值归核心。
   std::string ft_sensor_name_;
   std::optional<std::reference_wrapper<hardware_interface::LoanedStateInterface>>
     ft_valid_state_;
@@ -547,69 +441,14 @@ protected:
     ft_age_state_;
   std::optional<std::reference_wrapper<hardware_interface::LoanedStateInterface>>
     ft_sequence_state_;
-  double ft_freshness_max_age_ = 0.5;
-  double ft_valid_value_ = 0.0;
-  double ft_age_value_ = -1.0;
-  double ft_sequence_value_ = -1.0;
-  bool ft_freshness_valid_ = false;
-  bool ft_freshness_fresh_ = false;
-  bool force_exit_enabled_ = false;
-  std::array<double, 3> force_exit_max_force_{};
-  std::array<double, 3> force_exit_max_torque_{};
-  std::unique_ptr<AdmittanceInput> admittance_input_;
   std::unique_ptr<semantic_components::ForceTorqueSensor> force_torque_sensor_;
-  admittance_controller::CommandHistory command_history_;
-  admittance_controller::CommandHistory candidate_history_;
-  bool command_baseline_ready_ = false;
 
-  // 停止闭环的每实例状态。缓冲在激活时按关节数一次性分配；实时周期只写元素。
-  // stop_generator_ 只在非实时参数应用/配置时配置，实时周期只调用 start/step。
-  bool stop_configured_ = false;
-  std::vector<double> stop_deceleration_;
-  std::vector<double> stop_velocity_tolerance_;
-  std::vector<double> stop_position_tolerance_;
-  std::vector<double> stop_following_error_;
-  std::vector<double> stop_position_margin_;
-  std::vector<double> stop_lower_;
-  std::vector<double> stop_upper_;
-  std::vector<double> stop_target_position_;
-  std::vector<double> stop_endpoint_position_;
-  std::vector<double> stop_positions_;
-  std::vector<double> stop_velocities_;
-  std::vector<double> stop_accelerations_;
-  double stop_settle_duration_ = 0.1;
-  double stop_timeout_ = 1.0;
-  admittance_controller::StopGenerator stop_generator_;
-  admittance_controller::StopState stop_state_;
-  StopRuntime stop_runtime_;
-  bool stop_candidate_ready_ = false;
-  bool stop_candidate_complete_ = false;
-  admittance_controller::StopState stop_candidate_state_;
-
-  // 目标状态：每个目标独立账本槽位与 Action handle。结果发送只依据槽位内记录，
-  // 不从“当前 active goal”临时推断；旧目标的延迟取消按 UUID/槽位拒绝。
-  GoalLedger goal_ledger_;
   // 槽位到 Action handle 的映射。rclcpp_action 的服务器只保存弱引用，
   // 因此这里必须持有 shared_ptr，直到结果发送完成并释放槽位；否则
   // handle_accepted 返回后 goal handle 会被销毁，客户端收到空的终态结果。
   // 只在非实时锁保护下访问；实时线程从不访问该数组。
   std::array<std::shared_ptr<GoalHandle>, GoalLedger::kSlotCount> goal_handles_{};
-  size_t current_goal_slot_ = GoalLedger::kInvalidSlot;
-  // 非实时接收阶段预留的账本槽位；handle_accepted 成功后清空。
-  size_t reserved_goal_slot_ = GoalLedger::kInvalidSlot;
-  uint64_t current_trajectory_slot_ = 0;
-  uint64_t next_goal_id_ = 1;
-  uint64_t next_execution_generation_ = 1;
-  uint64_t next_trajectory_slot_ = 1;
-  uint64_t next_request_sequence_ = 1;
-  uint64_t last_consumed_request_ = 0;
-  uint64_t next_cancel_sequence_ = 1;
-  uint64_t last_consumed_cancel_ = 0;
-  uint64_t next_stop_id_ = 1;
-  // 三个独立参数版本。实时侧只读原子值；任何一项在启动时不一致都拒绝目标。
-  std::atomic<uint64_t> parameter_version_{0};           // 运动限值/容差/时间
-  std::atomic<uint64_t> admittance_parameter_version_{0};  // 导纳规则
-  std::atomic<uint64_t> stop_parameter_version_{0};        // 停止边界
+
   // 已接受但尚未应用的导纳参数。只在非实时侧写；实时周期不读取。
   std::atomic<bool> pending_motion_parameter_update_{false};
   std::atomic<bool> pending_stop_parameter_update_{false};
@@ -666,29 +505,7 @@ protected:
   realtime_tools::RealtimeBuffer<PendingGoal> pending_goal_;
   // 取消请求携带目标身份；非实时写入，实时读取后按身份匹配。
   realtime_tools::RealtimeBuffer<PendingCancel> pending_cancel_;
-  // 周期反馈使用三缓冲：消费者复制期间，生产者绝不会写入消费者占有的槽位。
-  // 双缓冲 + 原子索引无法阻止生产者回绕覆盖正在读取的槽位。
-  TripleBuffer<GoalFeedbackSnapshot> feedback_buffer_;
-  // 终态/拒绝事件独立排队：周期采样只保留最新帧，事件必须逐条交付。
-  FeedbackEventBuffer diagnostic_events_;
   uint64_t last_reported_diagnostic_event_drops_ = 0;
-  // update() 收到的 ROS 时间，随快照交给非实时侧作为 control_time_ns；
-  // 不参与控制积分或超时计算。
-  int64_t current_cycle_time_ns_ = 0;
-  // final 反馈按目标槽位独立锁存：发布线程慢于更新线程或下一目标已开始时，
-  // 上一目标的最后一帧仍然可以被发布，不会被新的周期快照覆盖。
-  std::array<GoalFeedbackSnapshot, GoalLedger::kSlotCount> final_feedback_slots_{};
-  std::array<std::atomic<uint64_t>, GoalLedger::kSlotCount> final_feedback_sequences_{};
-  std::array<uint64_t, GoalLedger::kSlotCount> last_published_final_sequence_{};
-  uint64_t next_feedback_sequence_ = 1;
-  std::atomic<uint64_t> last_feedback_sequence_{0};
-  // 非实时定时器最近一次取出的周期快照；诊断复用同一份，避免二次消费三缓冲。
-  GoalFeedbackSnapshot latest_feedback_snapshot_{};
-  // 接管状态：实时写、非实时读；不在回调中直接读取 RT 数组。
-  TripleBuffer<TakeoverStateSnapshot> takeover_buffer_;
-  uint64_t next_takeover_sequence_ = 1;
-  // 只在实时线程/激活路径更新；非实时目标接收用它做快速拒绝。
-  std::atomic<bool> takeover_stationary_verified_{false};
   // 反馈与诊断的发布限频。0 表示关闭周期性发布；final 快照不受限频影响。
   // 限频只作用于非实时发布，终态结果发送始终独立执行。
   double feedback_rate_hz_ = 50.0;
@@ -697,8 +514,6 @@ protected:
   std::chrono::steady_clock::time_point last_diagnostic_publish_{};
   uint64_t last_diagnostic_sequence_ = 0;
   rclcpp::Publisher<std_msgs::msg::String>::SharedPtr diagnostic_status_publisher_;
-  std::atomic<bool> active_{false};
-  std::atomic<bool> goal_active_{false};
   std::mutex non_realtime_mutex_;
   rclcpp::TimerBase::SharedPtr completion_timer_;
 };

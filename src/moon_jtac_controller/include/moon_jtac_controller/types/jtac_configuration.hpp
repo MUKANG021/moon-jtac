@@ -259,6 +259,11 @@ struct JtacConfigurationInput
   std::string model_digest;
   std::string inverse_strategy = "kdl";
 
+  /// true 表示导纳数值参数与运动学字段由注入的导纳运行对象自行校验；
+  /// 本结构只解析 JTAC 顶层配置。用于把纯配置交给 JtacCore，而不在核心
+  /// 复制一份 ROS 导纳参数解析。
+  bool admittance_parameters_external = false;
+
   ParameterVersions versions;
 };
 

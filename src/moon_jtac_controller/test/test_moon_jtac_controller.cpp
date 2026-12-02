@@ -303,24 +303,27 @@ public:
 
   admittance_controller::ExecutionState state() const
   {
-    return state_machine_.state();
+    return core_.state_machine_.state();
   }
 
   admittance_controller::StopPhase stop_phase() const
   {
-    return state_machine_.phase();
+    return core_.state_machine_.phase();
   }
 
-  bool stop_configured() const { return stop_configured_; }
+  bool stop_configured() const { return core_.stop_configured_; }
 
-  double stop_settle_duration() const { return stop_settle_duration_; }
+  double stop_settle_duration() const { return core_.stop_settle_duration_; }
 
   const std::vector<double> & stop_deceleration() const
   {
-    return stop_deceleration_;
+    return core_.stop_deceleration_;
   }
 
-  const StopRuntime & stop_runtime() const { return stop_runtime_; }
+  const moon_jtac_controller::StopRuntime & stop_runtime() const
+  {
+    return core_.stop_runtime_;
+  }
 
   rclcpp_lifecycle::LifecycleNode::SharedPtr node_for_test() const
   {
@@ -339,7 +342,7 @@ public:
            controller_interface::CallbackReturn::SUCCESS;
   }
 
-  const std::vector<double> & hold_positions() const { return hold_positions_; }
+  const std::vector<double> & hold_positions() const { return core_.hold_positions_; }
 
   /// 绕过 Action 服务器，直接向目标账本注入一个已准备目标并启动；
   /// 仅用于验证实时路径，所有准备和分配都在调用前完成。
@@ -382,7 +385,7 @@ public:
     moon_jtac_controller::ConversionError conversion_error;
     static_cast<void>(moon_jtac_controller::trajectory_request_from_ros(
         trajectory, 0, request, conversion_error));
-    if (!validator_.validate(request, joint_names_, limits_, prepared, error))
+    if (!core_.validator_.validate(request, joint_names_, core_.limits_, prepared, error))
     {
       return false;
     }
@@ -394,22 +397,22 @@ public:
     context.trajectory = std::move(prepared);
     capture_parameter_versions(context);
     if (!moon_jtac_controller::build_tolerance_snapshot(
-          request, joint_names_, tolerance_defaults_, continuous_joints_,
+          request, joint_names_, core_.tolerance_defaults_, core_.continuous_joints_,
           context.tolerances, error))
     {
       return false;
     }
-    const size_t slot = goal_ledger_.admit(context);
+    const size_t slot = core_.goal_ledger_.admit(context);
     if (slot == moon_jtac_controller::GoalLedger::kInvalidSlot)
     {
       return false;
     }
-    current_goal_slot_ = slot;
-    current_trajectory_slot_ = 1;
+    core_.current_goal_slot_ = slot;
+    core_.current_trajectory_slot_ = 1;
     // 测试注入绕过 6.8 的首点前过渡：把命令基准同步到轨迹首点，模拟已完成的起点衔接。
     const std::vector<double> start_positions = {0.1, 0.2};
-    last_written_positions_ = start_positions;
-    hold_positions_ = start_positions;
+    core_.last_written_positions_ = start_positions;
+    core_.hold_positions_ = start_positions;
     for (size_t joint = 0; joint < joint_names_.size(); ++joint)
     {
       last_commanded_.positions[joint] = start_positions[joint];
@@ -417,41 +420,41 @@ public:
       last_commanded_.accelerations[joint] = 0.0;
     }
     admittance_controller::establish_command_history_baseline(
-      command_history_, start_positions, joint_names_.size(), true);
+      core_.command_history_, start_positions, joint_names_.size(), true);
     if (std::isfinite(command_upper_limit))
     {
       // 命令上限与停止边界必须来自同一份约束；否则制动可行性会按更宽的
       // 停止边界通过，随后最终命令检查才拒绝，停止也会越过同一上限。
-      command_limits_[0].runtime_upper = command_upper_limit;
-      if (stop_upper_.size() == joint_names_.size())
+      core_.command_limits_[0].runtime_upper = command_upper_limit;
+      if (core_.stop_upper_.size() == joint_names_.size())
       {
-        stop_upper_[0] = command_upper_limit;
+        core_.stop_upper_[0] = command_upper_limit;
       }
     }
     if (std::isfinite(command_velocity_limit))
     {
       // 速度上限只影响最终命令检查，不妨碍制动可行性（位置边界仍然充足）。
-      command_limits_[0].velocity_check_enabled = true;
-      command_limits_[0].velocity_limited = true;
-      command_limits_[0].max_velocity = command_velocity_limit;
+      core_.command_limits_[0].velocity_check_enabled = true;
+      core_.command_limits_[0].velocity_limited = true;
+      core_.command_limits_[0].max_velocity = command_velocity_limit;
     }
     if (
-      admittance_input_ != nullptr &&
-      !admittance_input_->reset_for_hold(start_positions))
+      core_.admittance_input_ != nullptr &&
+      !core_.admittance_input_->reset_for_hold(start_positions))
     {
       return false;
     }
-    if (!goal_ledger_.start(slot))
+    if (!core_.goal_ledger_.start(slot))
     {
       return false;
     }
     admittance_controller::TransitionConditions conditions;
     conditions.reference_synced = true;
     conditions.blocking_fault = false;
-    state_machine_.handle(
+    core_.state_machine_.handle(
       admittance_controller::ExecutionEvent::StartRequested, conditions);
-    goal_active_.store(true);
-    return state_machine_.state() == admittance_controller::ExecutionState::Running;
+    core_.goal_active_.store(true);
+    return core_.state_machine_.state() == admittance_controller::ExecutionState::Running;
   }
 
   bool inject_pending_goal(
@@ -473,8 +476,8 @@ public:
     start.position = start_position;
     start.velocity.assign(joint_names_.size(), 0.0);
     start.acceleration.assign(joint_names_.size(), 0.0);
-    start.position_tolerance = start_position_tolerance_;
-    start.velocity_tolerance = start_velocity_tolerance_;
+    start.position_tolerance = core_.start_position_tolerance_;
+    start.velocity_tolerance = core_.start_velocity_tolerance_;
 
     moon_jtac_controller::PreparedTrajectory prepared;
     moon_jtac_controller::TrajectoryValidationError error;
@@ -482,8 +485,8 @@ public:
     moon_jtac_controller::ConversionError conversion_error;
     static_cast<void>(moon_jtac_controller::trajectory_request_from_ros(
         trajectory, 0, request, conversion_error));
-    if (!validator_.validate(
-          request, joint_names_, limits_, prepared, error, &start))
+    if (!core_.validator_.validate(
+          request, joint_names_, core_.limits_, prepared, error, &start))
     {
       return false;
     }
@@ -498,14 +501,14 @@ public:
     context.start_position = start.position;
     context.start_velocity = start.velocity;
     context.prepared_execution_state =
-      static_cast<int32_t>(state_machine_.state());
+      static_cast<int32_t>(core_.state_machine_.state());
     if (!moon_jtac_controller::build_tolerance_snapshot(
-          request, joint_names_, tolerance_defaults_, continuous_joints_,
+          request, joint_names_, core_.tolerance_defaults_, core_.continuous_joints_,
           context.tolerances, error))
     {
       return false;
     }
-    const size_t slot = goal_ledger_.admit(context);
+    const size_t slot = core_.goal_ledger_.admit(context);
     if (slot == moon_jtac_controller::GoalLedger::kInvalidSlot)
     {
       return false;
@@ -515,12 +518,12 @@ public:
     pending.slot = slot;
     pending.goal_id = context.goal_id;
     pending.execution_generation = context.execution_generation;
-    pending.request_sequence = next_request_sequence_++;
-    if (!goal_ledger_.publish_pending(slot, pending.request_sequence))
+    pending.request_sequence = core_.next_request_sequence_++;
+    if (!core_.goal_ledger_.publish_pending(slot, pending.request_sequence))
     {
       return false;
     }
-    goal_active_.store(true);
+    core_.goal_active_.store(true);
     pending_goal_.writeFromNonRT(pending);
     return true;
   }
@@ -530,7 +533,7 @@ public:
     size_t count = 0;
     for (size_t slot = 0; slot < moon_jtac_controller::GoalLedger::kSlotCount; ++slot)
     {
-      if (goal_ledger_.is_ready(slot))
+      if (core_.goal_ledger_.is_ready(slot))
       {
         ++count;
       }
@@ -544,63 +547,63 @@ public:
     return handle_goal(rclcpp_action::GoalUUID{}, std::move(goal));
   }
 
-  bool goal_active_for_test() const { return goal_active_.load(); }
+  bool goal_active_for_test() const { return core_.goal_active_.load(); }
 
   double active_trajectory_time() const
   {
-    const size_t slot = goal_ledger_.active_slot();
-    const auto * context = goal_ledger_.context(slot);
+    const size_t slot = core_.goal_ledger_.active_slot();
+    const auto * context = core_.goal_ledger_.context(slot);
     return context == nullptr ? 0.0 : context->trajectory_time;
   }
 
   size_t active_segment_index() const
   {
-    const size_t slot = goal_ledger_.active_slot();
-    const auto * context = goal_ledger_.context(slot);
+    const size_t slot = core_.goal_ledger_.active_slot();
+    const auto * context = core_.goal_ledger_.context(slot);
     return context == nullptr ? 0 : context->segment_index;
   }
 
   void bump_parameter_version_for_test()
   {
-    parameter_version_.fetch_add(1, std::memory_order_release);
+    core_.parameter_version_.fetch_add(1, std::memory_order_release);
   }
 
   void bump_admittance_parameter_version_for_test()
   {
-    admittance_parameter_version_.fetch_add(1, std::memory_order_release);
+    core_.admittance_parameter_version_.fetch_add(1, std::memory_order_release);
   }
 
   void bump_stop_parameter_version_for_test()
   {
-    stop_parameter_version_.fetch_add(1, std::memory_order_release);
+    core_.stop_parameter_version_.fetch_add(1, std::memory_order_release);
   }
 
   uint64_t motion_parameter_version_for_test() const
   {
-    return parameter_version_.load(std::memory_order_acquire);
+    return core_.parameter_version_.load(std::memory_order_acquire);
   }
 
   uint64_t admittance_parameter_version_for_test() const
   {
-    return admittance_parameter_version_.load(std::memory_order_acquire);
+    return core_.admittance_parameter_version_.load(std::memory_order_acquire);
   }
 
   uint64_t stop_parameter_version_for_test() const
   {
-    return stop_parameter_version_.load(std::memory_order_acquire);
+    return core_.stop_parameter_version_.load(std::memory_order_acquire);
   }
 
-  uint64_t last_consumed_request_for_test() const { return last_consumed_request_; }
+  uint64_t last_consumed_request_for_test() const { return core_.last_consumed_request_; }
 
-  uint64_t next_request_sequence_for_test() const { return next_request_sequence_; }
+  uint64_t next_request_sequence_for_test() const { return core_.next_request_sequence_; }
 
-  uint64_t last_consumed_cancel_for_test() const { return last_consumed_cancel_; }
+  uint64_t last_consumed_cancel_for_test() const { return core_.last_consumed_cancel_; }
 
-  uint64_t next_cancel_sequence_for_test() const { return next_cancel_sequence_; }
+  uint64_t next_cancel_sequence_for_test() const { return core_.next_cancel_sequence_; }
 
   bool current_goal_start_time_for_test(int64_t & start_time_ns) const
   {
-    const auto * context = goal_ledger_.context(goal_ledger_.active_slot());
+    const auto * context = core_.goal_ledger_.context(core_.goal_ledger_.active_slot());
     if (context == nullptr)
     {
       return false;
@@ -617,7 +620,7 @@ public:
     {
       return false;
     }
-    const auto * context = goal_ledger_.context(pending->slot);
+    const auto * context = core_.goal_ledger_.context(pending->slot);
     if (context == nullptr)
     {
       return false;
@@ -736,7 +739,7 @@ public:
     record.controller = get_node()->get_name();
     record.code_version = configuration_code_version_;
     record.parameter_digest = configuration_parameter_digest_;
-    record.fixed_configuration = fixed_configuration_;
+    record.fixed_configuration = core_.fixed_configuration_;
     return moon_jtac_controller::configuration_identity_json(record);
   }
 
@@ -787,8 +790,8 @@ public:
   /// 按当前活动目标身份排入取消请求；match_identity=false 用于模拟旧目标取消。
   void enqueue_cancel_for_test(bool match_identity = true)
   {
-    const size_t slot = goal_ledger_.active_slot();
-    auto * context = goal_ledger_.context(slot);
+    const size_t slot = core_.goal_ledger_.active_slot();
+    auto * context = core_.goal_ledger_.context(slot);
     if (context == nullptr)
     {
       return;
@@ -797,17 +800,17 @@ public:
     cancel.slot = slot;
     cancel.goal_id = match_identity ? context->goal_id : context->goal_id + 1000;
     cancel.execution_generation = context->execution_generation;
-    cancel.request_sequence = next_cancel_sequence_++;
+    cancel.request_sequence = core_.next_cancel_sequence_++;
     pending_cancel_.writeFromNonRT(cancel);
   }
 
   void release_reserved_goal_for_test()
   {
-    if (reserved_goal_slot_ != moon_jtac_controller::GoalLedger::kInvalidSlot)
+    if (core_.reserved_goal_slot_ != moon_jtac_controller::GoalLedger::kInvalidSlot)
     {
-      goal_ledger_.release(reserved_goal_slot_);
-      reserved_goal_slot_ = moon_jtac_controller::GoalLedger::kInvalidSlot;
-      goal_active_.store(false);
+      core_.goal_ledger_.release(core_.reserved_goal_slot_);
+      core_.reserved_goal_slot_ = moon_jtac_controller::GoalLedger::kInvalidSlot;
+      core_.goal_active_.store(false);
     }
   }
 
@@ -821,7 +824,7 @@ public:
     }
     PendingGoal stale = *pending;
     stale.goal_id += 1000;
-    stale.request_sequence = next_request_sequence_++;
+    stale.request_sequence = core_.next_request_sequence_++;
     pending_goal_.writeFromNonRT(stale);
   }
 
@@ -844,7 +847,7 @@ public:
   }
 
   /// 清空停止候选缓冲，使下一周期停止生成失败（模拟生成器内部失败）。
-  void clear_stop_candidate_buffers_for_test() { stop_positions_.clear(); }
+  void clear_stop_candidate_buffers_for_test() { core_.stop_positions_.clear(); }
 
   void publish_traces_for_test()
   {
@@ -867,22 +870,22 @@ public:
 
   moon_jtac_controller::GoalContext * active_context_for_test()
   {
-    return goal_ledger_.context(goal_ledger_.active_slot());
+    return core_.goal_ledger_.context(core_.goal_ledger_.active_slot());
   }
 
   moon_jtac_controller::GoalContext * ready_context_for_test()
   {
     for (size_t slot = 0; slot < moon_jtac_controller::GoalLedger::kSlotCount; ++slot)
     {
-      if (goal_ledger_.is_ready(slot))
+      if (core_.goal_ledger_.is_ready(slot))
       {
-        return goal_ledger_.context(slot);
+        return core_.goal_ledger_.context(slot);
       }
     }
     return nullptr;
   }
 
-  bool has_active_goal_for_test() const { return goal_ledger_.has_active_goal(); }
+  bool has_active_goal_for_test() const { return core_.goal_ledger_.has_active_goal(); }
 
   bool force_endpoint_wait_for_test()
   {
@@ -919,7 +922,7 @@ public:
     moon_jtac_controller::TrajectoryToleranceSnapshot snapshot;
     moon_jtac_controller::TrajectoryValidationError error;
     if (!moon_jtac_controller::build_tolerance_snapshot(
-          request, joint_names_, tolerance_defaults_, continuous_joints_, snapshot, error))
+          request, joint_names_, core_.tolerance_defaults_, core_.continuous_joints_, snapshot, error))
     {
       return false;
     }
@@ -966,13 +969,13 @@ public:
   void set_endpoint_for_test(
     std::vector<double> positions, std::vector<double> velocities)
   {
-    endpoint_positions_ = std::move(positions);
-    endpoint_velocities_ = std::move(velocities);
+    core_.endpoint_positions_ = std::move(positions);
+    core_.endpoint_velocities_ = std::move(velocities);
   }
 
   void set_feedback_positions_for_test(std::vector<double> positions)
   {
-    feedback_ = std::move(positions);
+    core_.feedback_ = std::move(positions);
   }
 
   void set_actual_velocity_for_test(
@@ -980,13 +983,13 @@ public:
     moon_jtac_controller::VelocitySource source =
       moon_jtac_controller::VelocitySource::Hardware)
   {
-    actual_velocities_ = std::move(velocity);
-    velocity_source_ = source;
+    core_.actual_velocities_ = std::move(velocity);
+    core_.velocity_source_ = source;
   }
 
   void set_last_written_for_test(std::vector<double> positions)
   {
-    last_written_positions_ = std::move(positions);
+    core_.last_written_positions_ = std::move(positions);
   }
 
   /// 同时收紧停止边界和最终命令位置边界，用于构造“位置仍在范围内，
@@ -994,22 +997,22 @@ public:
   void set_stop_bounds_for_test(
     std::vector<double> lower, std::vector<double> upper)
   {
-    stop_lower_ = lower;
-    stop_upper_ = upper;
+    core_.stop_lower_ = lower;
+    core_.stop_upper_ = upper;
     for (size_t joint = 0;
-      joint < command_limits_.size() && joint < lower.size() && joint < upper.size();
+      joint < core_.command_limits_.size() && joint < lower.size() && joint < upper.size();
       ++joint)
     {
-      command_limits_[joint].position_check_enabled = true;
-      command_limits_[joint].position_limited = true;
-      command_limits_[joint].runtime_lower = lower[joint];
-      command_limits_[joint].runtime_upper = upper[joint];
+      core_.command_limits_[joint].position_check_enabled = true;
+      core_.command_limits_[joint].position_limited = true;
+      core_.command_limits_[joint].runtime_lower = lower[joint];
+      core_.command_limits_[joint].runtime_upper = upper[joint];
     }
   }
 
   moon_jtac_controller::GoalFeedbackSnapshot feedback_snapshot_for_test()
   {
-    const auto snapshot = feedback_buffer_.read();
+    const auto snapshot = core_.feedback_buffer_.read();
     if (snapshot.sequence >= feedback_test_cache_.sequence)
     {
       feedback_test_cache_ = snapshot;
@@ -1049,15 +1052,15 @@ public:
     // 测试若只放宽其中一处，另一处仍会拒绝同一轨迹。只允许放宽，
     // 不得把先前为了假导纳阶跃设置的更宽上限降回来。
     double effective = limit;
-    for (const auto & command_limit : command_limits_)
+    for (const auto & command_limit : core_.command_limits_)
     {
       if (command_limit.acceleration_check_enabled)
       {
         effective = std::max(effective, command_limit.max_acceleration);
       }
     }
-    limits_.max_acceleration.assign(joint_names_.size(), effective);
-    for (auto & command_limit : command_limits_)
+    core_.limits_.max_acceleration.assign(joint_names_.size(), effective);
+    for (auto & command_limit : core_.command_limits_)
     {
       command_limit.acceleration_check_enabled = true;
       command_limit.acceleration_limited = true;
@@ -1070,8 +1073,8 @@ public:
   /// 避免常数位置/速度阶跃触发与测试目标无关的加速度拒绝。
   void relax_command_acceleration_for_test(double limit)
   {
-    limits_.max_acceleration.assign(joint_names_.size(), limit);
-    for (auto & command_limit : command_limits_)
+    core_.limits_.max_acceleration.assign(joint_names_.size(), limit);
+    for (auto & command_limit : core_.command_limits_)
     {
       command_limit.acceleration_check_enabled = true;
       command_limit.acceleration_limited = true;
@@ -1082,7 +1085,7 @@ public:
   bool force_hold_for_test()
   {
     return_to_hold();
-    return state_machine_.state() == admittance_controller::ExecutionState::Hold;
+    return core_.state_machine_.state() == admittance_controller::ExecutionState::Hold;
   }
 
   bool force_fault_for_test()
@@ -1090,22 +1093,22 @@ public:
     admittance_controller::TransitionConditions conditions;
     conditions.stop_capable = false;
     conditions.blocking_fault = true;
-    state_machine_.handle(
+    core_.state_machine_.handle(
       admittance_controller::ExecutionEvent::ComputationFailure, conditions);
-    return state_machine_.state() == admittance_controller::ExecutionState::Fault;
+    return core_.state_machine_.state() == admittance_controller::ExecutionState::Fault;
   }
 
   void release_active_goal_for_test()
   {
-    const size_t slot = goal_ledger_.active_slot();
+    const size_t slot = core_.goal_ledger_.active_slot();
     if (slot != moon_jtac_controller::GoalLedger::kInvalidSlot)
     {
       goal_handles_[slot].reset();
-      goal_ledger_.release(slot);
+      core_.goal_ledger_.release(slot);
     }
-    current_goal_slot_ = moon_jtac_controller::GoalLedger::kInvalidSlot;
-    current_trajectory_slot_ = 0;
-    goal_active_.store(false);
+    core_.current_goal_slot_ = moon_jtac_controller::GoalLedger::kInvalidSlot;
+    core_.current_trajectory_slot_ = 0;
+    core_.goal_active_.store(false);
   }
 
 public:
@@ -1120,42 +1123,42 @@ public:
 
   bool takeover_verified_for_test() const
   {
-    return takeover_stationary_verified_.load(std::memory_order_acquire);
+    return core_.takeover_stationary_verified_.load(std::memory_order_acquire);
   }
 
   uint64_t final_feedback_sequence_for_test(size_t slot) const
   {
-    return slot < final_feedback_sequences_.size()
-      ? final_feedback_sequences_[slot].load(std::memory_order_acquire)
+    return slot < core_.final_feedback_sequences_.size()
+      ? core_.final_feedback_sequences_[slot].load(std::memory_order_acquire)
       : 0u;
   }
 
   moon_jtac_controller::GoalFeedbackSnapshot final_feedback_for_test(size_t slot) const
   {
-    return slot < final_feedback_slots_.size()
-      ? final_feedback_slots_[slot]
+    return slot < core_.final_feedback_slots_.size()
+      ? core_.final_feedback_slots_[slot]
       : moon_jtac_controller::GoalFeedbackSnapshot{};
   }
 
   bool pop_diagnostic_event_for_test(
     moon_jtac_controller::GoalFeedbackSnapshot & snapshot)
   {
-    return diagnostic_events_.pop(snapshot);
+    return core_.diagnostic_events_.pop(snapshot);
   }
 
   uint64_t diagnostic_event_drops_for_test() const
   {
-    return diagnostic_events_.dropped();
+    return core_.diagnostic_events_.dropped();
   }
 
   uint64_t diagnostic_events_pending_for_test() const
   {
-    return diagnostic_events_.pending();
+    return core_.diagnostic_events_.pending();
   }
 
   moon_jtac_controller::GoalFeedbackSnapshot raw_feedback_snapshot_for_test()
   {
-    return feedback_buffer_.read();
+    return core_.feedback_buffer_.read();
   }
 
   void publish_diagnostic_for_test()
@@ -1167,7 +1170,7 @@ public:
   bool read_takeover_for_test(
     moon_jtac_controller::TakeoverStateSnapshot & snapshot)
   {
-    return read_takeover_state(snapshot);
+    return core_.read_takeover_state(snapshot);
   }
 
 protected:
@@ -1202,11 +1205,11 @@ protected:
   {
     // 先记录写点处两个相关槽位的实时访问计数，再尝试实际写入。
     write_point_guard_observation_.valid = true;
-    write_point_guard_observation_.current_slot = current_goal_slot_;
+    write_point_guard_observation_.current_slot = core_.current_goal_slot_;
     write_point_guard_observation_.current_access =
-      current_goal_slot_ == moon_jtac_controller::GoalLedger::kInvalidSlot
+      core_.current_goal_slot_ == moon_jtac_controller::GoalLedger::kInvalidSlot
       ? 0u
-      : goal_ledger_.rt_access_count(current_goal_slot_);
+      : core_.goal_ledger_.rt_access_count(core_.current_goal_slot_);
     const PendingGoal * pending = pending_goal_.readFromRT();
     write_point_guard_observation_.pending_slot =
       pending != nullptr
@@ -1215,7 +1218,7 @@ protected:
     write_point_guard_observation_.pending_access =
       pending != nullptr &&
       pending->slot != moon_jtac_controller::GoalLedger::kInvalidSlot
-      ? goal_ledger_.rt_access_count(pending->slot)
+      ? core_.goal_ledger_.rt_access_count(pending->slot)
       : 0u;
     if (fail_write_calls > 0)
     {
@@ -2822,7 +2825,7 @@ TEST(MoonJtacControllerTest, newly_taken_over_goal_is_registered_in_first_update
     controller_interface::return_type::OK);
   EXPECT_EQ(rig.controller.state(), admittance_controller::ExecutionState::Running);
 
-  // 首次接管在本周期把 current_goal_slot_ 切换到 pending 槽位；
+  // 首次接管在本周期把 core_.current_goal_slot_ 切换到 pending 槽位；
   // 该槽位在命令写入点必须已有实时访问登记，而不是等到下一周期。
   const auto & observation = rig.controller.write_point_guard_observation();
   ASSERT_TRUE(observation.valid);

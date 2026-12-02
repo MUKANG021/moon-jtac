@@ -549,6 +549,7 @@ struct ControllerEvent
 | `admittance_rule.hpp/.cpp` | `admittance_runtime.hpp/.cpp`：数值参数、滤波、变换检查、候选/提交、限值解析与命令叠加 | ROS 参数、消息、Node、pluginlib、TF 订阅与状态消息 |
 | `feedback_snapshot.hpp` / `execution_trace.hpp` | 定长 POD 与环形队列 | JSON 格式化、ROS 发布 |
 | `parameter_snapshot.hpp` | 版本、策略、纯分类 | 参数名/ROS 参数服务器监听 |
+| `moon_jtac_controller.hpp/.cpp` 生命周期与输入 | `jtac_core.hpp/.cpp`：纯配置、生命周期状态检查、关节/FT 输入校验、速度来源、保持基准、接管快照、停止上下文与预分配状态 | 接口认领、Action/消息、参数监听、句柄、发布与文件 I/O |
 
 拆分后的纯头文件不得包含 `control_msgs`、`trajectory_msgs`、`rclcpp` 或
 `controller_interface`；对应转换函数在第 2、4、10 步建立。
@@ -569,6 +570,21 @@ struct ControllerEvent
 ROS `handle_goal/handle_accepted/handle_cancel` 只做消息转换、调用这些入口和
 管理 `goal_handles_`；结果发送仍由 ROS 层执行，但领取/重排/确认通过账本完成。
 `goal_handles_` 保持在 ROS 层，终态发送完成前持有强引用。
+
+**第 8 步落地实现**：`jtac_core.hpp/.cpp` 成为纯核心壳，持有
+`JtacConfiguration`、轨迹校验/采样、执行状态机、`GoalLedger`、注入的
+`AdmittanceInput`、停止上下文、三个参数版本以及全部预分配数值/反馈快照缓冲。
+`configure/activate/deactivate/cleanup/error` 由核心检查生命周期状态；失败不
+进入 `Configured/Active`，重新配置从明确的未配置状态开始。
+`read_joint_feedback`、`read_ft_freshness` 只由 ROS 封装取值并标记来源；
+`ingest_joint_feedback`、`ingest_ft_freshness` 在核心校验尺寸/有限性/新鲜度，
+并推进差分速度、实际速度来源与接管快照。关节状态接口当前没有硬件序列或
+接收时间证据，输入标记 `FreshnessEvidence::Unknown` 且不构造序列号；FT 的
+valid/age/sequence 接口存在时才标记 `Hardware`。`make_start_state`、
+`start_snapshot_matches`、`establish_hold_baseline`、`check_force_exit`、
+`apply_stop_parameters` 等纯决策也已迁入核心。
+主执行流水线（采样/检查/停止/命令出口）仍由 ROS `update()` 驱动，但只读写
+核心拥有的状态，不再保留第二份积分、滤波、目标或停止状态；完整迁移留待第 9 步。
 
 ---
 

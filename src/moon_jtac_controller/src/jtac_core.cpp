@@ -1,0 +1,1202 @@
+// Copyright (c) 2026, swh
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+#include "moon_jtac_controller/jtac_core.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <limits>
+#include <new>
+
+namespace moon_jtac_controller
+{
+namespace
+{
+bool finite_all(const std::vector<double> & values)
+{
+  return std::all_of(
+    values.begin(), values.end(), [](double value) {
+      return std::isfinite(value);
+    });
+}
+
+bool resolve_stop_array(
+  const std::vector<double> & source, std::vector<double> & target,
+  size_t joint_count, double fallback, bool strictly_positive)
+{
+  if (source.empty())
+  {
+    target.assign(joint_count, fallback);
+    return true;
+  }
+  if (source.size() != joint_count)
+  {
+    return false;
+  }
+  for (const double value : source)
+  {
+    if (
+      !std::isfinite(value) ||
+      (strictly_positive ? value <= 0.0 : value < 0.0))
+    {
+      return false;
+    }
+  }
+  target = source;
+  return true;
+}
+
+bool resolve_position_bounds(
+  const std::vector<double> & position_min,
+  const std::vector<double> & position_max, size_t joint_count,
+  std::vector<double> & lower, std::vector<double> & upper)
+{
+  lower.assign(joint_count, -1e12);
+  upper.assign(joint_count, 1e12);
+  if (position_min.empty() && position_max.empty())
+  {
+    return true;
+  }
+  if (position_min.size() != joint_count || position_max.size() != joint_count)
+  {
+    return false;
+  }
+  for (size_t joint = 0; joint < joint_count; ++joint)
+  {
+    if (
+      !std::isfinite(position_min[joint]) ||
+      !std::isfinite(position_max[joint]) ||
+      position_min[joint] > position_max[joint])
+    {
+      return false;
+    }
+    lower[joint] = position_min[joint];
+    upper[joint] = position_max[joint];
+  }
+  return true;
+}
+}  // namespace
+
+void JtacCore::set_admittance_input(std::unique_ptr<AdmittanceInput> input)
+{
+  admittance_input_ = std::move(input);
+}
+
+bool JtacCore::configured() const
+{
+  return lifecycle_state_.load(std::memory_order_acquire) !=
+         static_cast<uint8_t>(CoreLifecycleState::Unconfigured);
+}
+
+bool JtacCore::active() const
+{
+  return lifecycle_state_.load(std::memory_order_acquire) ==
+         static_cast<uint8_t>(CoreLifecycleState::Active);
+}
+
+CoreLifecycleState JtacCore::lifecycle_state() const
+{
+  return static_cast<CoreLifecycleState>(
+    lifecycle_state_.load(std::memory_order_acquire));
+}
+
+bool JtacCore::all_finite(const std::vector<double> & values) const
+{
+  return finite_all(values);
+}
+
+bool JtacCore::array_matches_joint_count(const std::vector<double> & values) const
+{
+  return values.empty() || values.size() == joint_names_.size();
+}
+
+CoreOperationResult JtacCore::configure(const JtacConfiguration & configuration)
+{
+  CoreOperationResult result;
+  if (active())
+  {
+    result.status = CoreOperationStatus::WrongState;
+    result.detail = "configure while active requires deactivate/cleanup first";
+    return result;
+  }
+  if (configuration.joints.empty())
+  {
+    result.status = CoreOperationStatus::InvalidConfiguration;
+    result.detail = "joints must not be empty";
+    lifecycle_state_.store(
+      static_cast<uint8_t>(CoreLifecycleState::Unconfigured),
+      std::memory_order_release);
+    configuration_ = JtacConfiguration{};
+    reset_allocated_buffers();
+    return result;
+  }
+  const size_t joint_count = configuration.joints.size();
+  const auto matches = [joint_count](const std::vector<double> & values) {
+      return values.empty() || values.size() == joint_count;
+    };
+  if (
+    !matches(configuration.joint_limits.position_min) ||
+    !matches(configuration.joint_limits.position_max) ||
+    !matches(configuration.joint_limits.max_velocity) ||
+    !matches(configuration.joint_limits.max_acceleration) ||
+    !matches(configuration.stop.deceleration) ||
+    !matches(configuration.stop.stopped_velocity_tolerance) ||
+    !matches(configuration.stop.position_tolerance) ||
+    !matches(configuration.stop.following_error) ||
+    !matches(configuration.stop.position_margin))
+  {
+    result.status = CoreOperationStatus::InvalidConfiguration;
+    result.detail = "configuration arrays must be empty or match joint count";
+    lifecycle_state_.store(
+      static_cast<uint8_t>(CoreLifecycleState::Unconfigured),
+      std::memory_order_release);
+    configuration_ = JtacConfiguration{};
+    reset_allocated_buffers();
+    return result;
+  }
+
+  // 重新配置从明确的未配置状态开始，避免上一次配置的半成品状态被沿用。
+  lifecycle_state_.store(
+    static_cast<uint8_t>(CoreLifecycleState::Unconfigured),
+    std::memory_order_release);
+  try
+  {
+    configuration_ = configuration;
+    joint_names_ = configuration_.joints;
+    const size_t joint_count = joint_names_.size();
+
+    limits_.min_position = configuration_.joint_limits.position_min;
+    limits_.max_position = configuration_.joint_limits.position_max;
+    limits_.max_velocity = configuration_.joint_limits.max_velocity;
+    limits_.max_acceleration = configuration_.joint_limits.max_acceleration;
+    limits_.max_points = configuration_.joint_limits.max_points;
+    limits_.max_duration = configuration_.joint_limits.max_duration;
+    limits_.endpoint_velocity_tolerance =
+      configuration_.joint_limits.endpoint_velocity_tolerance;
+
+    start_position_tolerance_ = configuration_.timing.start_position_tolerance;
+    start_velocity_tolerance_ = configuration_.timing.start_velocity_tolerance;
+    goal_start_lateness_tolerance_ =
+      configuration_.timing.goal_start_lateness_tolerance;
+    control_period_min_ = configuration_.timing.control_period_min;
+    control_period_max_ = configuration_.timing.control_period_max;
+    goal_completion_timeout_ = configuration_.timing.goal_completion_timeout;
+    tolerance_defaults_ = configuration_.tolerance_defaults;
+    continuous_joints_ = build_continuous_joints(configuration_);
+    fixed_configuration_ = configuration_.fixed_configuration;
+    command_limits_ = build_command_limits(configuration_);
+
+    ft_freshness_max_age_ = configuration_.ft.freshness_max_age;
+    force_exit_enabled_ = configuration_.ft.force_exit_enabled;
+    force_exit_max_force_ = configuration_.ft.force_exit_max_force;
+    force_exit_max_torque_ = configuration_.ft.force_exit_max_torque;
+
+    if (!apply_stop_configuration(configuration_))
+    {
+      result.status = CoreOperationStatus::StopConfigureFailed;
+      result.detail = "stop configuration is invalid or cannot be applied";
+      configuration_ = JtacConfiguration{};
+      joint_names_.clear();
+      reset_allocated_buffers();
+      return result;
+    }
+
+    admittance_enabled_ = configuration_.enable_admittance;
+    if (admittance_enabled_)
+    {
+      if (admittance_input_ == nullptr)
+      {
+        result.status = CoreOperationStatus::AdmittanceUnavailable;
+        result.detail = "admittance enabled but no AdmittanceInput was injected";
+        configuration_ = JtacConfiguration{};
+        joint_names_.clear();
+        reset_allocated_buffers();
+        return result;
+      }
+      if (!admittance_input_->configure(joint_count))
+      {
+        result.status = CoreOperationStatus::AdmittanceConfigureFailed;
+        result.detail = "AdmittanceInput::configure failed";
+        configuration_ = JtacConfiguration{};
+        joint_names_.clear();
+        reset_allocated_buffers();
+        return result;
+      }
+      admittance_input_->update_parameters();
+      const auto admittance_joints = static_cast<Eigen::Index>(joint_count);
+      admittance_cycle_input_.current_joint_positions =
+        Eigen::VectorXd::Zero(admittance_joints);
+      admittance_cycle_input_.reference_joint_positions =
+        Eigen::VectorXd::Zero(admittance_joints);
+      admittance_cycle_input_.reference_joint_velocities =
+        Eigen::VectorXd::Zero(admittance_joints);
+      admittance_cycle_input_.reference_joint_accelerations =
+        Eigen::VectorXd::Zero(admittance_joints);
+      admittance_candidate_command_.positions =
+        Eigen::VectorXd::Zero(admittance_joints);
+      admittance_candidate_command_.velocities =
+        Eigen::VectorXd::Zero(admittance_joints);
+      admittance_candidate_command_.accelerations =
+        Eigen::VectorXd::Zero(admittance_joints);
+      raw_wrench_frame_ = admittance_input_->raw_wrench_frame();
+      compensated_wrench_frame_ = admittance_input_->compensated_wrench_frame();
+      admittance_parameter_version_.store(
+        admittance_input_->parameter_version(), std::memory_order_release);
+    }
+    else
+    {
+      raw_wrench_frame_.clear();
+      compensated_wrench_frame_.clear();
+      admittance_parameter_version_.store(0, std::memory_order_release);
+    }
+
+    allocate_buffers(joint_count);
+    reset_configured_runtime();
+    // 与旧配置路径一致：配置期整体替换运动/停止参数，版本前移一次。
+    parameter_version_.fetch_add(1, std::memory_order_acq_rel);
+    stop_parameter_version_.fetch_add(1, std::memory_order_acq_rel);
+    lifecycle_state_.store(
+      static_cast<uint8_t>(CoreLifecycleState::Configured),
+      std::memory_order_release);
+  }
+  catch (const std::bad_alloc &)
+  {
+    lifecycle_state_.store(
+      static_cast<uint8_t>(CoreLifecycleState::Unconfigured),
+      std::memory_order_release);
+    configuration_ = JtacConfiguration{};
+    joint_names_.clear();
+    reset_allocated_buffers();
+    result.status = CoreOperationStatus::CannotAllocate;
+    result.detail = "out of memory while allocating core buffers";
+  }
+  return result;
+}
+
+bool JtacCore::apply_stop_configuration(const JtacConfiguration & configuration)
+{
+  const size_t joint_count = joint_names_.size();
+  if (configuration.stop.configured && configuration.stop.deceleration.empty())
+  {
+    return false;
+  }
+  std::vector<double> deceleration;
+  std::vector<double> velocity_tolerance;
+  std::vector<double> position_tolerance;
+  std::vector<double> following_error;
+  std::vector<double> position_margin;
+  std::vector<double> lower;
+  std::vector<double> upper;
+  if (
+    !resolve_stop_array(
+      configuration.stop.deceleration, deceleration, joint_count, 0.0,
+      configuration.stop.configured) ||
+    !resolve_stop_array(
+      configuration.stop.stopped_velocity_tolerance, velocity_tolerance,
+      joint_count, 1e-3, false) ||
+    !resolve_stop_array(
+      configuration.stop.position_tolerance, position_tolerance, joint_count,
+      1e-3, false) ||
+    !resolve_stop_array(
+      configuration.stop.following_error, following_error, joint_count, 0.1,
+      false) ||
+    !resolve_stop_array(
+      configuration.stop.position_margin, position_margin, joint_count, 0.0,
+      false) ||
+    !resolve_position_bounds(
+      configuration.joint_limits.position_min,
+      configuration.joint_limits.position_max, joint_count, lower, upper))
+  {
+    return false;
+  }
+  if (
+    !std::isfinite(configuration.stop.settle_duration) ||
+    configuration.stop.settle_duration < 0.0 ||
+    !std::isfinite(configuration.stop.timeout) ||
+    configuration.stop.timeout <= 0.0)
+  {
+    return false;
+  }
+  if (!stop_generator_.configure(joint_count))
+  {
+    return false;
+  }
+  stop_deceleration_ = std::move(deceleration);
+  stop_velocity_tolerance_ = std::move(velocity_tolerance);
+  stop_position_tolerance_ = std::move(position_tolerance);
+  stop_following_error_ = std::move(following_error);
+  stop_position_margin_ = std::move(position_margin);
+  stop_lower_ = std::move(lower);
+  stop_upper_ = std::move(upper);
+  stop_settle_duration_ = configuration.stop.settle_duration;
+  stop_timeout_ = configuration.stop.timeout;
+  stop_configured_ = configuration.stop.configured;
+  reset_stop_runtime();
+  return true;
+}
+
+void JtacCore::allocate_buffers(size_t joint_count)
+{
+  initial_positions_.assign(joint_count, 0.0);
+  initial_velocities_.assign(joint_count, 0.0);
+  feedback_.assign(joint_count, 0.0);
+  hold_positions_.assign(joint_count, 0.0);
+  command_positions_.assign(joint_count, 0.0);
+  command_velocities_.assign(joint_count, 0.0);
+  command_accelerations_.assign(joint_count, 0.0);
+  zero_velocity_.assign(joint_count, 0.0);
+  zero_acceleration_.assign(joint_count, 0.0);
+  last_written_positions_.assign(joint_count, 0.0);
+  endpoint_positions_.assign(joint_count, 0.0);
+  endpoint_velocities_.assign(joint_count, 0.0);
+  previous_feedback_.assign(joint_count, 0.0);
+  feedback_velocity_estimate_.assign(joint_count, 0.0);
+  actual_velocities_.assign(joint_count, 0.0);
+  position_error_buffer_.assign(joint_count, 0.0);
+  velocity_error_buffer_.assign(joint_count, 0.0);
+  reference_positions_.assign(joint_count, 0.0);
+  reference_velocities_.assign(joint_count, 0.0);
+  reference_accelerations_.assign(joint_count, 0.0);
+  stop_target_position_.assign(joint_count, 0.0);
+  stop_endpoint_position_.assign(joint_count, 0.0);
+  stop_positions_.assign(joint_count, 0.0);
+  stop_velocities_.assign(joint_count, 0.0);
+  stop_accelerations_.assign(joint_count, 0.0);
+  admittance_controller::ensure_command_history_storage(
+    command_history_, joint_count);
+  admittance_controller::ensure_command_history_storage(
+    candidate_history_, joint_count);
+}
+
+void JtacCore::reset_allocated_buffers()
+{
+  initial_positions_.clear();
+  initial_velocities_.clear();
+  feedback_.clear();
+  hold_positions_.clear();
+  command_positions_.clear();
+  command_velocities_.clear();
+  command_accelerations_.clear();
+  zero_velocity_.clear();
+  zero_acceleration_.clear();
+  last_written_positions_.clear();
+  endpoint_positions_.clear();
+  endpoint_velocities_.clear();
+  previous_feedback_.clear();
+  feedback_velocity_estimate_.clear();
+  actual_velocities_.clear();
+  position_error_buffer_.clear();
+  velocity_error_buffer_.clear();
+  reference_positions_.clear();
+  reference_velocities_.clear();
+  reference_accelerations_.clear();
+  command_limits_.clear();
+  stop_deceleration_.clear();
+  stop_velocity_tolerance_.clear();
+  stop_position_tolerance_.clear();
+  stop_following_error_.clear();
+  stop_position_margin_.clear();
+  stop_lower_.clear();
+  stop_upper_.clear();
+  stop_target_position_.clear();
+  stop_endpoint_position_.clear();
+  stop_positions_.clear();
+  stop_velocities_.clear();
+  stop_accelerations_.clear();
+  command_history_ = admittance_controller::CommandHistory{};
+  candidate_history_ = admittance_controller::CommandHistory{};
+  command_baseline_ready_ = false;
+  feedback_velocity_valid_ = false;
+  difference_velocity_current_valid_ = false;
+  velocity_source_ = VelocitySource::Unavailable;
+  reference_acceleration_source_ = ReferenceAccelerationSource::None;
+  reference_acceleration_valid_ = false;
+  admittance_candidate_prepared_ = false;
+  wrench_sample_fresh_ = false;
+  ft_freshness_valid_ = false;
+  ft_freshness_fresh_ = false;
+  stop_configured_ = false;
+  stop_generator_.reset();
+  state_machine_.reset();
+  goal_ledger_.reset();
+  takeover_buffer_.reset();
+  feedback_buffer_.reset();
+  diagnostic_events_.reset();
+}
+
+void JtacCore::reset_configured_runtime()
+{
+  state_machine_.reset();
+  goal_ledger_.reset();
+  current_goal_slot_ = GoalLedger::kInvalidSlot;
+  reserved_goal_slot_ = GoalLedger::kInvalidSlot;
+  current_trajectory_slot_ = 0;
+  last_consumed_request_ = 0;
+  next_cancel_sequence_ = 1;
+  last_consumed_cancel_ = 0;
+  goal_active_.store(false, std::memory_order_release);
+  next_takeover_sequence_ = 1;
+  takeover_buffer_.reset();
+  takeover_stationary_verified_.store(false, std::memory_order_release);
+  next_feedback_sequence_ = 1;
+  feedback_buffer_.reset();
+  diagnostic_events_.reset();
+  for (auto & snapshot : final_feedback_slots_)
+  {
+    snapshot = GoalFeedbackSnapshot{};
+  }
+  for (auto & sequence : final_feedback_sequences_)
+  {
+    sequence.store(0, std::memory_order_release);
+  }
+  last_published_final_sequence_.fill(0);
+  last_feedback_sequence_.store(0, std::memory_order_release);
+  latest_feedback_snapshot_ = GoalFeedbackSnapshot{};
+  command_baseline_ready_ = false;
+  feedback_velocity_valid_ = false;
+  difference_velocity_current_valid_ = false;
+  velocity_source_ = VelocitySource::Unavailable;
+  reference_acceleration_source_ = ReferenceAccelerationSource::None;
+  reference_acceleration_valid_ = false;
+  admittance_candidate_prepared_ = false;
+  wrench_sample_fresh_ = false;
+  ft_freshness_valid_ = false;
+  ft_freshness_fresh_ = false;
+  current_cycle_time_ns_ = 0;
+  feedback_evidence_ = FreshnessEvidence::Unknown;
+  feedback_has_sequence_ = false;
+  feedback_sequence_ = 0;
+  feedback_has_receive_time_ = false;
+  feedback_receive_time_ns_ = 0;
+  ft_evidence_ = FreshnessEvidence::Unknown;
+  ft_has_sequence_ = false;
+  ft_sequence_number_ = 0;
+  ft_has_receive_time_ = false;
+  ft_receive_time_ns_ = 0;
+  reset_stop_runtime();
+}
+
+CoreOperationResult JtacCore::activate(const JointFeedbackSample & initial_feedback)
+{
+  CoreOperationResult result;
+  if (lifecycle_state() != CoreLifecycleState::Configured)
+  {
+    result.status = CoreOperationStatus::WrongState;
+    result.detail = "activate requires a configured, inactive core";
+    return result;
+  }
+  const size_t joint_count = joint_names_.size();
+  if (
+    !initial_feedback.positions_available ||
+    initial_feedback.positions.size() != joint_count ||
+    !finite_all(initial_feedback.positions))
+  {
+    result.status = CoreOperationStatus::InvalidInput;
+    result.detail = "initial joint position feedback is unavailable or invalid";
+    return result;
+  }
+  try
+  {
+    initial_positions_ = initial_feedback.positions;
+    const bool velocity_valid =
+      initial_feedback.velocities_available &&
+      initial_feedback.velocities.size() == joint_count &&
+      finite_all(initial_feedback.velocities);
+    initial_velocities_.assign(
+      joint_count,
+      0.0);
+    if (velocity_valid)
+    {
+      std::copy(
+        initial_feedback.velocities.begin(), initial_feedback.velocities.end(),
+        initial_velocities_.begin());
+    }
+
+    feedback_ = initial_positions_;
+    hold_positions_ = initial_positions_;
+    command_positions_ = initial_positions_;
+    command_velocities_.assign(joint_count, 0.0);
+    command_accelerations_.assign(joint_count, 0.0);
+    zero_velocity_.assign(joint_count, 0.0);
+    zero_acceleration_.assign(joint_count, 0.0);
+    last_written_positions_ = initial_positions_;
+    endpoint_positions_ = initial_positions_;
+    endpoint_velocities_.assign(joint_count, 0.0);
+    previous_feedback_ = initial_positions_;
+    feedback_velocity_estimate_.assign(joint_count, 0.0);
+    feedback_velocity_valid_ = false;
+    difference_velocity_current_valid_ = false;
+    if (velocity_valid)
+    {
+      actual_velocities_ = initial_velocities_;
+      velocity_source_ = VelocitySource::Hardware;
+    }
+    else
+    {
+      actual_velocities_.assign(joint_count, 0.0);
+      velocity_source_ = VelocitySource::Unavailable;
+    }
+    position_error_buffer_.assign(joint_count, 0.0);
+    velocity_error_buffer_.assign(joint_count, 0.0);
+    reference_positions_ = initial_positions_;
+    reference_velocities_.assign(joint_count, 0.0);
+    reference_accelerations_.assign(joint_count, 0.0);
+    reference_acceleration_source_ = ReferenceAccelerationSource::None;
+    reference_acceleration_valid_ = false;
+    admittance_candidate_prepared_ = false;
+
+    admittance_controller::ensure_command_history_storage(
+      command_history_, joint_count);
+    admittance_controller::ensure_command_history_storage(
+      candidate_history_, joint_count);
+    admittance_controller::establish_command_history_baseline(
+      command_history_, initial_positions_, joint_count, true);
+    command_baseline_ready_ = true;
+
+    stop_target_position_.assign(joint_count, 0.0);
+    stop_endpoint_position_.assign(joint_count, 0.0);
+    stop_positions_ = initial_positions_;
+    stop_velocities_.assign(joint_count, 0.0);
+    stop_accelerations_.assign(joint_count, 0.0);
+    reset_stop_runtime();
+
+    current_goal_slot_ = GoalLedger::kInvalidSlot;
+    current_trajectory_slot_ = 0;
+    reserved_goal_slot_ = GoalLedger::kInvalidSlot;
+    last_consumed_request_ = 0;
+    next_cancel_sequence_ = 1;
+    last_consumed_cancel_ = 0;
+    next_feedback_sequence_ = 1;
+    feedback_buffer_.reset();
+    diagnostic_events_.reset();
+    goal_active_.store(false, std::memory_order_release);
+    ft_freshness_valid_ = false;
+    ft_freshness_fresh_ = false;
+
+    state_machine_.reset();
+    admittance_controller::TransitionConditions conditions;
+    conditions.baseline_ready = true;
+    state_machine_.handle(
+      admittance_controller::ExecutionEvent::BaselineEstablished, conditions);
+    if (state_machine_.state() != admittance_controller::ExecutionState::Hold)
+    {
+      state_machine_.reset();
+      reset_configured_runtime();
+      result.status = CoreOperationStatus::ExecutionNotReady;
+      result.detail = "state machine did not reach Hold after baseline";
+      return result;
+    }
+    publish_takeover_state();
+    lifecycle_state_.store(
+      static_cast<uint8_t>(CoreLifecycleState::Active),
+      std::memory_order_release);
+  }
+  catch (const std::bad_alloc &)
+  {
+    state_machine_.reset();
+    reset_configured_runtime();
+    result.status = CoreOperationStatus::CannotAllocate;
+    result.detail = "out of memory while activating core buffers";
+  }
+  return result;
+}
+
+CoreOperationResult JtacCore::deactivate()
+{
+  CoreOperationResult result;
+  if (lifecycle_state() == CoreLifecycleState::Unconfigured)
+  {
+    // 与现有生命周期契约一致：重复停用不报错。
+    return result;
+  }
+  abort_active_goal();
+  reset_configured_runtime();
+  lifecycle_state_.store(
+    static_cast<uint8_t>(CoreLifecycleState::Configured),
+    std::memory_order_release);
+  return result;
+}
+
+CoreOperationResult JtacCore::cleanup()
+{
+  CoreOperationResult result;
+  abort_active_goal();
+  reset_configured_runtime();
+  reset_allocated_buffers();
+  configuration_ = JtacConfiguration{};
+  joint_names_.clear();
+  limits_ = JointLimits{};
+  command_limits_.clear();
+  tolerance_defaults_ = ToleranceDefaults{};
+  continuous_joints_.clear();
+  start_position_tolerance_ = 0.1;
+  start_velocity_tolerance_ = 0.1;
+  goal_start_lateness_tolerance_ = 0.1;
+  control_period_min_ = 0.0;
+  control_period_max_ = 0.0;
+  goal_completion_timeout_ = 1.0;
+  fixed_configuration_ = true;
+  admittance_enabled_ = false;
+  raw_wrench_frame_.clear();
+  compensated_wrench_frame_.clear();
+  force_exit_enabled_ = false;
+  force_exit_max_force_.fill(0.0);
+  force_exit_max_torque_.fill(0.0);
+  ft_freshness_max_age_ = 0.5;
+  ft_valid_value_ = 0.0;
+  ft_age_value_ = -1.0;
+  ft_sequence_value_ = -1.0;
+  lifecycle_state_.store(
+    static_cast<uint8_t>(CoreLifecycleState::Unconfigured),
+    std::memory_order_release);
+  return result;
+}
+
+CoreOperationResult JtacCore::error()
+{
+  return cleanup();
+}
+
+void JtacCore::abort_active_goal()
+{
+  const size_t slot = goal_ledger_.active_slot();
+  if (slot == GoalLedger::kInvalidSlot)
+  {
+    return;
+  }
+  goal_ledger_.mark_waiting_stop_result(slot);
+  // 停用/切错不能确认硬件已经停止：终态 Aborted，停止失败单独保存。
+  goal_ledger_.finish_with_stop_failure(
+    slot, admittance_controller::StopReason::None,
+    admittance_controller::StopReason::Deactivated);
+  if (current_goal_slot_ == slot)
+  {
+    current_goal_slot_ = GoalLedger::kInvalidSlot;
+  }
+  goal_active_.store(false, std::memory_order_release);
+}
+
+bool JtacCore::ingest_joint_feedback(
+  const JointFeedbackSample & sample, double dt)
+{
+  const size_t joint_count = joint_names_.size();
+  if (
+    !sample.positions_available || sample.positions.size() != joint_count ||
+    !finite_all(sample.positions))
+  {
+    return false;
+  }
+
+  std::copy(
+    sample.positions.begin(), sample.positions.end(), feedback_.begin());
+  feedback_evidence_ = sample.freshness;
+  feedback_has_sequence_ = sample.has_sequence;
+  feedback_sequence_ = sample.sequence;
+  feedback_has_receive_time_ = sample.has_receive_time;
+  feedback_receive_time_ns_ = sample.receive_time_ns;
+
+  // 差分速度：首个周期没有上一帧，估计值不可用，不能用补零冒充已测速度。
+  const bool have_history = feedback_velocity_valid_;
+  difference_velocity_current_valid_ = false;
+  if (
+    feedback_.size() != joint_count ||
+    previous_feedback_.size() != joint_count ||
+    feedback_velocity_estimate_.size() != joint_count || dt <= 0.0)
+  {
+    feedback_velocity_valid_ = false;
+  }
+  else
+  {
+    if (have_history)
+    {
+      for (size_t joint = 0; joint < joint_count; ++joint)
+      {
+        feedback_velocity_estimate_[joint] =
+          (feedback_[joint] - previous_feedback_[joint]) / dt;
+      }
+      difference_velocity_current_valid_ = true;
+    }
+    else
+    {
+      std::fill(
+        feedback_velocity_estimate_.begin(),
+        feedback_velocity_estimate_.end(), 0.0);
+    }
+    std::copy(
+      feedback_.begin(), feedback_.end(), previous_feedback_.begin());
+    feedback_velocity_valid_ = true;
+  }
+
+  // 硬件速度优先；不可用或非有限时退回有效差分估计；否则保持不可用。
+  velocity_source_ = VelocitySource::Unavailable;
+  if (actual_velocities_.size() != joint_count)
+  {
+    return true;
+  }
+  if (
+    sample.velocities_available &&
+    sample.velocities.size() == joint_count &&
+    finite_all(sample.velocities))
+  {
+    std::copy(
+      sample.velocities.begin(), sample.velocities.end(),
+      actual_velocities_.begin());
+    velocity_source_ = VelocitySource::Hardware;
+    return true;
+  }
+  if (
+    difference_velocity_current_valid_ &&
+    feedback_velocity_estimate_.size() == joint_count)
+  {
+    std::copy(
+      feedback_velocity_estimate_.begin(),
+      feedback_velocity_estimate_.end(), actual_velocities_.begin());
+    velocity_source_ = VelocitySource::Difference;
+  }
+  return true;
+}
+
+bool JtacCore::ingest_ft_freshness(
+  const FtFreshnessSample & sample,
+  admittance_controller::FaultDetail & detail)
+{
+  detail = admittance_controller::FaultDetail{};
+  // 与旧实现一致：fresh 表示本周期实际尝试读取 FT 元数据，valid 单独表示
+  // 本次元数据是否被接受为有效输入。
+  ft_freshness_fresh_ = true;
+  ft_freshness_valid_ = false;
+  ft_valid_value_ = 0.0;
+  ft_age_value_ = -1.0;
+  ft_sequence_value_ = -1.0;
+  ft_evidence_ = sample.freshness;
+  ft_has_sequence_ = sample.has_sequence;
+  ft_sequence_number_ = sample.sequence_number;
+  ft_has_receive_time_ = sample.has_receive_time;
+  ft_receive_time_ns_ = sample.receive_time_ns;
+
+  if (
+    !sample.valid_present || !sample.age_present || !sample.sequence_present)
+  {
+    detail.reason = admittance_controller::StopReason::FtInputInvalid;
+    detail.status = admittance_controller::CheckStatus::NotReady;
+    detail.value = 0.0;
+    detail.limit = ft_freshness_max_age_;
+    return false;
+  }
+  if (!sample.values_finite)
+  {
+    detail.reason = admittance_controller::StopReason::FtInputInvalid;
+    detail.status = admittance_controller::CheckStatus::NotReady;
+    detail.value = sample.valid;
+    detail.limit = ft_freshness_max_age_;
+    return false;
+  }
+  ft_valid_value_ = sample.valid;
+  ft_age_value_ = sample.age;
+  ft_sequence_value_ = sample.sequence;
+  // valid 非 1 明确表示硬件已判定无效；未知年龄(-1) 也不能当作已验证有效。
+  if (ft_valid_value_ < 0.5)
+  {
+    detail.reason = admittance_controller::StopReason::FtInputInvalid;
+    detail.status = admittance_controller::CheckStatus::NotReady;
+    detail.value = ft_valid_value_;
+    detail.limit = 1.0;
+    return false;
+  }
+  if (ft_age_value_ < 0.0)
+  {
+    detail.reason = admittance_controller::StopReason::FtInputInvalid;
+    detail.status = admittance_controller::CheckStatus::NotReady;
+    detail.value = ft_age_value_;
+    detail.limit = ft_freshness_max_age_;
+    return false;
+  }
+  if (ft_age_value_ > ft_freshness_max_age_)
+  {
+    detail.reason = admittance_controller::StopReason::FtInputInvalid;
+    detail.status = admittance_controller::CheckStatus::NotReady;
+    detail.value = ft_age_value_;
+    detail.limit = ft_freshness_max_age_;
+    return false;
+  }
+  if (ft_sequence_value_ < 0.0)
+  {
+    detail.reason = admittance_controller::StopReason::FtInputInvalid;
+    detail.status = admittance_controller::CheckStatus::NotReady;
+    detail.value = ft_sequence_value_;
+    detail.limit = 0.0;
+    return false;
+  }
+  ft_freshness_valid_ = true;
+  return true;
+}
+
+bool JtacCore::check_force_exit(
+  const AdmittanceWrenchSample & sample,
+  admittance_controller::FaultDetail & detail) const
+{
+  detail = admittance_controller::FaultDetail{};
+  if (!force_exit_enabled_)
+  {
+    return true;
+  }
+  // 只比较重力补偿、指数滤波后的 base 系控制输入；没有有效补偿值时不
+  // 把原始读数当作控制输入，也不跳过退出条件。
+  if (!sample.compensated_valid)
+  {
+    detail.reason = admittance_controller::StopReason::FtInputInvalid;
+    detail.status = admittance_controller::CheckStatus::NotReady;
+    detail.value = 0.0;
+    detail.limit = 0.0;
+    return false;
+  }
+  for (size_t axis = 0; axis < 3; ++axis)
+  {
+    const double limit = force_exit_max_force_[axis];
+    const double value = std::abs(sample.compensated[axis]);
+    if (limit > 0.0 && value > limit)
+    {
+      detail.reason = admittance_controller::StopReason::ForceLimit;
+      detail.status = admittance_controller::CheckStatus::ConstraintViolation;
+      detail.component = static_cast<int>(axis);
+      detail.value = value;
+      detail.limit = limit;
+      return false;
+    }
+  }
+  for (size_t axis = 0; axis < 3; ++axis)
+  {
+    const double limit = force_exit_max_torque_[axis];
+    const double value = std::abs(sample.compensated[3 + axis]);
+    if (limit > 0.0 && value > limit)
+    {
+      detail.reason = admittance_controller::StopReason::ForceLimit;
+      detail.status = admittance_controller::CheckStatus::ConstraintViolation;
+      detail.component = static_cast<int>(3 + axis);
+      detail.value = value;
+      detail.limit = limit;
+      return false;
+    }
+  }
+  return true;
+}
+
+bool JtacCore::control_period_valid(double dt) const
+{
+  // dt 是唯一用于导纳积分、命令差分和超时推进的时间；ROS 时间戳不参与积分。
+  if (!std::isfinite(dt) || dt <= 0.0)
+  {
+    return false;
+  }
+  if (control_period_min_ > 0.0 && dt < control_period_min_)
+  {
+    return false;
+  }
+  if (control_period_max_ > 0.0 && dt > control_period_max_)
+  {
+    return false;
+  }
+  return true;
+}
+
+admittance_controller::StopReason JtacCore::start_snapshot_matches(
+  const GoalContext & context) const
+{
+  const size_t joint_count = joint_names_.size();
+  if (
+    context.start_position.size() != joint_count ||
+    feedback_.size() != joint_count ||
+    hold_positions_.size() != joint_count)
+  {
+    return admittance_controller::StopReason::StartRejected;
+  }
+  if (
+    context.prepared_execution_state !=
+    static_cast<int32_t>(admittance_controller::ExecutionState::Hold))
+  {
+    return admittance_controller::StopReason::ExecutionNotReady;
+  }
+  const ParameterVersions goal_versions{
+    context.parameter_version, context.admittance_parameter_version,
+    context.stop_parameter_version};
+  if (!parameter_versions_match(goal_versions, current_parameter_versions()))
+  {
+    return admittance_controller::StopReason::ParameterChanged;
+  }
+  // 接管速度必须来自实际反馈；速度不可用或与准备时快照不一致时，
+  // 不能按静止起点启动。start_velocity 为空表示旧的零速度快照。
+  if (
+    velocity_source_ == VelocitySource::Unavailable ||
+    actual_velocities_.size() != joint_count)
+  {
+    return admittance_controller::StopReason::StartRejected;
+  }
+  const bool has_start_velocity = context.start_velocity.size() == joint_count;
+  for (size_t joint = 0; joint < joint_count; ++joint)
+  {
+    const double expected_velocity =
+      has_start_velocity ? context.start_velocity[joint] : 0.0;
+    if (
+      !std::isfinite(actual_velocities_[joint]) ||
+      std::abs(actual_velocities_[joint] - expected_velocity) >
+      start_velocity_tolerance_ ||
+      std::abs(feedback_[joint] - context.start_position[joint]) >
+      start_position_tolerance_ ||
+      std::abs(hold_positions_[joint] - context.start_position[joint]) >
+      start_position_tolerance_)
+    {
+      return admittance_controller::StopReason::StartRejected;
+    }
+  }
+  return admittance_controller::StopReason::None;
+}
+
+bool JtacCore::make_start_state(
+  TrajectoryStartState & start, StartStateCheck & check)
+{
+  check = StartStateCheck{};
+  const size_t joint_count = joint_names_.size();
+  if (hold_positions_.size() != joint_count)
+  {
+    check.rejection = StartStateRejection::NoSnapshot;
+    return false;
+  }
+  TakeoverStateSnapshot takeover;
+  if (!read_takeover_state(takeover))
+  {
+    // 还没有任何完整反馈快照：不能把“未知”当作零速度静止起点。
+    check.rejection = StartStateRejection::NoSnapshot;
+    return false;
+  }
+  if (
+    takeover.joint_count != joint_count || !takeover.position_valid ||
+    !takeover.velocity_valid)
+  {
+    // 速度不可用或快照不完整：不能建立静止命令基准。
+    check.rejection = StartStateRejection::IncompleteSnapshot;
+    return false;
+  }
+  for (size_t joint = 0; joint < joint_count; ++joint)
+  {
+    if (
+      !std::isfinite(takeover.position[joint]) ||
+      !std::isfinite(takeover.velocity[joint]))
+    {
+      check.rejection = StartStateRejection::NonFinite;
+      check.joint = joint;
+      return false;
+    }
+    if (std::abs(takeover.velocity[joint]) > start_velocity_tolerance_)
+    {
+      check.rejection = StartStateRejection::VelocityExceeded;
+      check.joint = joint;
+      check.value = takeover.velocity[joint];
+      check.limit = start_velocity_tolerance_;
+      return false;
+    }
+    if (
+      std::abs(takeover.position[joint] - hold_positions_[joint]) >
+      start_position_tolerance_)
+    {
+      check.rejection = StartStateRejection::PositionOffset;
+      check.joint = joint;
+      check.value = takeover.position[joint] - hold_positions_[joint];
+      check.limit = start_position_tolerance_;
+      return false;
+    }
+  }
+  // 起点位置使用控制器保持点；实际反馈已在上面的容差内复核。
+  // 起点速度使用实际速度，validator 会继续检查轨迹首点速度与该速度一致。
+  start.position = hold_positions_;
+  start.velocity.assign(
+    takeover.velocity.begin(), takeover.velocity.begin() +
+      static_cast<std::ptrdiff_t>(joint_count));
+  start.acceleration.assign(joint_count, 0.0);
+  start.position_tolerance = start_position_tolerance_;
+  start.velocity_tolerance = start_velocity_tolerance_;
+  return true;
+}
+
+bool JtacCore::establish_hold_baseline()
+{
+  const size_t joint_count = joint_names_.size();
+  if (
+    hold_positions_.size() != joint_count ||
+    last_written_positions_.size() != joint_count)
+  {
+    return false;
+  }
+  // 保持基准取最后实际写入的命令，而不是未提交的候选或理想终点。
+  std::copy(
+    last_written_positions_.begin(), last_written_positions_.end(),
+    hold_positions_.begin());
+  if (
+    admittance_input_ != nullptr &&
+    !admittance_input_->reset_for_hold(hold_positions_))
+  {
+    return false;
+  }
+  return true;
+}
+
+bool JtacCore::takeover_state_stationary() const
+{
+  const size_t joint_count = joint_names_.size();
+  if (
+    velocity_source_ == VelocitySource::Unavailable ||
+    actual_velocities_.size() != joint_count ||
+    feedback_.size() != joint_count ||
+    hold_positions_.size() != joint_count || joint_count > kMaxFeedbackJoints)
+  {
+    return false;
+  }
+  for (size_t joint = 0; joint < joint_count; ++joint)
+  {
+    if (
+      !std::isfinite(actual_velocities_[joint]) ||
+      !std::isfinite(feedback_[joint]) ||
+      !std::isfinite(hold_positions_[joint]))
+    {
+      return false;
+    }
+    if (std::abs(actual_velocities_[joint]) > start_velocity_tolerance_)
+    {
+      return false;
+    }
+    if (
+      std::abs(feedback_[joint] - hold_positions_[joint]) >
+      start_position_tolerance_)
+    {
+      return false;
+    }
+  }
+  return true;
+}
+
+void JtacCore::publish_takeover_state()
+{
+  const size_t joint_count = joint_names_.size();
+  TakeoverStateSnapshot snapshot;
+  snapshot.sequence = next_takeover_sequence_++;
+  snapshot.joint_count = joint_count;
+  snapshot.position_valid =
+    feedback_.size() == joint_count && finite_all(feedback_);
+  snapshot.velocity_valid =
+    velocity_source_ != VelocitySource::Unavailable &&
+    actual_velocities_.size() == joint_count &&
+    finite_all(actual_velocities_);
+  if (snapshot.position_valid)
+  {
+    std::copy(
+      feedback_.begin(), feedback_.end(), snapshot.position.begin());
+  }
+  if (snapshot.velocity_valid)
+  {
+    std::copy(
+      actual_velocities_.begin(), actual_velocities_.end(),
+      snapshot.velocity.begin());
+  }
+  takeover_stationary_verified_.store(
+    takeover_state_stationary(), std::memory_order_release);
+  takeover_buffer_.write(snapshot);
+}
+
+bool JtacCore::read_takeover_state(TakeoverStateSnapshot & snapshot)
+{
+  snapshot = takeover_buffer_.read();
+  return snapshot.sequence != 0;
+}
+
+void JtacCore::reset_stop_runtime()
+{
+  stop_runtime_ = StopRuntime{};
+  stop_candidate_ready_ = false;
+  stop_candidate_complete_ = false;
+  stop_candidate_state_ = admittance_controller::StopState{};
+  stop_state_ = admittance_controller::StopState{};
+  stop_generator_.reset();
+}
+
+bool JtacCore::apply_stop_parameters(const StopParameterInput & input)
+{
+  const size_t joint_count = joint_names_.size();
+  if (joint_count == 0 || input.position_min.size() != input.position_max.size())
+  {
+    return false;
+  }
+  std::vector<double> deceleration;
+  std::vector<double> velocity_tolerance;
+  std::vector<double> position_tolerance;
+  std::vector<double> following_error;
+  std::vector<double> position_margin;
+  std::vector<double> lower;
+  std::vector<double> upper;
+  if (
+    !resolve_stop_array(
+      input.deceleration, deceleration, joint_count, 0.0, true) ||
+    !resolve_stop_array(
+      input.stopped_velocity_tolerance, velocity_tolerance, joint_count, 1e-3,
+      false) ||
+    !resolve_stop_array(
+      input.position_tolerance, position_tolerance, joint_count, 1e-3,
+      false) ||
+    !resolve_stop_array(
+      input.following_error, following_error, joint_count, 0.1, false) ||
+    !resolve_stop_array(
+      input.position_margin, position_margin, joint_count, 0.0, false) ||
+    !resolve_position_bounds(
+      input.position_min, input.position_max, joint_count, lower, upper) ||
+    !std::isfinite(input.settle_duration) || input.settle_duration < 0.0 ||
+    !std::isfinite(input.timeout) || input.timeout <= 0.0)
+  {
+    return false;
+  }
+  if (!stop_generator_.configure(joint_count))
+  {
+    return false;
+  }
+  // 全部校验通过后再整体替换，失败时保留调用前的停止快照。
+  stop_deceleration_ = std::move(deceleration);
+  stop_velocity_tolerance_ = std::move(velocity_tolerance);
+  stop_position_tolerance_ = std::move(position_tolerance);
+  stop_following_error_ = std::move(following_error);
+  stop_position_margin_ = std::move(position_margin);
+  stop_lower_ = std::move(lower);
+  stop_upper_ = std::move(upper);
+  stop_settle_duration_ = input.settle_duration;
+  stop_timeout_ = input.timeout;
+  stop_configured_ = !input.deceleration.empty();
+  reset_stop_runtime();
+  return true;
+}
+
+void JtacCore::capture_parameter_versions(GoalContext & context) const
+{
+  context.parameter_version =
+    parameter_version_.load(std::memory_order_acquire);
+  context.admittance_parameter_version =
+    admittance_parameter_version_.load(std::memory_order_acquire);
+  context.stop_parameter_version =
+    stop_parameter_version_.load(std::memory_order_acquire);
+}
+
+ParameterVersions JtacCore::current_parameter_versions() const
+{
+  return ParameterVersions{
+    parameter_version_.load(std::memory_order_acquire),
+    admittance_parameter_version_.load(std::memory_order_acquire),
+    stop_parameter_version_.load(std::memory_order_acquire)};
+}
+
+}  // namespace moon_jtac_controller
