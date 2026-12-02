@@ -11,6 +11,7 @@ add_library(jtac_portable_execution STATIC
   "${admittance_source}/src/stop_generator.cpp"
   "${admittance_source}/src/execution_state_machine.cpp"
   "${admittance_source}/src/command_history.cpp"
+  "${admittance_source}/src/kinematics_contract.cpp"
   "${admittance_source}/src/brake_feasibility.cpp")
 foreach(target IN ITEMS jtac_portable_admittance jtac_portable_execution)
   target_compile_features(${target} PUBLIC cxx_std_17)
@@ -18,6 +19,7 @@ foreach(target IN ITEMS jtac_portable_admittance jtac_portable_execution)
   set_target_properties(${target} PROPERTIES POSITION_INDEPENDENT_CODE ON)
 endforeach()
 target_link_libraries(jtac_portable_admittance PUBLIC Eigen3::Eigen)
+target_link_libraries(jtac_portable_execution PUBLIC Eigen3::Eigen)
 
 # 纯轨迹子模块：校验、容差和采样；不包含 ROS 头或 ROS 链接依赖。
 add_library(jtac_portable_trajectory STATIC
@@ -27,7 +29,9 @@ add_library(jtac_portable_trajectory STATIC
   "${moon_source}/src/configuration_record.cpp"
   "${moon_source}/src/goal_ledger.cpp"
   "${moon_source}/src/parameter_snapshot.cpp"
-  "${moon_source}/src/feedback_snapshot.cpp")
+  "${moon_source}/src/feedback_snapshot.cpp"
+  "${moon_source}/src/jtac_configuration.cpp"
+  "${moon_source}/src/cycle_clock.cpp")
 target_compile_features(jtac_portable_trajectory PUBLIC cxx_std_17)
 target_include_directories(jtac_portable_trajectory PUBLIC
   "${admittance_source}/include"
@@ -56,4 +60,9 @@ if(BUILD_TESTING)
   target_link_libraries(test_trajectory_pure PRIVATE
     jtac_portable_trajectory GTest::gtest_main Threads::Threads)
   add_test(NAME trajectory_pure COMMAND test_trajectory_pure)
+  add_executable(test_configuration_pure
+    "${moon_source}/test/test_configuration_pure.cpp")
+  target_link_libraries(test_configuration_pure PRIVATE
+    jtac_portable_trajectory GTest::gtest_main Threads::Threads)
+  add_test(NAME configuration_pure COMMAND test_configuration_pure)
 endif()

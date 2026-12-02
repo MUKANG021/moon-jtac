@@ -72,16 +72,21 @@ add_library(admittance_execution SHARED
   src/execution_state_machine.cpp
   src/command_history.cpp
   src/brake_feasibility.cpp
+  src/kinematics_contract.cpp
 )
 target_compile_features(admittance_execution PUBLIC cxx_std_17)
 target_include_directories(admittance_execution PUBLIC
   $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/include>
   $<INSTALL_INTERFACE:include/admittance_controller>
 )
-target_link_libraries(admittance_execution PUBLIC admittance_stop)
+target_link_libraries(admittance_execution PUBLIC
+  admittance_stop
+  Eigen3::Eigen
+)
 
 add_library(admittance_controller SHARED
   src/admittance_controller.cpp
+  src/ros_kdl_kinematics_model.cpp
 )
 target_compile_features(admittance_controller PUBLIC cxx_std_17)
 target_include_directories(admittance_controller PUBLIC
@@ -219,6 +224,15 @@ if(BUILD_TESTING)
   target_link_libraries(test_kinematics_adapter
     admittance_controller
     Eigen3::Eigen)
+
+  # 纯运动学契约与现有 KDL 适配器的 FK/双向雅可比对照（6/7 轴）。
+  ament_add_gmock(test_kinematics_contract
+    test/test_kinematics_contract.cpp
+  )
+  target_link_libraries(test_kinematics_contract
+    admittance_controller
+    Eigen3::Eigen)
+  ament_target_dependencies(test_kinematics_contract rclcpp)
 endif()
 
 install(

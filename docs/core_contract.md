@@ -234,6 +234,12 @@ struct JtacConfiguration
 
 所有权与时序：
 
+- **第 5 步落地实现**以 `moon_jtac_controller/types/jtac_configuration.hpp` 为准：
+  `JtacConfigurationInput` 是宿主无关原始输入，`build_jtac_configuration()` 是唯一
+  纯校验/派生入口；接口字段使用字符串数组，配置分为 joint_limits/timing/
+  tolerance_defaults/stop/ft/admittance/kinematics/versions。上面的
+  `ConfigurationIdentity` 与 `DiagnosticsConfiguration` 仍由 ROS 层持有，
+  不进入纯控制配置。
 - 核心在非实时配置路径一次性接收**完整**配置；校验失败返回结构化错误，旧配置保持有效。
 - 配置成功后在当前目标执行期间只读；新配置只能在目标释放后整体切换。
 - `identity.session_id` 每次 configure 重新生成；它是诊断身份，不参与控制比较。
@@ -537,7 +543,7 @@ struct ControllerEvent
 | `trajectory_validator.hpp` | 纯 `TrajectoryRequest` 校验/重排/插补 | ROS `Goal` 到 `TrajectoryRequest` 的转换 |
 | `trajectory_tolerances.hpp` | `ToleranceDefaults`、`TrajectoryToleranceSnapshot`、纯检查 | ROS `JointTolerance` 解释与 Action 覆盖转换 |
 | `command_history.hpp` | 纯命令点/视图、差分与检查 | `command_history_ros.hpp` 中的 `trajectory_msgs` 视图适配 |
-| `kinematics_adapter.hpp` | 第 5 节的 `Kinematics` 纯接口 | KDL/pluginlib/参数/节点适配 |
+| `kinematics_adapter.hpp` | `kinematics_contract.hpp` 的纯 `KinematicsModel` 接口 | `RosKdlKinematicsModel`/KDL/pluginlib/参数/节点适配 |
 | `admittance_rule.hpp/.cpp` | 数值核心、力处理、运行封装 | ROS 参数、消息、TF、diagnostic 发布 |
 | `feedback_snapshot.hpp` / `execution_trace.hpp` | 定长 POD 与环形队列 | JSON 格式化、ROS 发布 |
 | `parameter_snapshot.hpp` | 版本、策略、纯分类 | 参数名/ROS 参数服务器监听 |
@@ -644,6 +650,15 @@ public:
 - 接口不得读取 ROS 参数、节点、TF 或插件加载器；external world/base 变换由封装层
   作为输入快照提供（见 `TransformSample`），核心不知道 TF 的实现细节。
 - 所有方法在 RT 调用期间不得分配、阻塞、取锁或抛异常。
+
+**第 5 步落地契约**：具体头文件为
+`admittance_controller/kinematics_contract.hpp`。`KinematicsFrameId` 固定为
+Ft/Tip/Control/Cog/WorldBase；`KinematicsModel` 继承现有
+`DifferentialKinematics`，用 `calculate_frame(frame, q, Isometry3d&)` 查询正运动学，
+并通过 `frames()`/`identity()` 提供配置期绑定的 frame 与模型身份；
+`compute_kinematics_transforms()` 在同一 q 上生成并校验六组变换。
+`RosKdlKinematicsModel` 在配置期包装现有 KDL 插件，运行期按枚举访问、不再查参数。
+上面的指针/长度草案由该头文件取代。
 
 ---
 

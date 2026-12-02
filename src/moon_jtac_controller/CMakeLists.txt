@@ -91,6 +91,8 @@ add_library(moon_jtac_core_types STATIC
   src/goal_ledger.cpp
   src/parameter_snapshot.cpp
   src/feedback_snapshot.cpp
+  src/jtac_configuration.cpp
+  src/cycle_clock.cpp
 )
 target_compile_features(moon_jtac_core_types PUBLIC cxx_std_17)
 set_target_properties(moon_jtac_core_types PROPERTIES POSITION_INDEPENDENT_CODE ON)
@@ -105,6 +107,7 @@ target_link_libraries(moon_jtac_core_types PUBLIC
 add_library(moon_jtac_controller SHARED
   src/moon_jtac_controller.cpp
   src/admittance_input.cpp
+  src/configuration_adapter_ros.cpp
   src/external_transform_buffer.cpp
   src/ros_conversions.cpp
   src/result_mapping.cpp
@@ -203,6 +206,22 @@ if(BUILD_TESTING)
   target_link_libraries(test_moon_jtac_trajectory_pure
     moon_jtac_trajectory
     moon_jtac_core_types)
+
+  # 纯配置/时钟测试：不初始化 ROS，不读取参数服务器。
+  ament_add_gmock(test_moon_jtac_configuration_pure
+    test/test_configuration_pure.cpp
+  )
+  target_link_libraries(test_moon_jtac_configuration_pure
+    moon_jtac_core_types)
+
+  # ROS 配置适配层：生成参数对象到纯输入的映射。
+  ament_add_gmock(test_moon_jtac_configuration_adapter
+    test/test_configuration_adapter.cpp
+  )
+  target_link_libraries(test_moon_jtac_configuration_adapter
+    moon_jtac_controller)
+  ament_target_dependencies(test_moon_jtac_configuration_adapter
+    admittance_controller)
 
   # ROS 侧对照：保留 JTC 插值参考、结果映射、外部变换缓冲，
   # 并验证 ROS Goal → 纯请求的转换不改变验证/容差结果。

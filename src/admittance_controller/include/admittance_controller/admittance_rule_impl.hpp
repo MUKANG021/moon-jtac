@@ -24,6 +24,7 @@
 #include <memory>
 #include <vector>
 
+#include "admittance_controller/kinematics_contract.hpp"
 #include "rclcpp/duration.hpp"
 #include "rclcpp/utilities.hpp"
 
@@ -31,19 +32,6 @@ namespace admittance_controller
 {
 
 constexpr auto NUM_CARTESIAN_DOF = 6;  // (3 translation + 3 rotation)
-
-/// 变换结构检查：矩阵有限、旋转部分正交且行列式为 +1。
-inline bool is_valid_transform(const Eigen::Isometry3d & transform)
-{
-  if (!transform.matrix().allFinite())
-  {
-    return false;
-  }
-  const Eigen::Matrix3d & rotation = transform.rotation();
-  const Eigen::Matrix3d orthogonality_error =
-    rotation.transpose() * rotation - Eigen::Matrix3d::Identity();
-  return orthogonality_error.norm() < 1e-6 && std::abs(rotation.determinant() - 1.0) < 1e-6;
-}
 
 /// Configure admittance rule memory for num joints and load kinematics interface
 controller_interface::return_type AdmittanceRule::configure(
