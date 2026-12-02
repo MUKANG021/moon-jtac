@@ -123,7 +123,7 @@ void compare_model(
     admittance_controller::KinematicsContractError error;
     ASSERT_TRUE(admittance_controller::compute_kinematics_transforms(
       model, q, reference_q, false, Eigen::Isometry3d::Identity(), transforms, error))
-      << error.reason;
+      << admittance_controller::kinematics_contract_error_text(error.stage);
     EXPECT_TRUE(transforms.base_ft.matrix().isApprox(
       transforms.ref_base_ft.matrix(), 1e-12));
 

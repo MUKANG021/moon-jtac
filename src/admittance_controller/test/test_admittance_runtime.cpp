@@ -22,10 +22,59 @@
 #include <Eigen/Geometry>
 #include <cmath>
 #include <cstddef>
+#include <cstdlib>
+#include <limits>
+#include <new>
 #include <string>
 #include <vector>
 
 #include "admittance_controller/admittance_runtime.hpp"
+
+namespace
+{
+// 仅用于限定区间的动态分配计数：运动学契约与 prepare() 的失败分支
+// 不得在实时路径构造字符串或分配缓冲。
+thread_local bool g_runtime_count_allocations = false;
+thread_local size_t g_runtime_allocation_count = 0;
+}  // namespace
+
+void * operator new(std::size_t size)
+{
+  if (g_runtime_count_allocations)
+  {
+    ++g_runtime_allocation_count;
+  }
+  if (void * pointer = std::malloc(size))
+  {
+    return pointer;
+  }
+  throw std::bad_alloc();
+}
+
+void * operator new[](std::size_t size)
+{
+  return ::operator new(size);
+}
+
+void operator delete(void * pointer) noexcept
+{
+  std::free(pointer);
+}
+
+void operator delete[](void * pointer) noexcept
+{
+  std::free(pointer);
+}
+
+void operator delete(void * pointer, std::size_t) noexcept
+{
+  std::free(pointer);
+}
+
+void operator delete[](void * pointer, std::size_t) noexcept
+{
+  std::free(pointer);
+}
 
 namespace admittance_controller
 {
@@ -103,6 +152,11 @@ public:
       return false;
     }
     transform = expected_frame_transform(frame, joint_positions);
+    if (invalid_transform)
+    {
+      // 数值有限但旋转非正交：用于区分 FrameFailure 与 InvalidTransform。
+      transform.linear() = Eigen::Matrix3d::Zero();
+    }
     return true;
   }
 
@@ -141,6 +195,7 @@ public:
 
   bool ready_ = true;
   bool fail_frame = false;
+  bool invalid_transform = false;
   bool fail_cartesian_to_joint = false;
   bool fail_joint_to_cartesian = false;
 
@@ -747,6 +802,144 @@ TEST(AdmittanceRuntimeTest, instances_do_not_share_state)
   }
   EXPECT_FALSE(runtime_a.committed_memory().joint_position_offset.isApprox(
     runtime_b.committed_memory().joint_position_offset));
+}
+
+/// 只在计数区外执行断言；被测调用本身不得产生动态分配。
+template <typename Call>
+auto run_without_allocation(Call && call) -> decltype(call())
+{
+  g_runtime_allocation_count = 0;
+  g_runtime_count_allocations = true;
+  const auto result = call();
+  g_runtime_count_allocations = false;
+  EXPECT_EQ(g_runtime_allocation_count, 0u)
+    << "实时路径发生了动态分配";
+  return result;
+}
+
+TEST(AdmittanceRuntimeTest, kinematics_contract_failures_do_not_allocate)
+{
+  DeterministicKinematicsModel kinematics;
+  const Eigen::VectorXd q = Eigen::VectorXd::Zero(6);
+  const Eigen::VectorXd q_ref = Eigen::VectorXd::Zero(6);
+  KinematicsTransforms transforms;
+  KinematicsContractError error;
+
+  // 预热：模型/表达式缓存的一次性分配不进入统计区。
+  ASSERT_TRUE(compute_kinematics_transforms(
+    kinematics, q, q_ref, false, Eigen::Isometry3d::Identity(), transforms, error));
+
+  EXPECT_TRUE(run_without_allocation([&]() {
+    return compute_kinematics_transforms(
+      kinematics, q, q_ref, false, Eigen::Isometry3d::Identity(), transforms, error);
+  }));
+
+  kinematics.ready_ = false;
+  EXPECT_FALSE(run_without_allocation([&]() {
+    return compute_kinematics_transforms(
+      kinematics, q, q_ref, false, Eigen::Isometry3d::Identity(), transforms, error);
+  }));
+  EXPECT_EQ(error.stage, KinematicsContractStage::NotReady);
+  EXPECT_TRUE(error.frame == KinematicsFrameId::Ft);
+  kinematics.ready_ = true;
+
+  Eigen::VectorXd invalid = q;
+  invalid[2] = std::numeric_limits<double>::quiet_NaN();
+  EXPECT_FALSE(run_without_allocation([&]() {
+    return compute_kinematics_transforms(
+      kinematics, invalid, q_ref, false, Eigen::Isometry3d::Identity(), transforms,
+      error);
+  }));
+  EXPECT_EQ(error.stage, KinematicsContractStage::InvalidInput);
+
+  kinematics.fail_frame = true;
+  EXPECT_FALSE(run_without_allocation([&]() {
+    return compute_kinematics_transforms(
+      kinematics, q, q_ref, false, Eigen::Isometry3d::Identity(), transforms, error);
+  }));
+  EXPECT_EQ(error.stage, KinematicsContractStage::FrameFailure);
+  kinematics.fail_frame = false;
+
+  kinematics.invalid_transform = true;
+  EXPECT_FALSE(run_without_allocation([&]() {
+    return compute_kinematics_transforms(
+      kinematics, q, q_ref, false, Eigen::Isometry3d::Identity(), transforms, error);
+  }));
+  EXPECT_EQ(error.stage, KinematicsContractStage::InvalidTransform);
+  kinematics.invalid_transform = false;
+
+  EXPECT_EQ(
+    std::string(kinematics_contract_error_text(
+      KinematicsContractStage::InvalidTransform)),
+    "变换非有限或旋转不正交");
+}
+
+TEST(AdmittanceRuntimeTest, prepare_failures_do_not_allocate)
+{
+  AdmittanceRuntime runtime;
+  const auto parameters = make_parameters(6);
+  configure_runtime(runtime, 6, parameters);
+  DeterministicKinematicsModel kinematics;
+
+  Wrench6d wrench = Wrench6d::Zero();
+  wrench[0] = 2.0;
+  const auto input_ok = make_input(6, 2, wrench);
+  const auto input_missing_model = make_input(6, 3, wrench);
+  const auto input_failed_frame = make_input(6, 5, wrench);
+  const auto input_invalid_transform = make_input(6, 6, wrench);
+  AdmittanceRuntimeInput input_invalid_positions = make_input(6, 4, wrench);
+  input_invalid_positions.current_joint_positions[1] =
+    std::numeric_limits<double>::quiet_NaN();
+  Wrench6d bad_wrench = wrench;
+  bad_wrench[2] = std::numeric_limits<double>::infinity();
+  const auto input_nonfinite_wrench = make_input(6, 7, bad_wrench);
+
+  // 预热正常路径。
+  ASSERT_EQ(
+    runtime.prepare(make_input(6, 1, wrench), 0.01, kinematics),
+    StopReason::None);
+
+  EXPECT_EQ(
+    run_without_allocation([&]() {
+      return runtime.prepare(input_ok, 0.01, kinematics);
+    }),
+    StopReason::None);
+
+  kinematics.ready_ = false;
+  EXPECT_EQ(
+    run_without_allocation([&]() {
+      return runtime.prepare(input_missing_model, 0.01, kinematics);
+    }),
+    StopReason::KinematicsFailure);
+  kinematics.ready_ = true;
+
+  EXPECT_EQ(
+    run_without_allocation([&]() {
+      return runtime.prepare(input_invalid_positions, 0.01, kinematics);
+    }),
+    StopReason::InvalidInput);
+
+  kinematics.fail_frame = true;
+  EXPECT_EQ(
+    run_without_allocation([&]() {
+      return runtime.prepare(input_failed_frame, 0.01, kinematics);
+    }),
+    StopReason::KinematicsFailure);
+  kinematics.fail_frame = false;
+
+  kinematics.invalid_transform = true;
+  EXPECT_EQ(
+    run_without_allocation([&]() {
+      return runtime.prepare(input_invalid_transform, 0.01, kinematics);
+    }),
+    StopReason::InvalidInput);
+  kinematics.invalid_transform = false;
+
+  EXPECT_EQ(
+    run_without_allocation([&]() {
+      return runtime.prepare(input_nonfinite_wrench, 0.01, kinematics);
+    }),
+    StopReason::InvalidInput);
 }
 
 }  // namespace test

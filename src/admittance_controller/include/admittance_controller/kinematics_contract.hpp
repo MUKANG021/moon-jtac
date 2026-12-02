@@ -76,8 +76,12 @@ struct KinematicsContractError
 {
   KinematicsContractStage stage = KinematicsContractStage::NotReady;
   KinematicsFrameId frame = KinematicsFrameId::Ft;
-  std::string reason;
 };
+
+/// 失败阶段的静态文本；只返回字符串字面量，不构造 std::string。
+/// 实时路径只保存/比较枚举与帧标识；需要完整文本的非实时日志再调用本函数。
+const char * kinematics_contract_error_text(
+  KinematicsContractStage stage) noexcept;
 
 /// 纯运动学模型：正运动学按固定帧枚举查询，增量映射沿用 DifferentialKinematics。
 class KinematicsModel : public DifferentialKinematics

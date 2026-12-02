@@ -211,9 +211,10 @@ public:
     runtime_input_.external_world_transform = external_world_transform;
 
     const auto reason = rule_->prepare_candidate(runtime_input_, dt);
-    if (
-      reason == admittance_controller::StopReason::None &&
-      rule_->filter_success_cycle() == rule_->current_cycle())
+    // 补偿力是否有效只取决于本周期滤波是否成功提交，不取决于后续导纳
+    // 计算/映射/限值检查是否成功。候选失败仍返回原原因，但已经成功提交的
+    // 滤波结果必须在诊断中可见；下一周期的滤波记忆也来自这次提交。
+    if (rule_->filter_success_cycle() == rule_->current_cycle())
     {
       const auto & wrench = rule_->wrench_base();
       for (Eigen::Index i = 0; i < 6; ++i)

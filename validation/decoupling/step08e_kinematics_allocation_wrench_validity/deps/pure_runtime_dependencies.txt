@@ -1,0 +1,16 @@
+# 运动学契约/运行模块的编译与链接依赖（standalone，无 ROS）
+
+## kinematics_contract.cpp 编译参数
+/usr/bin/c++ -I/home/swh/lanyue/jtac/standalone/../src/admittance_controller/include -I/home/swh/lanyue/jtac/standalone/../src/moon_jtac_controller/include -isystem /usr/include/eigen3 -O3 -DNDEBUG -fPIC -c /home/swh/lanyue/jtac/src/admittance_controller/src/kinematics_contract.cpp
+
+## test_admittance_runtime.cpp 编译参数
+/usr/bin/c++ -I/home/swh/lanyue/jtac/standalone/../src/admittance_controller/include -I/home/swh/lanyue/jtac/standalone/../src/moon_jtac_controller/include -isystem /usr/include/eigen3 -O3 -DNDEBUG -DGTEST_HAS_PTHREAD=1 -c /home/swh/lanyue/jtac/src/admittance_controller/test/test_admittance_runtime.cpp
+
+## 测试链接命令
+/usr/bin/c++ -O3 -DNDEBUG CMakeFiles/test_admittance_runtime.dir/home/swh/lanyue/jtac/src/admittance_controller/test/test_admittance_runtime.cpp.o -o test_admittance_runtime libjtac_portable_admittance.a libjtac_portable_execution.a /usr/lib/x86_64-linux-gnu/libgtest_main.a libjtac_portable_admittance.a /usr/lib/x86_64-linux-gnu/libgtest.a
+
+## 检查
+- 编译/链接命令不含 ROS 头或库；`KinematicsContractError` 只含枚举与帧标识。
+- 零分配测试使用测试进程内 `operator new` 计数，只在被测调用区间启用。
+- 补偿力有效性测试经过 ROS 生产适配层，位于 `test_moon_jtac_controller`；
+  纯运行模块测试无法覆盖适配层的有效性判定。

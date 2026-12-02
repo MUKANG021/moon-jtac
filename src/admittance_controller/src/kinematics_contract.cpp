@@ -18,6 +18,23 @@
 
 namespace admittance_controller
 {
+const char * kinematics_contract_error_text(
+  KinematicsContractStage stage) noexcept
+{
+  switch (stage)
+  {
+    case KinematicsContractStage::NotReady:
+      return "运动学模型未就绪";
+    case KinematicsContractStage::InvalidInput:
+      return "关节位置尺寸不一致或非有限";
+    case KinematicsContractStage::FrameFailure:
+      return "正运动学查询失败";
+    case KinematicsContractStage::InvalidTransform:
+      return "变换非有限或旋转不正交";
+  }
+  return "未知运动学契约错误";
+}
+
 bool compute_kinematics_transforms(
   KinematicsModel & model, const Eigen::VectorXd & current_joint_positions,
   const Eigen::VectorXd & reference_joint_positions, bool use_external_world,
@@ -29,7 +46,6 @@ bool compute_kinematics_transforms(
   if (!model.ready())
   {
     error.stage = KinematicsContractStage::NotReady;
-    error.reason = "运动学模型未就绪";
     return false;
   }
   if (
@@ -38,7 +54,6 @@ bool compute_kinematics_transforms(
     !current_joint_positions.allFinite() || !reference_joint_positions.allFinite())
   {
     error.stage = KinematicsContractStage::InvalidInput;
-    error.reason = "关节位置尺寸不一致或非有限";
     return false;
   }
 
@@ -49,7 +64,6 @@ bool compute_kinematics_transforms(
       {
         error.stage = KinematicsContractStage::FrameFailure;
         error.frame = frame;
-        error.reason = "正运动学查询失败";
         return false;
       }
       return true;
@@ -91,7 +105,6 @@ bool compute_kinematics_transforms(
     {
       error.stage = KinematicsContractStage::InvalidTransform;
       error.frame = check.first;
-      error.reason = "变换非有限或旋转不正交";
       return false;
     }
   }

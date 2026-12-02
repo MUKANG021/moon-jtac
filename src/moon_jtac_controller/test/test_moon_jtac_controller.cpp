@@ -541,6 +541,11 @@ public:
     return count;
   }
 
+  moon_jtac_controller::AdmittanceInput * admittance_input_for_test()
+  {
+    return core_.admittance_input_.get();
+  }
+
   size_t pending_result_count_for_test() const
   {
     return core_.goal_ledger_.pending_result_count();
@@ -1374,7 +1379,9 @@ public:
     const std::string & configuration_name = "测试配置",
     const std::string & configuration_source =
       "tests/test_moon_jtac_controller.cpp#arms.test",
-    const std::string & configuration_record_dir = "")
+    const std::string & configuration_record_dir = "",
+    bool provide_ft_interfaces = false,
+    const std::vector<rclcpp::Parameter> & extra_parameters = {})
   {
     rclcpp::NodeOptions options;
     options.allow_undeclared_parameters(false);
@@ -1383,8 +1390,8 @@ public:
       provide_velocity_state
       ? std::vector<std::string>{"position", "velocity"}
       : std::vector<std::string>{"position"};
-    options.parameter_overrides(
-      {rclcpp::Parameter("joints", std::vector<std::string>{"joint1", "joint2"}),
+    std::vector<rclcpp::Parameter> parameter_overrides{
+      rclcpp::Parameter("joints", std::vector<std::string>{"joint1", "joint2"}),
        rclcpp::Parameter("command_interfaces", std::vector<std::string>{"position"}),
        rclcpp::Parameter("state_interfaces", state_interface_names),
        rclcpp::Parameter("action_name", action_name),
@@ -1426,7 +1433,10 @@ public:
          std::vector<double>{stop_position_tolerance, stop_position_tolerance}),
        rclcpp::Parameter(
          "stop.stop_settle_duration", stop_settle_duration),
-       rclcpp::Parameter("stop.stop_timeout", stop_timeout)});
+       rclcpp::Parameter("stop.stop_timeout", stop_timeout)};
+    parameter_overrides.insert(
+      parameter_overrides.end(), extra_parameters.begin(), extra_parameters.end());
+    options.parameter_overrides(parameter_overrides);
     if (controller.init(node_name, "", options) !=
       controller_interface::return_type::OK)
     {
@@ -1445,6 +1455,27 @@ public:
     if (provide_velocity_state)
     {
       state_interfaces.emplace_back("joint2", "velocity", &velocity_values[1]);
+    }
+    if (provide_ft_interfaces)
+    {
+      state_interfaces.emplace_back(
+        "jtac_ft_sensor", "force.x", &ft_values_[0]);
+      state_interfaces.emplace_back(
+        "jtac_ft_sensor", "force.y", &ft_values_[1]);
+      state_interfaces.emplace_back(
+        "jtac_ft_sensor", "force.z", &ft_values_[2]);
+      state_interfaces.emplace_back(
+        "jtac_ft_sensor", "torque.x", &ft_values_[3]);
+      state_interfaces.emplace_back(
+        "jtac_ft_sensor", "torque.y", &ft_values_[4]);
+      state_interfaces.emplace_back(
+        "jtac_ft_sensor", "torque.z", &ft_values_[5]);
+      state_interfaces.emplace_back(
+        "jtac_ft_sensor", "valid", &ft_valid_value_);
+      state_interfaces.emplace_back(
+        "jtac_ft_sensor", "age", &ft_age_value_);
+      state_interfaces.emplace_back(
+        "jtac_ft_sensor", "sequence", &ft_sequence_value_);
     }
     for (auto & interface : command_interfaces)
     {
@@ -1514,10 +1545,25 @@ public:
     return controller.ready_result_count() > 0;
   }
 
+  /// 真实导纳输入夹具：使用生产 AdmittanceRuleInput/KDL，额外参数由用例提供。
+  bool setup_with_real_admittance(
+    const std::vector<rclcpp::Parameter> & extra_parameters)
+  {
+    return setup(
+      1.0, 0.0, 0.0, true, 0.01, 0.01, 0.1, 0.1, 0.02, 0.01,
+      "test_moon_jtac_controller", "~/follow_joint_trajectory", true, 1.9, 0.0,
+      1.0, 1e-3, 1e-3, true, "测试配置",
+      "tests/test_moon_jtac_controller.cpp#arms.test", "", true,
+      extra_parameters);
+  }
+
   TestableMoonJtacController controller;
-  std::array<double, 2> command_values = {9.0, 9.0};
-  std::array<double, 2> position_values = {0.1, 0.2};
+  std::array<double, 2> command_values = {9.0, 9.0};  std::array<double, 2> position_values = {0.1, 0.2};
   std::array<double, 2> velocity_values = {0.0, 0.0};
+  std::array<double, 6> ft_values_ = {0.0, 0.0, 0.0, 0.0, 0.0, 0.0};
+  double ft_valid_value_ = 1.0;
+  double ft_age_value_ = 0.0;
+  double ft_sequence_value_ = 1.0;
   std::vector<hardware_interface::CommandInterface> command_interfaces;
   std::vector<hardware_interface::StateInterface> state_interfaces;
   std::vector<hardware_interface::LoanedCommandInterface> commands;
@@ -5637,7 +5683,262 @@ FollowJointTrajectory::Goal make_replay_goal(
   goal.trajectory.points.push_back(last);
   return goal;
 }
+
+/// 生产 AdmittanceRuleInput 的 2 轴 KDL 夹具；帧都在同一条链上，
+/// world 直接取 base_link，不需要外部变换话题。
+const char * kAdapterTestUrdf = R"(
+<robot name="jtac_adapter_test">
+  <link name="base_link"/>
+  <link name="link1"/>
+  <link name="link2"/>
+  <link name="jtac_ft_link"/>
+  <link name="jtac_tip"/>
+  <joint name="joint1" type="revolute">
+    <origin xyz="0 0 0"/>
+    <parent link="base_link"/>
+    <child link="link1"/>
+    <axis xyz="0 0 1"/>
+    <limit lower="-3.0" upper="3.0" effort="100.0" velocity="10.0"/>
+  </joint>
+  <joint name="joint2" type="revolute">
+    <origin xyz="1.0 0 0"/>
+    <parent link="link1"/>
+    <child link="link2"/>
+    <axis xyz="0 0 1"/>
+    <limit lower="-3.0" upper="3.0" effort="100.0" velocity="10.0"/>
+  </joint>
+  <joint name="ft_mount_joint" type="fixed">
+    <origin xyz="1.0 0 0"/>
+    <parent link="link2"/>
+    <child link="jtac_ft_link"/>
+  </joint>
+  <joint name="tip_mount_joint" type="fixed">
+    <origin xyz="0.1 0 0"/>
+    <parent link="jtac_ft_link"/>
+    <child link="jtac_tip"/>
+  </joint>
+</robot>
+)";
+
+std::vector<rclcpp::Parameter> adapter_test_parameters(
+  bool enable_position_offset_limit, double max_position_offset,
+  const std::string & base_transform_topic = "",
+  std::vector<bool> selected_axes = {false, true, false, false, false, false})
+{
+  return {
+    rclcpp::Parameter("robot_description", std::string(kAdapterTestUrdf)),
+    rclcpp::Parameter(
+      "admittance_controller.joints", std::vector<std::string>{"joint1", "joint2"}),
+    rclcpp::Parameter(
+      "admittance_controller.command_interfaces",
+      std::vector<std::string>{"position"}),
+    rclcpp::Parameter(
+      "admittance_controller.state_interfaces",
+      std::vector<std::string>{"position", "velocity"}),
+    rclcpp::Parameter(
+      "admittance_controller.robot_description", std::string(kAdapterTestUrdf)),
+    rclcpp::Parameter(
+      "admittance_controller.kinematics.plugin_package",
+      std::string("kinematics_interface")),
+    rclcpp::Parameter(
+      "admittance_controller.kinematics.plugin_name",
+      std::string("kinematics_interface_kdl/KinematicsInterfaceKDL")),
+    rclcpp::Parameter(
+      "admittance_controller.kinematics.base", std::string("base_link")),
+    rclcpp::Parameter(
+      "admittance_controller.kinematics.tip", std::string("jtac_tip")),
+    rclcpp::Parameter("admittance_controller.kinematics.alpha", 0.0005),
+    rclcpp::Parameter(
+      "admittance_controller.ft_sensor.name", std::string("jtac_ft_sensor")),
+    rclcpp::Parameter(
+      "admittance_controller.ft_sensor.frame.id", std::string("jtac_ft_link")),
+    rclcpp::Parameter("admittance_controller.ft_sensor.filter_coefficient", 0.5),
+    rclcpp::Parameter(
+      "admittance_controller.control.frame.id", std::string("jtac_tip")),
+    rclcpp::Parameter(
+      "admittance_controller.fixed_world_frame.frame.id",
+      std::string(base_transform_topic.empty() ? "base_link" : "world")),
+    rclcpp::Parameter(
+      "admittance_controller.gravity_compensation.frame.id",
+      std::string("jtac_ft_link")),
+    rclcpp::Parameter(
+      "admittance_controller.gravity_compensation.CoG.pos",
+      std::vector<double>{0.0, 0.0, 0.0}),
+    rclcpp::Parameter(
+      "admittance_controller.gravity_compensation.CoG.force", 0.0),
+    rclcpp::Parameter(
+      "admittance_controller.admittance.selected_axes", selected_axes),
+    rclcpp::Parameter(
+      "admittance_controller.admittance.mass",
+      std::vector<double>{5.0, 5.0, 5.0, 0.5, 0.5, 0.5}),
+    rclcpp::Parameter(
+      "admittance_controller.admittance.damping_ratio",
+      std::vector<double>{2.0, 2.0, 2.0, 2.0, 2.0, 2.0}),
+    rclcpp::Parameter(
+      "admittance_controller.admittance.stiffness",
+      std::vector<double>{300.0, 300.0, 300.0, 25.0, 25.0, 25.0}),
+    rclcpp::Parameter("admittance_controller.admittance.joint_damping", 5.0),
+    rclcpp::Parameter(
+      "admittance_controller.admittance.enable_joint_position_offset_limit",
+      enable_position_offset_limit),
+    rclcpp::Parameter(
+      "admittance_controller.admittance.max_joint_position_offset",
+      max_position_offset),
+    rclcpp::Parameter(
+      "admittance_controller.admittance.enable_joint_velocity_offset_limit",
+      false),
+    rclcpp::Parameter(
+      "admittance_controller.admittance.enable_joint_acceleration_offset_limit",
+      false),
+    rclcpp::Parameter(
+      "admittance_controller.base_transform_topic", base_transform_topic),
+  };
+}
+
+moon_jtac_controller::AdmittanceCycleInput make_adapter_cycle_input(
+  double force_y)
+{
+  moon_jtac_controller::AdmittanceCycleInput input;
+  input.current_joint_positions = Eigen::Vector2d::Zero();
+  input.reference_joint_positions = Eigen::Vector2d::Zero();
+  input.reference_joint_velocities = Eigen::Vector2d::Zero();
+  input.reference_joint_accelerations = Eigen::Vector2d::Zero();
+  input.measured_wrench.setZero();
+  input.measured_wrench[1] = force_y;
+  return input;
+}
 }  // namespace
+
+TEST(MoonJtacControllerTest, admittance_adapter_reports_filtered_wrench_and_memory)
+{
+  MoonControllerRig rig;
+  ASSERT_TRUE(rig.setup_with_real_admittance(
+    adapter_test_parameters(false, 0.0)));
+  auto * input = rig.controller.admittance_input_for_test();
+  ASSERT_NE(input, nullptr);
+  ASSERT_TRUE(input->reset_for_hold({0.0, 0.0}));
+
+  moon_jtac_controller::AdmittanceCandidateCommand candidate;
+  candidate.positions = Eigen::VectorXd::Zero(2);
+  candidate.velocities = Eigen::VectorXd::Zero(2);
+  candidate.accelerations = Eigen::VectorXd::Zero(2);
+  moon_jtac_controller::AdmittanceWrenchSample sample;
+
+  // 首周期滤波记忆为零：0.5 * 20 N = 10 N。
+  auto cycle = make_adapter_cycle_input(20.0);
+  EXPECT_EQ(
+    input->prepare(cycle, 0.01, candidate),
+    admittance_controller::StopReason::None);
+  input->last_wrench_sample(sample);
+  EXPECT_TRUE(sample.compensated_valid);
+  EXPECT_NEAR(sample.compensated[1], 10.0, 1e-9);
+
+  // 输入归零后仍保留上一周期滤波记忆：0.5 * 0 + 0.5 * 10 = 5 N。
+  cycle = make_adapter_cycle_input(0.0);
+  EXPECT_EQ(
+    input->prepare(cycle, 0.01, candidate),
+    admittance_controller::StopReason::None);
+  input->last_wrench_sample(sample);
+  EXPECT_TRUE(sample.compensated_valid);
+  EXPECT_NEAR(sample.compensated[1], 5.0, 1e-9);
+}
+
+TEST(MoonJtacControllerTest, admittance_adapter_keeps_filter_success_when_candidate_rejected)
+{
+  MoonControllerRig rig;
+  ASSERT_TRUE(rig.setup_with_real_admittance(
+    adapter_test_parameters(true, 1e-6)));
+  auto * input = rig.controller.admittance_input_for_test();
+  ASSERT_NE(input, nullptr);
+  ASSERT_TRUE(input->reset_for_hold({0.0, 0.0}));
+
+  moon_jtac_controller::AdmittanceCandidateCommand candidate;
+  candidate.positions = Eigen::VectorXd::Zero(2);
+  candidate.velocities = Eigen::VectorXd::Zero(2);
+  candidate.accelerations = Eigen::VectorXd::Zero(2);
+  moon_jtac_controller::AdmittanceWrenchSample sample;
+
+  // 滤波成功提交，但修正量超过位置偏移限值：候选失败不能抹掉补偿力。
+  auto cycle = make_adapter_cycle_input(20.0);
+  EXPECT_EQ(
+    input->prepare(cycle, 0.01, candidate),
+    admittance_controller::StopReason::AdmittanceLimit);
+  input->last_wrench_sample(sample);
+  EXPECT_TRUE(sample.compensated_valid);
+  EXPECT_NEAR(sample.compensated[1], 10.0, 1e-9);
+
+  // 下一周期输入归零，但滤波记忆来自上一次成功处理：候选仍被拒绝，
+  // 补偿力仍有效且数值为 5 N。
+  cycle = make_adapter_cycle_input(0.0);
+  EXPECT_EQ(
+    input->prepare(cycle, 0.01, candidate),
+    admittance_controller::StopReason::AdmittanceLimit);
+  input->last_wrench_sample(sample);
+  EXPECT_TRUE(sample.compensated_valid);
+  EXPECT_NEAR(sample.compensated[1], 5.0, 1e-9);
+}
+
+TEST(MoonJtacControllerTest, admittance_adapter_keeps_filter_success_when_output_mapping_fails)
+{
+  MoonControllerRig rig;
+  ASSERT_TRUE(rig.setup_with_real_admittance(
+    adapter_test_parameters(false, 0.0)));
+  auto * input = rig.controller.admittance_input_for_test();
+  ASSERT_NE(input, nullptr);
+  ASSERT_TRUE(input->reset_for_hold({0.0, 0.0}));
+
+  // 调用方未预分配候选缓冲：滤波已成功提交，但适配层输出尺寸检查失败。
+  moon_jtac_controller::AdmittanceCandidateCommand candidate;
+  moon_jtac_controller::AdmittanceWrenchSample sample;
+  auto cycle = make_adapter_cycle_input(20.0);
+  EXPECT_EQ(
+    input->prepare(cycle, 0.01, candidate),
+    admittance_controller::StopReason::InvalidInput);
+  input->last_wrench_sample(sample);
+  EXPECT_TRUE(sample.compensated_valid);
+  EXPECT_NEAR(sample.compensated[1], 10.0, 1e-9);
+}
+
+TEST(MoonJtacControllerTest, admittance_adapter_invalid_inputs_have_no_compensated_wrench)
+{
+  MoonControllerRig rig;
+  ASSERT_TRUE(rig.setup_with_real_admittance(
+    adapter_test_parameters(false, 0.0)));
+  auto * input = rig.controller.admittance_input_for_test();
+  ASSERT_NE(input, nullptr);
+  ASSERT_TRUE(input->reset_for_hold({0.0, 0.0}));
+
+  moon_jtac_controller::AdmittanceCandidateCommand candidate;
+  candidate.positions = Eigen::VectorXd::Zero(2);
+  candidate.velocities = Eigen::VectorXd::Zero(2);
+  candidate.accelerations = Eigen::VectorXd::Zero(2);
+  moon_jtac_controller::AdmittanceWrenchSample sample;
+
+  // 原始力非有限：滤波前失败，不得产生补偿力。
+  auto cycle = make_adapter_cycle_input(0.0);
+  cycle.measured_wrench[0] = std::numeric_limits<double>::quiet_NaN();
+  EXPECT_EQ(
+    input->prepare(cycle, 0.01, candidate),
+    admittance_controller::StopReason::InvalidInput);
+  input->last_wrench_sample(sample);
+  EXPECT_FALSE(sample.raw_valid);
+  EXPECT_FALSE(sample.compensated_valid);
+
+  // 外部变换在滤波前不可用：返回运动学失败，同样没有补偿力。
+  MoonControllerRig transform_rig;
+  ASSERT_TRUE(transform_rig.setup_with_real_admittance(
+    adapter_test_parameters(
+      false, 0.0, "/jtac_adapter_test/base_transform")));
+  auto * transform_input = transform_rig.controller.admittance_input_for_test();
+  ASSERT_NE(transform_input, nullptr);
+  ASSERT_TRUE(transform_input->reset_for_hold({0.0, 0.0}));
+  auto transform_cycle = make_adapter_cycle_input(20.0);
+  EXPECT_EQ(
+    transform_input->prepare(transform_cycle, 0.01, candidate),
+    admittance_controller::StopReason::KinematicsFailure);
+  transform_input->last_wrench_sample(sample);
+  EXPECT_FALSE(sample.compensated_valid);
+}
 
 TEST(BaselineReplay, normal_trajectory)
 {

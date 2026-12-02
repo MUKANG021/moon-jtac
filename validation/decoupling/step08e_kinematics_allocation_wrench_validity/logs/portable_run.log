@@ -1,0 +1,72 @@
+-- Configuring done
+-- Generating done
+-- Build files have been written to: /home/swh/lanyue/jtac/.artifacts/portable/build
+Consolidate compiler generated dependencies of target jtac_portable_admittance
+Consolidate compiler generated dependencies of target jtac_pure_types_compile_check
+[  6%] Built target jtac_portable_admittance
+[  9%] Built target jtac_pure_types_compile_check
+Consolidate compiler generated dependencies of target jtac_portable_execution
+[ 11%] Building CXX object CMakeFiles/jtac_portable_execution.dir/home/swh/lanyue/jtac/src/admittance_controller/src/admittance_runtime.cpp.o
+[ 13%] Linking CXX static library libjtac_portable_execution.a
+[ 25%] Built target jtac_portable_execution
+Consolidate compiler generated dependencies of target test_admittance_core
+Consolidate compiler generated dependencies of target jtac_portable_trajectory
+[ 27%] Linking CXX executable test_admittance_core
+[ 52%] Built target jtac_portable_trajectory
+Consolidate compiler generated dependencies of target test_admittance_equivalence
+[ 54%] Linking CXX executable test_admittance_equivalence
+[ 56%] Built target test_admittance_core
+Consolidate compiler generated dependencies of target test_admittance_runtime
+[ 59%] Built target test_admittance_equivalence
+[ 61%] Linking CXX executable test_admittance_runtime
+Consolidate compiler generated dependencies of target test_stop_generator
+[ 63%] Linking CXX executable test_stop_generator
+[ 65%] Built target test_admittance_runtime
+Consolidate compiler generated dependencies of target test_execution_state_machine
+[ 68%] Linking CXX executable test_execution_state_machine
+[ 70%] Built target test_stop_generator
+Consolidate compiler generated dependencies of target test_execution_common
+[ 72%] Linking CXX executable test_execution_common
+[ 75%] Built target test_execution_state_machine
+Consolidate compiler generated dependencies of target test_trajectory_pure
+[ 77%] Linking CXX executable test_trajectory_pure
+[ 79%] Built target test_execution_common
+Consolidate compiler generated dependencies of target test_configuration_pure
+[ 81%] Linking CXX executable test_configuration_pure
+[ 84%] Built target test_trajectory_pure
+Consolidate compiler generated dependencies of target test_goal_management_pure
+[ 86%] Built target test_configuration_pure
+[ 88%] Linking CXX executable test_goal_management_pure
+Consolidate compiler generated dependencies of target jtac_portable_core
+[ 93%] Built target jtac_portable_core
+Consolidate compiler generated dependencies of target test_jtac_core_pure
+[ 95%] Linking CXX executable test_jtac_core_pure
+[ 97%] Built target test_goal_management_pure
+[100%] Built target test_jtac_core_pure
+Internal ctest changing into directory: /home/swh/lanyue/jtac/.artifacts/portable/build
+Test project /home/swh/lanyue/jtac/.artifacts/portable/build
+      Start  1: admittance_core
+ 1/10 Test  #1: admittance_core ..................   Passed    0.01 sec
+      Start  2: admittance_equivalence
+ 2/10 Test  #2: admittance_equivalence ...........   Passed    0.01 sec
+      Start  3: admittance_runtime
+ 3/10 Test  #3: admittance_runtime ...............   Passed    0.00 sec
+      Start  4: stop_generator
+ 4/10 Test  #4: stop_generator ...................   Passed    0.00 sec
+      Start  5: execution_state_machine
+ 5/10 Test  #5: execution_state_machine ..........   Passed    0.01 sec
+      Start  6: execution_common
+ 6/10 Test  #6: execution_common .................   Passed    0.00 sec
+      Start  7: trajectory_pure
+ 7/10 Test  #7: trajectory_pure ..................   Passed    0.15 sec
+      Start  8: configuration_pure
+ 8/10 Test  #8: configuration_pure ...............   Passed    0.00 sec
+      Start  9: goal_management_pure
+ 9/10 Test  #9: goal_management_pure .............   Passed    0.08 sec
+      Start 10: jtac_core_pure
+10/10 Test #10: jtac_core_pure ...................   Passed    0.08 sec
+
+100% tests passed, 0 tests failed out of 10
+
+Total Test time (real) =   0.35 sec
+Isolation audit passed: 142 generated dependency files; source has no symlinks.
