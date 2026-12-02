@@ -256,6 +256,25 @@ public:
   bool sample_reference(
     const PreparedTrajectory & trajectory, double time,
     size_t & segment_index, bool & at_trajectory_end);
+
+  // ===== 保护与完成判断 =====
+  /// 路径容差比较名义参考与实际反馈；速度不可用时不做速度检查。
+  bool check_path_tolerance(
+    const GoalContext & context, const std::vector<double> & reference_position,
+    const std::vector<double> & reference_velocity, ExecutionTrace & trace,
+    admittance_controller::FaultDetail & detail);
+  /// 跟随保护比较实际反馈与最后一次已写命令，不比较本周期候选。
+  bool check_following_protection(
+    const GoalContext & context, ExecutionTrace & trace,
+    admittance_controller::FaultDetail & detail);
+  /// 目标容差比较实际反馈与名义终点。
+  bool standard_goal_satisfied(
+    const GoalContext & context, ExecutionTrace & trace,
+    admittance_controller::FaultDetail & detail);
+  /// 项目收尾条件：最后已写命令接近终点且实际速度足够低。
+  bool completion_conditions_satisfied(
+    const GoalContext & context, ExecutionTrace & trace,
+    admittance_controller::FaultDetail & detail);
   /// 启动前的接管复核：状态、三个参数版本、速度来源与起点容差。
   admittance_controller::StopReason start_snapshot_matches(
     const GoalContext & context) const;

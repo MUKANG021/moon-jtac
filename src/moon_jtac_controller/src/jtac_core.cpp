@@ -33,6 +33,56 @@ bool finite_all(const std::vector<double> & values)
     });
 }
 
+int check_status_code(admittance_controller::CheckStatus status)
+{
+  switch (status)
+  {
+    case admittance_controller::CheckStatus::Pass:
+      return 1;
+    case admittance_controller::CheckStatus::ConstraintViolation:
+      return 2;
+    default:
+      return 3;
+  }
+}
+
+admittance_controller::StopReason status_reason(
+  admittance_controller::CheckStatus status,
+  admittance_controller::StopReason violation_reason)
+{
+  if (status == admittance_controller::CheckStatus::InputError)
+  {
+    return admittance_controller::StopReason::InvalidInput;
+  }
+  if (status == admittance_controller::CheckStatus::NotReady)
+  {
+    return admittance_controller::StopReason::ToleranceUnavailable;
+  }
+  return violation_reason;
+}
+
+void apply_check_result(
+  const ToleranceCheckResult & result,
+  admittance_controller::StopReason reason,
+  admittance_controller::FaultDetail & detail)
+{
+  detail = admittance_controller::FaultDetail{};
+  detail.reason = status_reason(result.status, reason);
+  detail.status = result.status;
+  detail.joint = result.joint;
+  detail.value = result.error;
+  detail.limit = result.limit;
+  detail.constraint = result.component;
+}
+
+void fill_trace_check(const ToleranceCheckResult & result, ExecutionTrace & trace)
+{
+  trace.check_joint = result.joint;
+  trace.check_component = static_cast<int32_t>(result.component);
+  trace.check_value = result.error;
+  trace.check_limit = result.limit;
+}
+
 bool resolve_stop_array(
   const std::vector<double> & source, std::vector<double> & target,
   size_t joint_count, double fallback, bool strictly_positive)
@@ -997,6 +1047,220 @@ bool JtacCore::sample_reference(
     sampled && finite_all(reference_positions_) &&
     finite_all(reference_velocities_) && finite_all(reference_accelerations_);
   return sampled;
+}
+
+bool JtacCore::check_path_tolerance(
+  const GoalContext & context, const std::vector<double> & reference_position,
+  const std::vector<double> & reference_velocity, ExecutionTrace & trace,
+  admittance_controller::FaultDetail & detail)
+{
+  detail = admittance_controller::FaultDetail{};
+  const size_t joint_count = joint_names_.size();
+  if (
+    context.tolerances.path.size() != joint_count ||
+    reference_position.size() != joint_count ||
+    reference_velocity.size() != joint_count ||
+    feedback_.size() != joint_count ||
+    position_error_buffer_.size() != joint_count ||
+    velocity_error_buffer_.size() != joint_count)
+  {
+    detail.reason = admittance_controller::StopReason::InvalidInput;
+    detail.status = admittance_controller::CheckStatus::InputError;
+    trace.path_check = 3;
+    return false;
+  }
+  if (!any_tolerance_enabled(context.tolerances.path))
+  {
+    trace.path_check = 0;
+    return true;
+  }
+  for (size_t joint = 0; joint < joint_count; ++joint)
+  {
+    position_error_buffer_[joint] = joint_error(
+      feedback_[joint] - reference_position[joint],
+      context.tolerances.path[joint].continuous);
+    velocity_error_buffer_[joint] =
+      actual_velocities_.size() == joint_count ?
+      actual_velocities_[joint] - reference_velocity[joint] : 0.0;
+  }
+  trace.path_error0 = position_error_buffer_[0];
+  const bool velocity_available =
+    velocity_source_ != VelocitySource::Unavailable &&
+    actual_velocities_.size() == joint_count;
+  const auto result = check_tolerances(
+    context.tolerances.path, position_error_buffer_,
+    velocity_available ? &velocity_error_buffer_ : nullptr,
+    admittance_controller::ConstraintType::PathPosition,
+    admittance_controller::ConstraintType::PathVelocity);
+  trace.path_check = check_status_code(result.status);
+  if (result.status == admittance_controller::CheckStatus::Pass)
+  {
+    return true;
+  }
+  apply_check_result(
+    result, admittance_controller::StopReason::PathToleranceViolation, detail);
+  fill_trace_check(result, trace);
+  return false;
+}
+
+bool JtacCore::check_following_protection(
+  const GoalContext & context, ExecutionTrace & trace,
+  admittance_controller::FaultDetail & detail)
+{
+  detail = admittance_controller::FaultDetail{};
+  const size_t joint_count = joint_names_.size();
+  if (
+    context.tolerances.following.size() != joint_count ||
+    last_written_positions_.size() != joint_count ||
+    feedback_.size() != joint_count ||
+    position_error_buffer_.size() != joint_count)
+  {
+    detail.reason = admittance_controller::StopReason::InvalidInput;
+    detail.status = admittance_controller::CheckStatus::InputError;
+    trace.following_check = 3;
+    return false;
+  }
+  if (!any_tolerance_enabled(context.tolerances.following))
+  {
+    trace.following_check = 0;
+    return true;
+  }
+  for (size_t joint = 0; joint < joint_count; ++joint)
+  {
+    position_error_buffer_[joint] = joint_error(
+      feedback_[joint] - last_written_positions_[joint],
+      context.tolerances.following[joint].continuous);
+  }
+  trace.following_error0 = position_error_buffer_[0];
+  const auto result = check_tolerances(
+    context.tolerances.following, position_error_buffer_, nullptr,
+    admittance_controller::ConstraintType::FollowingPosition,
+    admittance_controller::ConstraintType::None);
+  trace.following_check = check_status_code(result.status);
+  if (result.status == admittance_controller::CheckStatus::Pass)
+  {
+    return true;
+  }
+  apply_check_result(
+    result, admittance_controller::StopReason::FollowingError, detail);
+  fill_trace_check(result, trace);
+  return false;
+}
+
+bool JtacCore::standard_goal_satisfied(
+  const GoalContext & context, ExecutionTrace & trace,
+  admittance_controller::FaultDetail & detail)
+{
+  detail = admittance_controller::FaultDetail{};
+  const size_t joint_count = joint_names_.size();
+  if (
+    context.tolerances.goal.size() != joint_count ||
+    endpoint_positions_.size() != joint_count ||
+    endpoint_velocities_.size() != joint_count ||
+    feedback_.size() != joint_count ||
+    position_error_buffer_.size() != joint_count ||
+    velocity_error_buffer_.size() != joint_count)
+  {
+    detail.reason = admittance_controller::StopReason::InvalidInput;
+    detail.status = admittance_controller::CheckStatus::InputError;
+    trace.goal_check = 3;
+    return false;
+  }
+  if (!any_tolerance_enabled(context.tolerances.goal))
+  {
+    trace.goal_check = 0;
+    return true;
+  }
+  for (size_t joint = 0; joint < joint_count; ++joint)
+  {
+    position_error_buffer_[joint] = joint_error(
+      feedback_[joint] - endpoint_positions_[joint],
+      context.tolerances.goal[joint].continuous);
+    velocity_error_buffer_[joint] =
+      actual_velocities_.size() == joint_count ?
+      actual_velocities_[joint] - endpoint_velocities_[joint] : 0.0;
+  }
+  trace.goal_position_error = 0.0;
+  trace.goal_velocity_error = 0.0;
+  for (size_t joint = 0; joint < joint_count; ++joint)
+  {
+    trace.goal_position_error =
+      std::max(trace.goal_position_error, std::abs(position_error_buffer_[joint]));
+    trace.goal_velocity_error = std::max(
+      trace.goal_velocity_error,
+      actual_velocities_.size() == joint_count ?
+      std::abs(velocity_error_buffer_[joint]) : 0.0);
+  }
+  const bool velocity_available =
+    velocity_source_ != VelocitySource::Unavailable &&
+    actual_velocities_.size() == joint_count;
+  const auto result = check_tolerances(
+    context.tolerances.goal, position_error_buffer_,
+    velocity_available ? &velocity_error_buffer_ : nullptr,
+    admittance_controller::ConstraintType::GoalPosition,
+    admittance_controller::ConstraintType::GoalVelocity);
+  trace.goal_check = check_status_code(result.status);
+  if (result.status == admittance_controller::CheckStatus::Pass)
+  {
+    return true;
+  }
+  apply_check_result(
+    result, admittance_controller::StopReason::GoalToleranceViolation, detail);
+  fill_trace_check(result, trace);
+  trace.goal_worst_joint = result.joint;
+  return false;
+}
+
+bool JtacCore::completion_conditions_satisfied(
+  const GoalContext & context, ExecutionTrace & trace,
+  admittance_controller::FaultDetail & detail)
+{
+  detail = admittance_controller::FaultDetail{};
+  const size_t joint_count = joint_names_.size();
+  if (
+    context.tolerances.completion.size() != joint_count ||
+    endpoint_positions_.size() != joint_count ||
+    last_written_positions_.size() != joint_count ||
+    position_error_buffer_.size() != joint_count ||
+    velocity_error_buffer_.size() != joint_count)
+  {
+    detail.reason = admittance_controller::StopReason::InvalidInput;
+    detail.status = admittance_controller::CheckStatus::InputError;
+    trace.completion_check = 3;
+    return false;
+  }
+  if (!any_tolerance_enabled(context.tolerances.completion))
+  {
+    trace.completion_check = 0;
+    return true;
+  }
+  for (size_t joint = 0; joint < joint_count; ++joint)
+  {
+    position_error_buffer_[joint] = joint_error(
+      last_written_positions_[joint] - endpoint_positions_[joint],
+      context.tolerances.completion[joint].continuous);
+    velocity_error_buffer_[joint] =
+      actual_velocities_.size() == joint_count ?
+      actual_velocities_[joint] : 0.0;
+  }
+  const bool velocity_available =
+    velocity_source_ != VelocitySource::Unavailable &&
+    actual_velocities_.size() == joint_count;
+  const auto result = check_tolerances(
+    context.tolerances.completion, position_error_buffer_,
+    velocity_available ? &velocity_error_buffer_ : nullptr,
+    admittance_controller::ConstraintType::CompletionCommandPosition,
+    admittance_controller::ConstraintType::CompletionVelocity);
+  trace.completion_check = check_status_code(result.status);
+  if (result.status == admittance_controller::CheckStatus::Pass)
+  {
+    return true;
+  }
+  apply_check_result(
+    result, admittance_controller::StopReason::CompletionConditionNotSatisfied,
+    detail);
+  fill_trace_check(result, trace);
+  return false;
 }
 
 bool JtacCore::control_period_valid(double dt) const

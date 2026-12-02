@@ -1013,3 +1013,19 @@ wrapper: take_ready → receipt → ROS result → acknowledge(receipt) → core
   Action feedback 与话题发布/限频；这些格式化和发布逻辑不进入核心。
 - 候选拒绝事件仍在停止候选推进之前立即入队，保证事件中的候选值与最后成功
   写入命令不被后续停止周期覆盖。
+
+### 13.7 轨迹采样、保护与完成判断
+
+- `JtacCore::sample_reference()` 调用唯一一份 `TrajectorySampler`，写入核心参考
+  缓冲并维护加速度来源与有效性；首次采样 tau=0、段边界、末点和非有限输出
+  的语义不变。
+- `check_path_tolerance()`、`check_following_protection()`、
+  `standard_goal_satisfied()`、`completion_conditions_satisfied()` 已迁入核心：
+  - 路径容差比较实际反馈与名义参考；
+  - 跟随保护比较实际反馈与最后一次已写命令；
+  - 目标容差比较实际反馈与名义终点；
+  - 项目收尾条件比较最后已写命令与名义终点，并单独检查实际速度。
+- 速度来源不可用时，速度检查返回 `NotReady`/`ToleranceUnavailable`，不得用
+  零速度冒充有效测量。
+- 多项条件同时失败时的原因优先级仍由原 `update()` 代码块顺序决定；核心
+  只返回各自的结构化结果。

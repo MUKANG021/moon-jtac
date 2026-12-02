@@ -4753,6 +4753,69 @@ TEST(MoonJtacControllerTest, tolerance_checks_separate_goal_completion_and_follo
     detail.constraint, admittance_controller::ConstraintType::CompletionVelocity);
 }
 
+TEST(MoonJtacControllerTest, tolerance_checks_at_boundary_and_unavailable_velocity)
+{
+  MoonControllerRig rig;
+  ASSERT_TRUE(rig.setup());
+  ASSERT_TRUE(rig.controller.inject_running_goal());
+  auto * context = rig.controller.active_context_for_test();
+  ASSERT_NE(context, nullptr);
+
+  const std::vector<double> goal = {0.5, 0.6};
+  const std::vector<double> zero = {0.0, 0.0};
+  rig.controller.set_endpoint_for_test(goal, zero);
+  rig.controller.set_last_written_for_test(goal);
+  rig.controller.set_feedback_positions_for_test(goal);
+  rig.controller.set_actual_velocity_for_test(zero);
+  moon_jtac_controller::ExecutionTrace trace;
+  admittance_controller::FaultDetail detail;
+
+  // 容差边界包含等于：略小于限值通过，略大于限值拒绝。
+  rig.controller.set_feedback_positions_for_test({0.505, 0.6});
+  EXPECT_TRUE(rig.controller.standard_goal_for_test(*context, trace, detail));
+  rig.controller.set_feedback_positions_for_test({0.51001, 0.6});
+  EXPECT_FALSE(rig.controller.standard_goal_for_test(*context, trace, detail));
+  EXPECT_EQ(detail.joint, 0);
+  EXPECT_EQ(
+    detail.constraint, admittance_controller::ConstraintType::GoalPosition);
+
+  // 路径容差比较名义参考：0.1 恰好通过，略超即拒绝并给出关节/分量。
+  rig.controller.set_feedback_positions_for_test({0.5, 0.2});
+  std::vector<double> reference = {0.6, 0.2};
+  const std::vector<double> reference_velocity = {0.0, 0.0};
+  EXPECT_TRUE(
+    rig.controller.path_for_test(
+      *context, reference, reference_velocity, trace, detail));
+  reference[0] = 0.60001;
+  EXPECT_FALSE(
+    rig.controller.path_for_test(
+      *context, reference, reference_velocity, trace, detail));
+  EXPECT_EQ(detail.joint, 0);
+  EXPECT_EQ(
+    detail.constraint, admittance_controller::ConstraintType::PathPosition);
+  EXPECT_EQ(trace.check_joint, 0);
+
+  // 速度不可用：不以零冒充有效速度。目标/收尾的速度容差返回 NotReady，
+  // 而不是把未知速度当作零误差通过。
+  rig.controller.set_feedback_positions_for_test(goal);
+  rig.controller.set_actual_velocity_for_test(
+    {100.0, 100.0}, moon_jtac_controller::VelocitySource::Unavailable);
+  EXPECT_FALSE(rig.controller.standard_goal_for_test(*context, trace, detail));
+  EXPECT_EQ(
+    detail.status, admittance_controller::CheckStatus::NotReady);
+  EXPECT_EQ(
+    detail.reason,
+    admittance_controller::StopReason::ToleranceUnavailable);
+  EXPECT_FALSE(rig.controller.completion_for_test(*context, trace, detail));
+  EXPECT_EQ(
+    detail.status, admittance_controller::CheckStatus::NotReady);
+  // 路径默认只启用位置检查；速度不可用不影响位置边界结果。
+  rig.controller.set_feedback_positions_for_test({0.5, 0.2});
+  EXPECT_TRUE(
+    rig.controller.path_for_test(
+      *context, {0.5, 0.2}, reference_velocity, trace, detail));
+}
+
 TEST(MoonJtacControllerTest, path_tolerance_violation_stops_without_accepting_candidate)
 {
   MoonControllerRig rig;

@@ -2439,273 +2439,34 @@ bool MoonJtacController::prepare_endpoint_candidate(
   return prepare_normal_candidate(period, trace, detail);
 }
 
-namespace
-{
-int check_status_code(admittance_controller::CheckStatus status)
-{
-  switch (status)
-  {
-    case admittance_controller::CheckStatus::Pass:
-      return 1;
-    case admittance_controller::CheckStatus::ConstraintViolation:
-      return 2;
-    default:
-      return 3;
-  }
-}
-
-admittance_controller::StopReason status_reason(
-  admittance_controller::CheckStatus status,
-  admittance_controller::StopReason violation_reason)
-{
-  if (status == admittance_controller::CheckStatus::InputError)
-  {
-    return admittance_controller::StopReason::InvalidInput;
-  }
-  if (status == admittance_controller::CheckStatus::NotReady)
-  {
-    return admittance_controller::StopReason::ToleranceUnavailable;
-  }
-  return violation_reason;
-}
-
-void apply_check_result(
-  const ToleranceCheckResult & result,
-  admittance_controller::StopReason reason,
-  admittance_controller::FaultDetail & detail)
-{
-  detail = admittance_controller::FaultDetail{};
-  detail.reason = status_reason(result.status, reason);
-  detail.status = result.status;
-  detail.joint = result.joint;
-  detail.value = result.error;
-  detail.limit = result.limit;
-  detail.constraint = result.component;
-}
-
-void fill_trace_check(const ToleranceCheckResult & result, ExecutionTrace & trace)
-{
-  trace.check_joint = result.joint;
-  trace.check_component = static_cast<int32_t>(result.component);
-  trace.check_value = result.error;
-  trace.check_limit = result.limit;
-}
-}  // namespace
-
 bool MoonJtacController::check_path_tolerance(
   const GoalContext & context, const std::vector<double> & reference_position,
   const std::vector<double> & reference_velocity, ExecutionTrace & trace,
   admittance_controller::FaultDetail & detail)
 {
-  detail = admittance_controller::FaultDetail{};
-  const size_t joint_count = joint_names_.size();
-  if (
-    context.tolerances.path.size() != joint_count ||
-    reference_position.size() != joint_count ||
-    reference_velocity.size() != joint_count || core_.feedback_.size() != joint_count ||
-    core_.position_error_buffer_.size() != joint_count ||
-    core_.velocity_error_buffer_.size() != joint_count)
-  {
-    detail.reason = admittance_controller::StopReason::InvalidInput;
-    detail.status = admittance_controller::CheckStatus::InputError;
-    trace.path_check = 3;
-    return false;
-  }
-  if (!any_tolerance_enabled(context.tolerances.path))
-  {
-    trace.path_check = 0;
-    return true;
-  }
-  for (size_t joint = 0; joint < joint_count; ++joint)
-  {
-    core_.position_error_buffer_[joint] = joint_error(
-      core_.feedback_[joint] - reference_position[joint],
-      context.tolerances.path[joint].continuous);
-    core_.velocity_error_buffer_[joint] =
-      core_.actual_velocities_.size() == joint_count
-        ? core_.actual_velocities_[joint] - reference_velocity[joint]
-        : 0.0;
-  }
-  trace.path_error0 = core_.position_error_buffer_[0];
-  const bool velocity_available =
-    core_.velocity_source_ != VelocitySource::Unavailable &&
-    core_.actual_velocities_.size() == joint_count;
-  const auto result = check_tolerances(
-    context.tolerances.path, core_.position_error_buffer_,
-    velocity_available ? &core_.velocity_error_buffer_ : nullptr,
-    admittance_controller::ConstraintType::PathPosition,
-    admittance_controller::ConstraintType::PathVelocity);
-  trace.path_check = check_status_code(result.status);
-  if (result.status == admittance_controller::CheckStatus::Pass)
-  {
-    return true;
-  }
-  apply_check_result(
-    result, admittance_controller::StopReason::PathToleranceViolation, detail);
-  fill_trace_check(result, trace);
-  return false;
+  return core_.check_path_tolerance(
+    context, reference_position, reference_velocity, trace, detail);
 }
 
 bool MoonJtacController::check_following_protection(
   const GoalContext & context, ExecutionTrace & trace,
   admittance_controller::FaultDetail & detail)
 {
-  detail = admittance_controller::FaultDetail{};
-  const size_t joint_count = joint_names_.size();
-  if (
-    context.tolerances.following.size() != joint_count ||
-    core_.last_written_positions_.size() != joint_count || core_.feedback_.size() != joint_count ||
-    core_.position_error_buffer_.size() != joint_count)
-  {
-    detail.reason = admittance_controller::StopReason::InvalidInput;
-    detail.status = admittance_controller::CheckStatus::InputError;
-    trace.following_check = 3;
-    return false;
-  }
-  if (!any_tolerance_enabled(context.tolerances.following))
-  {
-    trace.following_check = 0;
-    return true;
-  }
-  for (size_t joint = 0; joint < joint_count; ++joint)
-  {
-    // 与反馈时间对应的命令是上一周期已经写入的命令，不是本周期候选。
-    core_.position_error_buffer_[joint] = joint_error(
-      core_.feedback_[joint] - core_.last_written_positions_[joint],
-      context.tolerances.following[joint].continuous);
-  }
-  trace.following_error0 = core_.position_error_buffer_[0];
-  const auto result = check_tolerances(
-    context.tolerances.following, core_.position_error_buffer_, nullptr,
-    admittance_controller::ConstraintType::FollowingPosition,
-    admittance_controller::ConstraintType::None);
-  trace.following_check = check_status_code(result.status);
-  if (result.status == admittance_controller::CheckStatus::Pass)
-  {
-    return true;
-  }
-  apply_check_result(
-    result, admittance_controller::StopReason::FollowingError, detail);
-  fill_trace_check(result, trace);
-  return false;
+  return core_.check_following_protection(context, trace, detail);
 }
 
 bool MoonJtacController::standard_goal_satisfied(
   const GoalContext & context, ExecutionTrace & trace,
   admittance_controller::FaultDetail & detail)
 {
-  detail = admittance_controller::FaultDetail{};
-  const size_t joint_count = joint_names_.size();
-  if (
-    context.tolerances.goal.size() != joint_count ||
-    core_.endpoint_positions_.size() != joint_count ||
-    core_.endpoint_velocities_.size() != joint_count || core_.feedback_.size() != joint_count ||
-    core_.position_error_buffer_.size() != joint_count ||
-    core_.velocity_error_buffer_.size() != joint_count)
-  {
-    detail.reason = admittance_controller::StopReason::InvalidInput;
-    detail.status = admittance_controller::CheckStatus::InputError;
-    trace.goal_check = 3;
-    return false;
-  }
-  if (!any_tolerance_enabled(context.tolerances.goal))
-  {
-    trace.goal_check = 0;
-    return true;
-  }
-  for (size_t joint = 0; joint < joint_count; ++joint)
-  {
-    core_.position_error_buffer_[joint] = joint_error(
-      core_.feedback_[joint] - core_.endpoint_positions_[joint],
-      context.tolerances.goal[joint].continuous);
-    core_.velocity_error_buffer_[joint] =
-      core_.actual_velocities_.size() == joint_count
-        ? core_.actual_velocities_[joint] - core_.endpoint_velocities_[joint]
-        : 0.0;
-  }
-  trace.goal_position_error = 0.0;
-  trace.goal_velocity_error = 0.0;
-  for (size_t joint = 0; joint < joint_count; ++joint)
-  {
-    trace.goal_position_error =
-      std::max(trace.goal_position_error, std::abs(core_.position_error_buffer_[joint]));
-    trace.goal_velocity_error = std::max(
-      trace.goal_velocity_error,
-      core_.actual_velocities_.size() == joint_count
-        ? std::abs(core_.velocity_error_buffer_[joint])
-        : 0.0);
-  }
-  const bool velocity_available =
-    core_.velocity_source_ != VelocitySource::Unavailable &&
-    core_.actual_velocities_.size() == joint_count;
-  const auto result = check_tolerances(
-    context.tolerances.goal, core_.position_error_buffer_,
-    velocity_available ? &core_.velocity_error_buffer_ : nullptr,
-    admittance_controller::ConstraintType::GoalPosition,
-    admittance_controller::ConstraintType::GoalVelocity);
-  trace.goal_check = check_status_code(result.status);
-  if (result.status == admittance_controller::CheckStatus::Pass)
-  {
-    return true;
-  }
-  apply_check_result(
-    result, admittance_controller::StopReason::GoalToleranceViolation, detail);
-  fill_trace_check(result, trace);
-  trace.goal_worst_joint = result.joint;
-  return false;
+  return core_.standard_goal_satisfied(context, trace, detail);
 }
 
 bool MoonJtacController::completion_conditions_satisfied(
   const GoalContext & context, ExecutionTrace & trace,
   admittance_controller::FaultDetail & detail)
 {
-  detail = admittance_controller::FaultDetail{};
-  const size_t joint_count = joint_names_.size();
-  if (
-    context.tolerances.completion.size() != joint_count ||
-    core_.endpoint_positions_.size() != joint_count ||
-    core_.last_written_positions_.size() != joint_count ||
-    core_.position_error_buffer_.size() != joint_count ||
-    core_.velocity_error_buffer_.size() != joint_count)
-  {
-    detail.reason = admittance_controller::StopReason::InvalidInput;
-    detail.status = admittance_controller::CheckStatus::InputError;
-    trace.completion_check = 3;
-    return false;
-  }
-  if (!any_tolerance_enabled(context.tolerances.completion))
-  {
-    trace.completion_check = 0;
-    return true;
-  }
-  for (size_t joint = 0; joint < joint_count; ++joint)
-  {
-    // 项目附加条件：停止点（最后已写命令）必须落在名义终点附近；
-    // 实际速度必须足够低，不能因为“目标位置满足”就视为已经停止。
-    core_.position_error_buffer_[joint] = joint_error(
-      core_.last_written_positions_[joint] - core_.endpoint_positions_[joint],
-      context.tolerances.completion[joint].continuous);
-    core_.velocity_error_buffer_[joint] =
-      core_.actual_velocities_.size() == joint_count ? core_.actual_velocities_[joint] : 0.0;
-  }
-  const bool velocity_available =
-    core_.velocity_source_ != VelocitySource::Unavailable &&
-    core_.actual_velocities_.size() == joint_count;
-  const auto result = check_tolerances(
-    context.tolerances.completion, core_.position_error_buffer_,
-    velocity_available ? &core_.velocity_error_buffer_ : nullptr,
-    admittance_controller::ConstraintType::CompletionCommandPosition,
-    admittance_controller::ConstraintType::CompletionVelocity);
-  trace.completion_check = check_status_code(result.status);
-  if (result.status == admittance_controller::CheckStatus::Pass)
-  {
-    return true;
-  }
-  apply_check_result(
-    result, admittance_controller::StopReason::CompletionConditionNotSatisfied,
-    detail);
-  fill_trace_check(result, trace);
-  return false;
+  return core_.completion_conditions_satisfied(context, trace, detail);
 }
 
 MoonJtacController::EndpointWaitLimit MoonJtacController::endpoint_wait_limit(

@@ -1,0 +1,8 @@
+# 9.6b 保护与完成判断的依赖说明
+
+- 四项判断复用现有纯 `trajectory_tolerances` 的 `check_tolerances` 与
+  `joint_error`，没有复制容差算法。
+- 检查辅助函数（状态码、故障详情、trace 字段）移入 `jtac_core.cpp` 的
+  匿名命名空间；控制器同名方法只委托核心。
+- 使用核心预分配误差缓冲，不新增分配、容器或字符串。
+- 未新增源文件、CMake 目标、ROS 依赖或第三方库。
