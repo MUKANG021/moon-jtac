@@ -3089,9 +3089,10 @@ void MoonJtacController::deliver_goal_results()
 
 void MoonJtacController::deliver_goal_results_locked()
 {
-  size_t slot = GoalLedger::kInvalidSlot;
-  while (core_.goal_ledger_.take_ready(slot))
+  GoalLedger::ResultReceipt receipt;
+  while (core_.goal_ledger_.take_ready(receipt))
   {
+    const size_t slot = receipt.slot;
     const bool was_active = core_.goal_ledger_.active_slot() == slot;
     std::shared_ptr<GoalHandle> handle = goal_handles_[slot];
     const auto * context = core_.goal_ledger_.context(slot);
@@ -3101,60 +3102,82 @@ void MoonJtacController::deliver_goal_results_locked()
       RCLCPP_ERROR(
         get_node()->get_logger(), "目标结果缺少 handle 或上下文，槽位 %zu，保留待发送",
         slot);
-      core_.goal_ledger_.requeue(slot);
+      core_.goal_ledger_.requeue(receipt);
       break;
     }
 
-    // 终态发送前确保 final 反馈已经交付；即使周期发布被限频或延迟，
-    // 这里也按槽位独立锁存补发一次。
-    publish_final_feedback_locked(slot);
+    // 终态发送前先构造结果；准备阶段（final 反馈补发、结果分配、错误字符串）
+    // 的任何异常都必须把本次领取放回待发送，不能把槽位永久留在 Delivering。
+    std::shared_ptr<FollowJointTrajectory::Result> result;
+    try
+    {
+      // 终态发送前确保 final 反馈已经交付；即使周期发布被限频或延迟，
+      // 这里也按槽位独立锁存补发一次。
+      publish_final_feedback_locked(slot);
 
-    auto result = std::make_shared<FollowJointTrajectory::Result>();
-    const auto mapping = map_action_result(
-      context->outcome, context->original_reason, context->stop_failure_reason);
-    result->error_code = mapping.error_code;
+      result = std::make_shared<FollowJointTrajectory::Result>();
+      const auto mapping = map_action_result(
+        context->outcome, context->original_reason, context->stop_failure_reason);
+      result->error_code = mapping.error_code;
 
-    if (context->outcome == GoalOutcome::Succeeded)
-    {
-      result->error_string = "succeeded";
+      if (context->outcome == GoalOutcome::Succeeded)
+      {
+        result->error_string = "succeeded";
+      }
+      else if (context->outcome == GoalOutcome::Cancelled)
+      {
+        // 终态 CANCELED 与 error_code 分离：取消是正常终态，code 为 0。
+        result->error_string = "cancelled";
+      }
+      else
+      {
+        result->error_string = std::string("aborted; code=") + mapping.code_name;
+        if (context->original_reason != admittance_controller::StopReason::None)
+        {
+          result->error_string += std::string("; task=") + stop_reason_name(
+            static_cast<int>(context->original_reason));
+        }
+        if (context->stop_failure_reason != admittance_controller::StopReason::None)
+        {
+          result->error_string += std::string("; stop=") + stop_reason_name(
+            static_cast<int>(context->stop_failure_reason));
+        }
+        const auto & detail = context->result_detail;
+        if (detail.joint >= 0 &&
+            static_cast<size_t>(detail.joint) < joint_names_.size())
+        {
+          result->error_string += "; joint=" + joint_names_[detail.joint] +
+            " error=" + std::to_string(detail.value) +
+            " limit=" + std::to_string(detail.limit);
+        }
+        const auto & stop_detail = context->stop_failure_detail;
+        if (stop_detail.joint >= 0 &&
+            static_cast<size_t>(stop_detail.joint) < joint_names_.size())
+        {
+          result->error_string += "; stop_joint=" + joint_names_[stop_detail.joint] +
+            " stop_error=" + std::to_string(stop_detail.value);
+        }
+        if (mapping.stop_unconfirmed)
+        {
+          result->error_string += "; stop not confirmed";
+        }
+      }
     }
-    else if (context->outcome == GoalOutcome::Cancelled)
+    catch (const std::exception & exception)
     {
-      // 终态 CANCELED 与 error_code 分离：取消是正常终态，code 为 0。
-      result->error_string = "cancelled";
+      RCLCPP_ERROR(
+        get_node()->get_logger(),
+        "目标结果准备失败，保留待发送: 槽位 %zu, %s", slot, exception.what());
+      core_.goal_ledger_.requeue(receipt);
+      break;
     }
-    else
+    catch (...)
     {
-      result->error_string = std::string("aborted; code=") + mapping.code_name;
-      if (context->original_reason != admittance_controller::StopReason::None)
-      {
-        result->error_string += std::string("; task=") + stop_reason_name(
-          static_cast<int>(context->original_reason));
-      }
-      if (context->stop_failure_reason != admittance_controller::StopReason::None)
-      {
-        result->error_string += std::string("; stop=") + stop_reason_name(
-          static_cast<int>(context->stop_failure_reason));
-      }
-      const auto & detail = context->result_detail;
-      if (detail.joint >= 0 &&
-          static_cast<size_t>(detail.joint) < joint_names_.size())
-      {
-        result->error_string += "; joint=" + joint_names_[detail.joint] +
-          " error=" + std::to_string(detail.value) +
-          " limit=" + std::to_string(detail.limit);
-      }
-      const auto & stop_detail = context->stop_failure_detail;
-      if (stop_detail.joint >= 0 &&
-          static_cast<size_t>(stop_detail.joint) < joint_names_.size())
-      {
-        result->error_string += "; stop_joint=" + joint_names_[stop_detail.joint] +
-          " stop_error=" + std::to_string(stop_detail.value);
-      }
-      if (mapping.stop_unconfirmed)
-      {
-        result->error_string += "; stop not confirmed";
-      }
+      RCLCPP_ERROR(
+        get_node()->get_logger(),
+        "目标结果准备发生未知异常，保留待发送: 槽位 %zu", slot);
+      core_.goal_ledger_.requeue(receipt);
+      break;
     }
 
     // 每个已接受目标只允许一次终态调用。若发送抛出异常：
@@ -3185,7 +3208,7 @@ void MoonJtacController::deliver_goal_results_locked()
         RCLCPP_ERROR(
           get_node()->get_logger(),
           "目标结果发送失败，保留待发送: 槽位 %zu, %s", slot, exception.what());
-        core_.goal_ledger_.requeue(slot);
+        core_.goal_ledger_.requeue(receipt);
         break;
       }
       // 终态已不可逆地生效，重复发送会产生第二个终态；只记录并回收。
@@ -3198,13 +3221,13 @@ void MoonJtacController::deliver_goal_results_locked()
 
     if (!send_complete)
     {
-      core_.goal_ledger_.requeue(slot);
+      core_.goal_ledger_.requeue(receipt);
       break;
     }
 
-    // 结果发布后再回收目标资源；只有核心确认该槽位仍处于 Delivering 时
-    // 才释放。释放后槽位才允许接收下一目标。
-    if (!core_.goal_ledger_.acknowledge_result(slot))
+    // 结果发布后再回收目标资源；只有核心确认本次领取凭据仍有效时才释放。
+    // 释放后槽位才允许接收下一目标；旧确认不能作用到已复用的槽位。
+    if (!core_.goal_ledger_.acknowledge_result(receipt))
     {
       RCLCPP_ERROR(
         get_node()->get_logger(),
@@ -4111,11 +4134,22 @@ void MoonJtacController::handle_accepted(const std::shared_ptr<GoalHandle> goal_
     }
     return;
   }
-  // 预留资源在 accepted 阶段转换为正式目标；失败时必须释放。
+  // 预留资源在 accepted 阶段转换为正式目标；失败时必须撤销。
+  // 撤销按目标身份校验，避免把已复用槽位上的其它目标误回收。
   core_.reserved_goal_slot_ = GoalLedger::kInvalidSlot;
-  const auto release_reservation = [this, slot]() {
+  const uint64_t reservation_goal_id = context->goal_id;
+  const uint64_t reservation_generation = context->execution_generation;
+  const auto release_reservation =
+    [this, slot, reservation_goal_id, reservation_generation]() {
       goal_handles_[slot].reset();
-      core_.goal_ledger_.release(slot);
+      if (
+        !core_.goal_ledger_.cancel_reservation(
+          slot, reservation_goal_id, reservation_generation))
+      {
+        RCLCPP_ERROR(
+          get_node()->get_logger(),
+          "accepted 阶段撤销预留失败，槽位 %zu 身份不符或结果已决定", slot);
+      }
       core_.goal_active_.store(false);
     };
 
@@ -4369,7 +4403,7 @@ controller_interface::return_type MoonJtacController::update(
   UpdateTimingGuard timing_guard(*this, dt);
 
   // 本周期可能访问当前目标及待接管目标的上下文；两者都在读取前登记，
-  // 非实时 release() 必须等待本周期结束才能清空/复用对应槽位。
+  // 非实时回收必须等待本周期结束才能清空/复用对应槽位。
   // 所有返回路径都由 RAII 退出登记。
   RtSlotGuard rt_slot_guard(core_.goal_ledger_);
   rt_slot_guard.enter(core_.current_goal_slot_);

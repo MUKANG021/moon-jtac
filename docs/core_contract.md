@@ -488,7 +488,8 @@ struct GoalResult
 - 结果内容由核心决定一次，之后只读；任务原因与停止失败原因分开保存。
 - 核心只返回领域结果，不返回 ROS `error_code`。Action 标准码/项目码映射在 ROS 层，
   映射表属于第 10 步，不进入核心。
-- 结果被非实时消费者领取后进入 `Delivering`；发送成功才确认释放；发送失败可回退为待发送。
+- 结果被非实时消费者领取后进入 `Delivering` 并返回领取凭据；发送成功必须用
+  同一凭据确认释放；发送失败可用同一凭据回退为待发送。
 
 ### 3.9 `ControllerEvent` 与周期快照
 
@@ -595,6 +596,16 @@ final 反馈或配置；结果确认后再调用一次才完成资源清理。�
 按 Goal UUID 在账本中找到停用/清理前已记录的终态，绑定 handle 后交给同一发送
 通道，不把非 Active 槽位当作过期预留。`GoalLedger::reset()` 在清空前等待所有
 槽位的实时访问计数归零，不以强制清零代替等待。
+
+**第 8 步补充（二）：结果领取凭据**：`take_ready()` 返回
+`ResultReceipt{slot, goal_id, execution_generation, delivery_sequence}`；
+`requeue()/acknowledge_result()` 必须携带同一凭据并全部匹配，槽位号不再单独
+代表目标。每次领取（含同一目标重试）都分配新的、只增不减的
+`delivery_sequence`，`reset()` 也不回退，因此槽位复用或生命周期复位不会让旧
+凭据命中新目标/新尝试。无条件回收收敛为私有方法；`cancel_reservation()` 只
+用于撤销结果未决定、且目标 ID/代次匹配的预留，结果槽位只能经送达确认回收。
+发送循环为每次尝试保存凭据，结果准备或发送失败/异常时用同一凭据重排，
+成功用它确认；只有确认成功才释放 handle 与 final 快照。
 
 ---
 
@@ -761,10 +772,13 @@ Ft/Tip/Control/Cog/WorldBase；`KinematicsModel` 继承现有
 ### 7.4 结果领取/确认
 
 - 调用方：非实时发送线程/定时器；与目标回调共享非实时串行化锁。
-- 流程：领取已决定结果 → `Delivering` → ROS 发送 → 成功后确认释放；
-  发送失败可回退待发送，不得静默丢弃终态。
+- 流程：领取已决定结果（返回 `ResultReceipt`）→ `Delivering` → ROS 发送 →
+  成功后用同一凭据确认释放；发送失败用同一凭据回退待发送，不得静默丢弃终态。
+- 槽位号只是存储位置；确认/重排必须匹配槽位、目标 ID、执行代次和本次领取序号。
+  领取序号只增不减，生命周期复位也不回退。
 - 释放前等待 RT 访问计数归零；不得在 RT 仍持有上下文指针时清空/复用槽位。
-- 结果决定只发生一次；重复领取/发送不得产生第二个终态。
+- 结果决定只发生一次；重复领取/发送不得产生第二个终态。旧凭据不得回收槽位
+  复用后的新目标，也不得影响同一目标的新领取尝试。
 
 ---
 
@@ -834,7 +848,7 @@ core:    publish cycle snapshot/events（定长）
 wrapper: cancel handle → token/cancel request
 core:    非实时校验身份/阶段 → 发布 cancel token
 RT:      消费 token → 多周期停止 → 反馈确认 → 决定 GoalResult
-wrapper: take_ready → ROS result → ack_result → core release（等待 RT 退出）
+wrapper: take_ready → receipt → ROS result → acknowledge(receipt) → core release（等待 RT 退出）
 ```
 
 ---

@@ -45,6 +45,7 @@ void GoalLedger::reset()
   active_slot_.store(-1, std::memory_order_release);
   for (size_t slot = 0; slot < entries_.size(); ++slot)
   {
+    entries_[slot].delivery_sequence.store(0, std::memory_order_release);
     entries_[slot].context = GoalContext{};
     store_state(entries_[slot], SlotState::Free);
   }
@@ -324,7 +325,7 @@ bool GoalLedger::finish_with_stop_failure(
   return true;
 }
 
-bool GoalLedger::take_ready(size_t & slot)
+bool GoalLedger::take_ready(ResultReceipt & receipt)
 {
   for (size_t candidate = 0; candidate < entries_.size(); ++candidate)
   {
@@ -333,25 +334,76 @@ bool GoalLedger::take_ready(size_t & slot)
     if (entry.state.compare_exchange_strong(
           expected, static_cast<uint32_t>(SlotState::Delivering), std::memory_order_acq_rel))
     {
-      slot = candidate;
+      // 每次领取（含同一目标的重试）都分配新序号，旧领取凭据随即失效。
+      const uint64_t sequence =
+        next_delivery_sequence_.fetch_add(1, std::memory_order_acq_rel);
+      entry.delivery_sequence.store(sequence, std::memory_order_release);
+      receipt.slot = candidate;
+      receipt.goal_id = entry.context.goal_id;
+      receipt.execution_generation = entry.context.execution_generation;
+      receipt.delivery_sequence = sequence;
       return true;
     }
   }
   return false;
 }
 
-void GoalLedger::requeue(size_t slot)
+bool GoalLedger::receipt_matches(const ResultReceipt & receipt) const
 {
-  if (slot >= entries_.size())
+  if (
+    receipt.slot >= entries_.size() || receipt.delivery_sequence == 0)
   {
-    return;
+    return false;
+  }
+  const auto & entry = entries_[receipt.slot];
+  if (load_state(entry) != SlotState::Delivering)
+  {
+    return false;
+  }
+  if (entry.delivery_sequence.load(std::memory_order_acquire) != receipt.delivery_sequence)
+  {
+    return false;
+  }
+  return entry.context.goal_id == receipt.goal_id &&
+         entry.context.execution_generation == receipt.execution_generation;
+}
+
+bool GoalLedger::requeue(const ResultReceipt & receipt)
+{
+  if (!receipt_matches(receipt))
+  {
+    return false;
   }
   uint32_t expected = static_cast<uint32_t>(SlotState::Delivering);
-  entries_[slot].state.compare_exchange_strong(
+  return entries_[receipt.slot].state.compare_exchange_strong(
     expected, static_cast<uint32_t>(SlotState::ResultReady), std::memory_order_acq_rel);
 }
 
-void GoalLedger::release(size_t slot)
+bool GoalLedger::cancel_reservation(
+  size_t slot, uint64_t goal_id, uint64_t execution_generation)
+{
+  if (slot >= entries_.size())
+  {
+    return false;
+  }
+  auto & entry = entries_[slot];
+  if (load_state(entry) != SlotState::Active)
+  {
+    return false;
+  }
+  // 身份不匹配说明槽位已经复用或调用方持有旧目标；不能回收当前目标。
+  if (
+    entry.context.goal_id != goal_id ||
+    entry.context.execution_generation != execution_generation ||
+    entry.context.result_decided())
+  {
+    return false;
+  }
+  discard_slot(slot);
+  return true;
+}
+
+void GoalLedger::discard_slot(size_t slot)
 {
   if (slot >= entries_.size())
   {
@@ -367,17 +419,18 @@ void GoalLedger::release(size_t slot)
   int32_t expected = static_cast<int32_t>(slot);
   active_slot_.compare_exchange_strong(
     expected, -1, std::memory_order_acq_rel);
+  entries_[slot].delivery_sequence.store(0, std::memory_order_release);
   entries_[slot].context = GoalContext{};
   store_state(entries_[slot], SlotState::Free);
 }
 
-bool GoalLedger::acknowledge_result(size_t slot)
+bool GoalLedger::acknowledge_result(const ResultReceipt & receipt)
 {
-  if (slot >= entries_.size() || load_state(entries_[slot]) != SlotState::Delivering)
+  if (!receipt_matches(receipt))
   {
     return false;
   }
-  release(slot);
+  discard_slot(receipt.slot);
   return true;
 }
 

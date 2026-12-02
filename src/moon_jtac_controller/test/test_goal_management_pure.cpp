@@ -21,6 +21,7 @@
 #include <atomic>
 #include <cstdint>
 #include <limits>
+#include <mutex>
 #include <thread>
 #include <vector>
 
@@ -248,14 +249,18 @@ TEST(GoalLedgerManagementTest, acknowledge_requires_taken_result_and_is_idempote
   GoalLedger ledger;
   const size_t slot = ledger.admit(make_context(1, 10));
   ASSERT_NE(slot, GoalLedger::kInvalidSlot);
-  EXPECT_FALSE(ledger.acknowledge_result(slot));
+  // 没有领取就没有有效凭据；空凭据不能回收任何槽位。
+  EXPECT_FALSE(ledger.acknowledge_result(GoalLedger::ResultReceipt{}));
   ASSERT_TRUE(ledger.start(slot));
   ASSERT_TRUE(ledger.finish(slot, GoalOutcome::Aborted, StopReason::NumericalFailure));
-  size_t taken = GoalLedger::kInvalidSlot;
-  ASSERT_TRUE(ledger.take_ready(taken));
-  EXPECT_EQ(taken, slot);
-  EXPECT_TRUE(ledger.acknowledge_result(slot));
-  EXPECT_FALSE(ledger.acknowledge_result(slot));
+  GoalLedger::ResultReceipt receipt;
+  ASSERT_TRUE(ledger.take_ready(receipt));
+  EXPECT_EQ(receipt.slot, slot);
+  EXPECT_EQ(receipt.goal_id, 1u);
+  EXPECT_EQ(receipt.execution_generation, 10u);
+  EXPECT_NE(receipt.delivery_sequence, 0u);
+  EXPECT_TRUE(ledger.acknowledge_result(receipt));
+  EXPECT_FALSE(ledger.acknowledge_result(receipt));
 }
 
 TEST(GoalLedgerManagementTest, result_delivery_does_not_hold_motion_output)
@@ -275,10 +280,10 @@ TEST(GoalLedgerManagementTest, result_delivery_does_not_hold_motion_output)
   EXPECT_TRUE(ledger.has_active_goal());
   EXPECT_TRUE(ledger.matches_active(2, 20));
 
-  size_t taken = GoalLedger::kInvalidSlot;
-  ASSERT_TRUE(ledger.take_ready(taken));
-  EXPECT_EQ(taken, first);
-  EXPECT_TRUE(ledger.acknowledge_result(taken));
+  GoalLedger::ResultReceipt receipt;
+  ASSERT_TRUE(ledger.take_ready(receipt));
+  EXPECT_EQ(receipt.slot, first);
+  EXPECT_TRUE(ledger.acknowledge_result(receipt));
   EXPECT_TRUE(ledger.is_active(second));
   EXPECT_EQ(ledger.context(second)->goal_id, 2u);
 }
@@ -305,9 +310,9 @@ TEST(GoalLedgerManagementTest, full_result_slots_reject_next_admission)
     ledger.admit(make_context(99, 990)), GoalLedger::kInvalidSlot);
 
   // 释放一个结果后，相同槽位可以再次接收目标。
-  size_t taken = GoalLedger::kInvalidSlot;
-  ASSERT_TRUE(ledger.take_ready(taken));
-  ASSERT_TRUE(ledger.acknowledge_result(taken));
+  GoalLedger::ResultReceipt receipt;
+  ASSERT_TRUE(ledger.take_ready(receipt));
+  ASSERT_TRUE(ledger.acknowledge_result(receipt));
   EXPECT_TRUE(ledger.has_free_slot());
   EXPECT_NE(ledger.admit(make_context(100, 1000)), GoalLedger::kInvalidSlot);
 }
@@ -319,13 +324,14 @@ TEST(GoalLedgerManagementTest, realtime_access_blocks_release_but_not_result_tak
   ASSERT_NE(slot, GoalLedger::kInvalidSlot);
   ASSERT_TRUE(ledger.start(slot));
   ASSERT_TRUE(ledger.finish(slot, GoalOutcome::Succeeded, StopReason::None));
-  ASSERT_TRUE(ledger.take_ready(slot));
+  GoalLedger::ResultReceipt receipt;
+  ASSERT_TRUE(ledger.take_ready(receipt));
 
   ledger.rt_enter(slot);
   std::atomic<bool> released{false};
-  std::thread releaser([&ledger, slot, &released]() {
+  std::thread releaser([&ledger, receipt, &released]() {
       released.store(
-        ledger.acknowledge_result(slot), std::memory_order_release);
+        ledger.acknowledge_result(receipt), std::memory_order_release);
     });
   for (int attempt = 0; attempt < 50 && !released.load(std::memory_order_acquire);
     ++attempt)
@@ -338,6 +344,140 @@ TEST(GoalLedgerManagementTest, realtime_access_blocks_release_but_not_result_tak
   releaser.join();
   EXPECT_TRUE(released.load(std::memory_order_acquire));
   EXPECT_FALSE(ledger.is_ready(slot));
+}
+
+TEST(GoalLedgerManagementTest, stale_acknowledge_does_not_release_reused_slot)
+{
+  GoalLedger ledger;
+  const size_t slot = ledger.admit(make_context(1, 10, 1));
+  ASSERT_NE(slot, GoalLedger::kInvalidSlot);
+  ASSERT_TRUE(ledger.start(slot));
+  ASSERT_TRUE(ledger.finish(slot, GoalOutcome::Aborted, StopReason::NumericalFailure));
+  GoalLedger::ResultReceipt stale_receipt;
+  ASSERT_TRUE(ledger.take_ready(stale_receipt));
+  ASSERT_TRUE(ledger.acknowledge_result(stale_receipt));
+
+  // 槽位被第二个目标复用，并进入 Delivering。
+  const size_t reused = ledger.admit(make_context(2, 20, 2));
+  ASSERT_EQ(reused, slot);
+  ASSERT_TRUE(ledger.start(reused));
+  ASSERT_TRUE(ledger.finish(reused, GoalOutcome::Cancelled, StopReason::Cancel));
+  GoalLedger::ResultReceipt current_receipt;
+  ASSERT_TRUE(ledger.take_ready(current_receipt));
+  ASSERT_EQ(current_receipt.slot, slot);
+
+  // 旧目标的确认/重排不得作用于新目标。
+  EXPECT_FALSE(ledger.acknowledge_result(stale_receipt));
+  EXPECT_FALSE(ledger.requeue(stale_receipt));
+  EXPECT_EQ(ledger.context(slot)->goal_id, 2u);
+  EXPECT_TRUE(ledger.acknowledge_result(current_receipt));
+  EXPECT_FALSE(ledger.has_active_goal());
+}
+
+TEST(GoalLedgerManagementTest, retake_invalidates_previous_delivery_receipt)
+{
+  GoalLedger ledger;
+  const size_t slot = ledger.admit(make_context(5, 50));
+  ASSERT_NE(slot, GoalLedger::kInvalidSlot);
+  ASSERT_TRUE(ledger.start(slot));
+  ASSERT_TRUE(ledger.finish(slot, GoalOutcome::Succeeded, StopReason::None));
+
+  GoalLedger::ResultReceipt first_attempt;
+  ASSERT_TRUE(ledger.take_ready(first_attempt));
+  ASSERT_TRUE(ledger.requeue(first_attempt));
+  GoalLedger::ResultReceipt second_attempt;
+  ASSERT_TRUE(ledger.take_ready(second_attempt));
+  ASSERT_EQ(second_attempt.slot, first_attempt.slot);
+  EXPECT_NE(second_attempt.delivery_sequence, first_attempt.delivery_sequence);
+
+  // 同一目标重新领取后，第一次领取的凭据不能确认或回退新领取。
+  EXPECT_FALSE(ledger.acknowledge_result(first_attempt));
+  EXPECT_FALSE(ledger.requeue(first_attempt));
+  EXPECT_TRUE(ledger.acknowledge_result(second_attempt));
+}
+
+TEST(GoalLedgerManagementTest, reset_does_not_regenerate_confusable_receipts)
+{
+  GoalLedger ledger;
+  const size_t slot = ledger.admit(make_context(7, 70, 7));
+  ASSERT_NE(slot, GoalLedger::kInvalidSlot);
+  ASSERT_TRUE(ledger.start(slot));
+  ASSERT_TRUE(ledger.finish(slot, GoalOutcome::Aborted, StopReason::InvalidInput));
+  GoalLedger::ResultReceipt old_receipt;
+  ASSERT_TRUE(ledger.take_ready(old_receipt));
+
+  ledger.reset();
+  EXPECT_FALSE(ledger.acknowledge_result(old_receipt));
+  EXPECT_FALSE(ledger.requeue(old_receipt));
+
+  // 复位后同一槽位接收新目标；领取序号只增不减，旧凭据仍不匹配。
+  const GoalContext next = make_context(8, 80, 8);
+  const size_t reused = ledger.admit(next);
+  ASSERT_EQ(reused, slot);
+  ASSERT_TRUE(ledger.start(reused));
+  ASSERT_TRUE(ledger.finish(reused, GoalOutcome::Succeeded, StopReason::None));
+  GoalLedger::ResultReceipt new_receipt;
+  ASSERT_TRUE(ledger.take_ready(new_receipt));
+  EXPECT_GT(new_receipt.delivery_sequence, old_receipt.delivery_sequence);
+  EXPECT_NE(new_receipt.goal_id, old_receipt.goal_id);
+  EXPECT_FALSE(ledger.acknowledge_result(old_receipt));
+  EXPECT_FALSE(ledger.requeue(old_receipt));
+  EXPECT_TRUE(ledger.acknowledge_result(new_receipt));
+}
+
+TEST(GoalLedgerManagementTest, only_one_consumer_takes_result_with_receipt)
+{
+  GoalLedger ledger;
+  const size_t slot = ledger.admit(make_context(11, 110));
+  ASSERT_NE(slot, GoalLedger::kInvalidSlot);
+  ASSERT_TRUE(ledger.start(slot));
+  ASSERT_TRUE(ledger.finish(slot, GoalOutcome::Aborted, StopReason::NumericalFailure));
+
+  std::atomic<bool> start{false};
+  std::atomic<int> winners{0};
+  std::mutex winner_mutex;
+  GoalLedger::ResultReceipt winner;
+  const auto consumer = [&ledger, &start, &winners, &winner_mutex, &winner]() {
+      while (!start.load(std::memory_order_acquire))
+      {
+        std::this_thread::yield();
+      }
+      GoalLedger::ResultReceipt receipt;
+      if (ledger.take_ready(receipt))
+      {
+        std::lock_guard<std::mutex> lock(winner_mutex);
+        winner = receipt;
+        winners.fetch_add(1, std::memory_order_relaxed);
+      }
+    };
+  std::thread first(consumer);
+  std::thread second(consumer);
+  start.store(true, std::memory_order_release);
+  first.join();
+  second.join();
+  EXPECT_EQ(winners.load(std::memory_order_relaxed), 1);
+  EXPECT_EQ(winner.goal_id, 11u);
+  EXPECT_TRUE(ledger.acknowledge_result(winner));
+}
+
+TEST(GoalLedgerManagementTest, cancel_reservation_requires_matching_identity)
+{
+  GoalLedger ledger;
+  const size_t slot = ledger.admit(make_context(3, 30, 3));
+  ASSERT_NE(slot, GoalLedger::kInvalidSlot);
+  EXPECT_FALSE(ledger.cancel_reservation(slot, 4, 30));
+  EXPECT_FALSE(ledger.cancel_reservation(slot, 3, 31));
+  EXPECT_TRUE(ledger.has_active_goal());
+  EXPECT_TRUE(ledger.cancel_reservation(slot, 3, 30));
+  EXPECT_FALSE(ledger.has_active_goal());
+
+  // 结果已决定的槽位不能经预留撤销回收，只能经送达确认。
+  const size_t finished = ledger.admit(make_context(6, 60, 6));
+  ASSERT_NE(finished, GoalLedger::kInvalidSlot);
+  ASSERT_TRUE(ledger.start(finished));
+  ASSERT_TRUE(ledger.finish(finished, GoalOutcome::Cancelled, StopReason::Cancel));
+  EXPECT_FALSE(ledger.cancel_reservation(finished, 6, 60));
+  EXPECT_TRUE(ledger.is_ready(finished));
 }
 
 }  // namespace

@@ -562,10 +562,10 @@ TEST(JtacCoreDeliveryTest, deactivate_keeps_results_until_acknowledged)
   EXPECT_EQ(core.joint_names_.size(), 2u);
   EXPECT_TRUE(core.goal_ledger_.context(slot) != nullptr);
 
-  size_t taken = GoalLedger::kInvalidSlot;
-  ASSERT_TRUE(core.goal_ledger_.take_ready(taken));
-  EXPECT_EQ(taken, slot);
-  ASSERT_TRUE(core.goal_ledger_.acknowledge_result(taken));
+  GoalLedger::ResultReceipt receipt;
+  ASSERT_TRUE(core.goal_ledger_.take_ready(receipt));
+  EXPECT_EQ(receipt.slot, slot);
+  ASSERT_TRUE(core.goal_ledger_.acknowledge_result(receipt));
   EXPECT_EQ(core.pending_result_count(), 0u);
 
   EXPECT_TRUE(core.cleanup().ok());
@@ -605,16 +605,16 @@ TEST(JtacCoreDeliveryTest, multiple_results_are_released_individually)
   EXPECT_EQ(core.pending_result_count(), 3u);
 
   // 只确认一个结果：对应槽位释放，另外两个仍然待发送。
-  size_t taken = GoalLedger::kInvalidSlot;
-  ASSERT_TRUE(core.goal_ledger_.take_ready(taken));
-  ASSERT_TRUE(core.goal_ledger_.acknowledge_result(taken));
+  GoalLedger::ResultReceipt receipt;
+  ASSERT_TRUE(core.goal_ledger_.take_ready(receipt));
+  ASSERT_TRUE(core.goal_ledger_.acknowledge_result(receipt));
   EXPECT_EQ(core.pending_result_count(), 2u);
   EXPECT_EQ(core.cleanup().status, CoreOperationStatus::ResultsPending);
   EXPECT_TRUE(core.goal_ledger_.is_ready(third));
 
-  while (core.goal_ledger_.take_ready(taken))
+  while (core.goal_ledger_.take_ready(receipt))
   {
-    ASSERT_TRUE(core.goal_ledger_.acknowledge_result(taken));
+    ASSERT_TRUE(core.goal_ledger_.acknowledge_result(receipt));
   }
   EXPECT_EQ(core.pending_result_count(), 0u);
   EXPECT_TRUE(core.cleanup().ok());
@@ -670,9 +670,9 @@ TEST(JtacCoreDeliveryTest, deactivate_preserves_final_feedback_for_pending_slot)
   EXPECT_EQ(core.cleanup().status, CoreOperationStatus::ResultsPending);
   EXPECT_EQ(core.final_feedback_slots_[slot].sequence, 99u);
 
-  size_t taken = GoalLedger::kInvalidSlot;
-  ASSERT_TRUE(core.goal_ledger_.take_ready(taken));
-  ASSERT_TRUE(core.goal_ledger_.acknowledge_result(taken));
+  GoalLedger::ResultReceipt receipt;
+  ASSERT_TRUE(core.goal_ledger_.take_ready(receipt));
+  ASSERT_TRUE(core.goal_ledger_.acknowledge_result(receipt));
   EXPECT_TRUE(core.cleanup().ok());
   EXPECT_EQ(core.final_feedback_slots_[slot].sequence, 0u);
 }

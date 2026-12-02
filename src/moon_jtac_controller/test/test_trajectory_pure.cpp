@@ -1507,14 +1507,14 @@ TEST(GoalLedgerTest, finished_result_does_not_block_next_goal)
   EXPECT_TRUE(ledger.matches_active(second.goal_id, second.execution_generation));
 
   // 旧结果仍独立保留，可在新目标执行期间被领取和释放。
-  size_t ready_slot = GoalLedger::kInvalidSlot;
-  ASSERT_TRUE(ledger.take_ready(ready_slot));
-  EXPECT_EQ(ready_slot, first_slot);
-  EXPECT_EQ(ledger.context(ready_slot)->outcome, GoalOutcome::Aborted);
+  GoalLedger::ResultReceipt receipt;
+  ASSERT_TRUE(ledger.take_ready(receipt));
+  EXPECT_EQ(receipt.slot, first_slot);
+  EXPECT_EQ(ledger.context(receipt.slot)->outcome, GoalOutcome::Aborted);
   EXPECT_EQ(
-    ledger.context(ready_slot)->original_reason,
+    ledger.context(receipt.slot)->original_reason,
     admittance_controller::StopReason::NumericalFailure);
-  ledger.release(ready_slot);
+  EXPECT_TRUE(ledger.acknowledge_result(receipt));
   EXPECT_TRUE(ledger.is_active(second_slot));
   EXPECT_TRUE(ledger.has_active_goal());
 
@@ -1555,12 +1555,13 @@ TEST(GoalLedgerTest, stop_failure_preserves_task_reason_and_finishes_once)
     admittance_controller::StopReason::WriteFailure));
   EXPECT_EQ(finished->original_reason, admittance_controller::StopReason::PathToleranceViolation);
 
-  size_t ready_slot = GoalLedger::kInvalidSlot;
-  ASSERT_TRUE(ledger.take_ready(ready_slot));
-  EXPECT_EQ(ready_slot, slot);
+  GoalLedger::ResultReceipt receipt;
+  ASSERT_TRUE(ledger.take_ready(receipt));
+  EXPECT_EQ(receipt.slot, slot);
   // 结果已领取但未释放前，不能被第二个消费者重复领取。
-  EXPECT_FALSE(ledger.take_ready(ready_slot));
-  ledger.release(slot);
+  GoalLedger::ResultReceipt other;
+  EXPECT_FALSE(ledger.take_ready(other));
+  EXPECT_TRUE(ledger.acknowledge_result(receipt));
 }
 
 
@@ -1597,10 +1598,10 @@ TEST(GoalLedgerTest, finished_result_does_not_block_new_goal_or_overwrite)
     admittance_controller::StopReason::PathToleranceViolation);
 
   // 释放旧结果不能清掉新目标的运动输出权。
-  size_t ready_slot = GoalLedger::kInvalidSlot;
-  ASSERT_TRUE(ledger.take_ready(ready_slot));
-  EXPECT_EQ(ready_slot, first_slot);
-  ledger.release(ready_slot);
+  GoalLedger::ResultReceipt receipt;
+  ASSERT_TRUE(ledger.take_ready(receipt));
+  EXPECT_EQ(receipt.slot, first_slot);
+  EXPECT_TRUE(ledger.acknowledge_result(receipt));
   EXPECT_TRUE(ledger.has_active_goal());
   EXPECT_TRUE(ledger.is_active(second_slot));
 }
@@ -1620,14 +1621,16 @@ TEST(GoalLedgerTest, exactly_one_consumer_can_take_ready_result)
 
   std::atomic<bool> start{false};
   std::atomic<int> winners{0};
-  const auto consumer = [&ledger, &start, &winners]() {
+  std::atomic<uint64_t> winning_sequence{0};
+  const auto consumer = [&ledger, &start, &winners, &winning_sequence]() {
       while (!start.load(std::memory_order_acquire))
       {
         std::this_thread::yield();
       }
-      size_t taken = GoalLedger::kInvalidSlot;
-      if (ledger.take_ready(taken))
+      GoalLedger::ResultReceipt receipt;
+      if (ledger.take_ready(receipt))
       {
+        winning_sequence.store(receipt.delivery_sequence, std::memory_order_release);
         winners.fetch_add(1, std::memory_order_relaxed);
       }
     };
@@ -1638,9 +1641,14 @@ TEST(GoalLedgerTest, exactly_one_consumer_can_take_ready_result)
   second.join();
   EXPECT_EQ(winners.load(std::memory_order_relaxed), 1);
 
-  size_t remaining = GoalLedger::kInvalidSlot;
+  GoalLedger::ResultReceipt remaining;
   EXPECT_FALSE(ledger.take_ready(remaining));
-  ledger.release(slot);
+  GoalLedger::ResultReceipt winner;
+  winner.slot = slot;
+  winner.goal_id = 11;
+  winner.execution_generation = 110;
+  winner.delivery_sequence = winning_sequence.load(std::memory_order_acquire);
+  EXPECT_TRUE(ledger.acknowledge_result(winner));
 }
 
 
@@ -1674,8 +1682,8 @@ TEST(GoalLedgerTest, release_waits_for_realtime_access_to_finish)
   ledger.rt_enter(slot);
   std::atomic<bool> released{false};
   std::thread releaser([&ledger, slot, &released]() {
-      ledger.release(slot);
-      released.store(true, std::memory_order_release);
+      released.store(
+        ledger.cancel_reservation(slot, 11, 110), std::memory_order_release);
     });
   for (int attempt = 0; attempt < 50 && !released.load(std::memory_order_acquire);
     ++attempt)

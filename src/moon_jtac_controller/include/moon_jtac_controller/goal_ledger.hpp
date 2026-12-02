@@ -124,24 +124,40 @@ public:
     size_t slot, admittance_controller::StopReason task_reason,
     admittance_controller::StopReason stop_reason);
 
-  /// 非实时消费者领取一个已决定但未发送的结果；成功后该槽位进入 Delivering。
-  bool take_ready(size_t & slot);
+  /// 结果领取凭据：槽位只是存储位置，不能单独代表目标身份。
+  /// goal_id + execution_generation 标识目标，delivery_sequence 标识本次领取尝试；
+  /// 三者都不随 reset() 或槽位回收回退，旧凭据不能确认或重排新目标/新尝试。
+  struct ResultReceipt
+  {
+    size_t slot = kInvalidSlot;
+    uint64_t goal_id = 0;
+    uint64_t execution_generation = 0;
+    uint64_t delivery_sequence = 0;
+  };
+
+  /// 非实时消费者领取一个已决定但未发送的结果；成功后该槽位进入 Delivering，
+  /// 并返回本次领取的完整凭据。后续 requeue/acknowledge 必须使用同一凭据。
+  bool take_ready(ResultReceipt & receipt);
 
   /// 发送前发现 handle/上下文缺失时把槽位放回待发送，避免静默丢弃终态。
-  void requeue(size_t slot);
+  /// 只接受与当前 Delivering 领取完全匹配的凭据；否则不改动槽位并返回 false。
+  bool requeue(const ResultReceipt & receipt);
 
-  /// 实时线程在访问槽位上下文期间登记；release() 会等待计数归零后才
+  /// 实时线程在访问槽位上下文期间登记；非实时回收会等待计数归零后才
   /// 清空上下文并标记 Free，保证非实时线程不会在实时线程仍持有指针时回收。
   void rt_enter(size_t slot);
   void rt_exit(size_t slot);
   uint32_t rt_access_count(size_t slot) const;
 
-  /// 结果发送后释放槽位。active_slot 指向该槽位时同时清空。
-  void release(size_t slot);
+  /// 撤销尚未决定结果的预留/活动槽位（例如 accepted 阶段失败回滚）。
+  /// 必须同时匹配槽位、目标 ID 与执行代次；结果已决定的槽位只能经送达确认回收。
+  bool cancel_reservation(
+    size_t slot, uint64_t goal_id, uint64_t execution_generation);
 
-  /// 结果送达确认：只接受 Delivering 槽位；成功后释放并返回 true。
-  /// 重复确认或未领取的结果返回 false，且不改其他槽位。
-  bool acknowledge_result(size_t slot);
+  /// 结果送达确认：只接受与当前 Delivering 领取完全匹配的凭据；
+  /// 成功后释放并返回 true。重复确认、旧领取或未领取的结果返回 false，
+  /// 且不改其他槽位。
+  bool acknowledge_result(const ResultReceipt & receipt);
 
   /// 校验请求是否属于当前活动目标；用于拒绝旧目标的延迟取消。
   bool matches_active(uint64_t goal_id, uint64_t execution_generation) const;
@@ -152,16 +168,28 @@ private:
   struct Entry
   {
     std::atomic<uint32_t> state{static_cast<uint32_t>(SlotState::Free)};
+    // 当前 Delivering 领取的序号；0 表示没有领取。新领取覆盖该值，
+    // 使同一槽位上一次领取产生的旧凭据失效。
+    std::atomic<uint64_t> delivery_sequence{0};
     GoalContext context;
   };
 
   static SlotState load_state(const Entry & entry);
   static void store_state(Entry & entry, SlotState state);
 
+  /// 凭据必须同时匹配槽位、状态、目标身份和本次领取序号。
+  bool receipt_matches(const ResultReceipt & receipt) const;
+
+  /// 无条件回收槽位（内部使用）。等待实时线程退出后才清空上下文。
+  void discard_slot(size_t slot);
+
   std::array<Entry, kSlotCount> entries_;
   std::atomic<int32_t> active_slot_{-1};
+  // 领取序号只增不减，reset() 也不回退；旧凭据在随后命中同一槽位时必然
+  // 与本次领取序号不同，不会被误认为当前尝试。
+  std::atomic<uint64_t> next_delivery_sequence_{1};
   // 实时线程对槽位上下文的访问计数。只允许单写者递增/递减；
-  // release() 在非实时线程等待归零，之后才允许清空/复用上下文。
+  // 非实时回收在非实时线程等待归零，之后才允许清空/复用上下文。
   std::array<std::atomic<uint32_t>, kSlotCount> rt_access_{};
 };
 

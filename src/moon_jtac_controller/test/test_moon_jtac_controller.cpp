@@ -550,14 +550,15 @@ public:
   /// 使生命周期测试可以继续重新激活/配置。
   void acknowledge_pending_results_for_test()
   {
-    size_t slot = moon_jtac_controller::GoalLedger::kInvalidSlot;
-    while (core_.goal_ledger_.take_ready(slot))
+    moon_jtac_controller::GoalLedger::ResultReceipt receipt;
+    while (core_.goal_ledger_.take_ready(receipt))
     {
+      const size_t slot = receipt.slot;
       goal_handles_[slot].reset();
       core_.final_feedback_slots_[slot] = moon_jtac_controller::GoalFeedbackSnapshot{};
       core_.final_feedback_sequences_[slot].store(0, std::memory_order_release);
       core_.last_published_final_sequence_[slot] = 0;
-      if (!core_.goal_ledger_.acknowledge_result(slot))
+      if (!core_.goal_ledger_.acknowledge_result(receipt))
       {
         break;
       }
@@ -873,9 +874,17 @@ public:
 
   void release_reserved_goal_for_test()
   {
-    if (core_.reserved_goal_slot_ != moon_jtac_controller::GoalLedger::kInvalidSlot)
+    const size_t slot = core_.reserved_goal_slot_;
+    if (slot != moon_jtac_controller::GoalLedger::kInvalidSlot)
     {
-      core_.goal_ledger_.release(core_.reserved_goal_slot_);
+      const auto * context = core_.goal_ledger_.context(slot);
+      if (
+        context != nullptr &&
+        !core_.goal_ledger_.cancel_reservation(
+          slot, context->goal_id, context->execution_generation))
+      {
+        ADD_FAILURE() << "撤销预留失败：槽位 " << slot << " 身份不符或结果已决定";
+      }
       core_.reserved_goal_slot_ = moon_jtac_controller::GoalLedger::kInvalidSlot;
       core_.goal_active_.store(false);
     }
@@ -1165,13 +1174,37 @@ public:
     return core_.state_machine_.state() == admittance_controller::ExecutionState::Fault;
   }
 
+  /// 测试强制清理当前活动槽位：未决定结果时撤销预留；已决定结果时按领取
+  /// 凭据确认回收，避免测试绕过账本的身份校验。
   void release_active_goal_for_test()
   {
     const size_t slot = core_.goal_ledger_.active_slot();
     if (slot != moon_jtac_controller::GoalLedger::kInvalidSlot)
     {
       goal_handles_[slot].reset();
-      core_.goal_ledger_.release(slot);
+      const auto * context = core_.goal_ledger_.context(slot);
+      if (context != nullptr && context->result_decided())
+      {
+        moon_jtac_controller::GoalLedger::ResultReceipt receipt;
+        while (core_.goal_ledger_.take_ready(receipt))
+        {
+          if (receipt.slot == slot)
+          {
+            EXPECT_TRUE(core_.goal_ledger_.acknowledge_result(receipt));
+            break;
+          }
+          EXPECT_TRUE(core_.goal_ledger_.requeue(receipt));
+        }
+        core_.final_feedback_slots_[slot] = moon_jtac_controller::GoalFeedbackSnapshot{};
+        core_.final_feedback_sequences_[slot].store(0, std::memory_order_release);
+        core_.last_published_final_sequence_[slot] = 0;
+      }
+      else if (context != nullptr)
+      {
+        EXPECT_TRUE(
+          core_.goal_ledger_.cancel_reservation(
+            slot, context->goal_id, context->execution_generation));
+      }
     }
     core_.current_goal_slot_ = moon_jtac_controller::GoalLedger::kInvalidSlot;
     core_.current_trajectory_slot_ = 0;
@@ -2873,7 +2906,7 @@ TEST(MoonJtacControllerTest, pending_goal_slot_is_registered_before_context_acce
   EXPECT_EQ(rig.controller.state(), admittance_controller::ExecutionState::Hold);
   EXPECT_EQ(rig.controller.ready_result_count(), 0u);
 
-  // 写命令时刻仍在访问待接管槽位：必须先登记，release() 才能等待本周期结束。
+  // 写命令时刻仍在访问待接管槽位：必须先登记，非实时回收才能等待本周期结束。
   const auto & observation = rig.controller.write_point_guard_observation();
   ASSERT_TRUE(observation.valid);
   EXPECT_EQ(observation.pending_slot, 0u);
