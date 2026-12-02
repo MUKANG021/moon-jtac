@@ -57,6 +57,13 @@ void compute_candidate_command_history(
   std::fill(candidate.velocity.begin(), candidate.velocity.end(), nan);
   std::fill(candidate.acceleration.begin(), candidate.acceleration.end(), nan);
 
+  // position_available=false 表示没有位置命令；即使调用方缓冲仍保留有限数值，
+  // 也不得读取或据此生成候选历史。velocity/acceleration 不参与候选差分计算。
+  if (!command.position_available)
+  {
+    return;
+  }
+
   if (
     history.position.size() != num_joints || limits.size() != num_joints ||
     command.position.data == nullptr || command.position.size < num_joints)
@@ -190,7 +197,7 @@ FaultDetail check_final_command(
     detail.status = CheckStatus::NotReady;
     return detail;
   }
-  if (context.limits == nullptr || context.last_commanded.position.data == nullptr)
+  if (context.limits == nullptr || !context.last_commanded.position_available)
   {
     FaultDetail detail;
     detail.reason = StopReason::ExecutionNotReady;
@@ -201,15 +208,24 @@ FaultDetail check_final_command(
   // 周期合法性由调用方的输入检查负责，避免异常保持命令被周期值再次拦截。
   const auto & limits = *context.limits;
   const auto & history = context.last_commanded;
+  // 已写入命令快照必须是完整 q/v/a；字段不可用时不能读取缓冲残留。
   if (
+    !history.velocity_available || !history.acceleration_available ||
     limits.size() != num_joints || history.position.size < num_joints ||
-    history.velocity.size < num_joints || history.acceleration.size < num_joints)
+    history.velocity.size < num_joints || history.acceleration.size < num_joints ||
+    history.position.data == nullptr || history.velocity.data == nullptr ||
+    history.acceleration.data == nullptr)
   {
     return input_error(-1, -1, 0.0);
   }
 
-  // C1：命令位置、速度、加速度必须尺寸正确且全部有限。
+  // C1：命令位置、速度、加速度必须可用、尺寸正确且全部有限。
+  // available=false 是“字段未提供”，与数组内容无关；加速度是否可信由
+  // reference_acceleration_available / command_acceleration_trustworthy 另行表达，
+  // 只影响加速度限值检查，不能把缺失字段变成可接受输入。
   if (
+    !command.position_available || !command.velocity_available ||
+    !command.acceleration_available ||
     command.position.size < num_joints ||
     command.velocity.size < num_joints ||
     command.acceleration.size < num_joints ||

@@ -278,6 +278,119 @@ TEST(FinalCommandCheckTest, rejected_candidate_does_not_modify_formal_history)
   EXPECT_EQ(candidate.acceleration, candidate_before.acceleration);
 }
 
+TEST(CommandHistoryTest, unavailable_position_does_not_generate_candidate_or_unwrap)
+{
+  // 缓冲保留有限数值，但 position_available=false：不得读取或原地展开。
+  JointCommandLimit continuous_limit;
+  continuous_limit.continuous = true;
+  const auto limits = std::vector<JointCommandLimit>(2, continuous_limit);
+  auto formal = make_history({6.0, 6.0}, 0.0, 0.01);
+  const auto formal_before = formal;
+  auto command = make_command({0.1, 0.2});
+  command.position_available = false;
+
+  CommandHistory candidate;
+  admittance_controller::compute_candidate_command_history(
+    mutable_view(command), formal, limits, 2, 0.01, candidate);
+
+  EXPECT_FALSE(candidate.valid);
+  EXPECT_FALSE(candidate.velocity_valid);
+  EXPECT_FALSE(candidate.acceleration_valid);
+  EXPECT_DOUBLE_EQ(command.position[0], 0.1);
+  EXPECT_DOUBLE_EQ(command.position[1], 0.2);
+  EXPECT_EQ(formal.position, formal_before.position);
+  EXPECT_EQ(formal.velocity, formal_before.velocity);
+  EXPECT_EQ(formal.acceleration, formal_before.acceleration);
+  EXPECT_EQ(formal.valid, formal_before.valid);
+  EXPECT_EQ(formal.sequence, formal_before.sequence);
+}
+
+TEST(FinalCommandCheckTest, unavailable_fields_are_rejected_without_reading_buffers)
+{
+  const auto limits = std::vector<JointCommandLimit>(1, make_limit());
+  auto formal = make_history({0.0}, 0.0, 0.01);
+  const auto formal_before = formal;
+  const auto candidate = make_history({0.0}, 0.0, 0.01);
+
+  // 每种字段单独标记为不可用，缓冲仍保留有限数值；都必须按输入错误拒绝。
+  // last_commanded 使用独立的、完整有效的上一周期命令，避免与候选混同。
+  const auto last_commanded_command = make_command({0.0});
+  const auto check_with_unavailable = [&](bool position, bool velocity, bool acceleration) {
+      auto command = make_command({0.2});
+      command.position_available = position;
+      command.velocity_available = velocity;
+      command.acceleration_available = acceleration;
+
+      FinalCommandCheckContext context;
+      context.num_joints = 1;
+      context.dt = 0.01;
+      context.limits = &limits;
+      context.last_commanded = view(last_commanded_command);
+      context.history = &formal;
+      context.candidate_history = &candidate;
+      context.command_baseline_valid = true;
+      context.normal_tracking_allowed = true;
+      context.require_normal_tracking = true;
+      return admittance_controller::check_final_command(view(command), context);
+    };
+
+  auto detail = check_with_unavailable(false, true, true);
+  EXPECT_EQ(detail.reason, StopReason::InvalidInput);
+  EXPECT_EQ(detail.status, CheckStatus::InputError);
+
+  detail = check_with_unavailable(true, false, true);
+  EXPECT_EQ(detail.reason, StopReason::InvalidInput);
+  EXPECT_EQ(detail.status, CheckStatus::InputError);
+
+  detail = check_with_unavailable(true, true, false);
+  EXPECT_EQ(detail.reason, StopReason::InvalidInput);
+  EXPECT_EQ(detail.status, CheckStatus::InputError);
+
+  // 拒绝路径不得提交正式历史。
+  EXPECT_EQ(formal.position, formal_before.position);
+  EXPECT_EQ(formal.velocity, formal_before.velocity);
+  EXPECT_EQ(formal.acceleration, formal_before.acceleration);
+  EXPECT_EQ(formal.valid, formal_before.valid);
+  EXPECT_EQ(formal.velocity_valid, formal_before.velocity_valid);
+  EXPECT_EQ(formal.acceleration_valid, formal_before.acceleration_valid);
+  EXPECT_EQ(formal.sequence, formal_before.sequence);
+}
+
+TEST(FinalCommandCheckTest, unavailable_last_commanded_is_not_read)
+{
+  const auto limits = std::vector<JointCommandLimit>(1, make_limit());
+  const auto formal = make_history({0.0}, 0.0, 0.01);
+  const auto candidate = make_history({0.0}, 0.0, 0.01);
+  auto command = make_command({0.2});
+
+  FinalCommandCheckContext context;
+  context.num_joints = 1;
+  context.dt = 0.01;
+  context.limits = &limits;
+  context.last_commanded = view(command);
+  context.history = &formal;
+  context.candidate_history = &candidate;
+  context.command_baseline_valid = true;
+  context.normal_tracking_allowed = true;
+  context.require_normal_tracking = true;
+
+  // 最近命令位置不可用：即使缓冲非空也没有有效基准。
+  auto no_position = make_command({0.0});
+  no_position.position_available = false;
+  context.last_commanded = view(no_position);
+  auto detail = admittance_controller::check_final_command(view(command), context);
+  EXPECT_EQ(detail.reason, StopReason::ExecutionNotReady);
+  EXPECT_EQ(detail.status, CheckStatus::NotReady);
+
+  // 位置可用但速度不可用：基准字段不完整，按输入错误拒绝。
+  auto no_velocity = make_command({0.0});
+  no_velocity.velocity_available = false;
+  context.last_commanded = view(no_velocity);
+  detail = admittance_controller::check_final_command(view(command), context);
+  EXPECT_EQ(detail.reason, StopReason::InvalidInput);
+  EXPECT_EQ(detail.status, CheckStatus::InputError);
+}
+
 TEST(BrakeFeasibilityTest, accepts_stop_inside_position_range)
 {
   const std::vector<double> position{0.0};

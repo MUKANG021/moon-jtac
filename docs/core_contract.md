@@ -406,6 +406,10 @@ struct JointCommandView
 
 - 这是核心交给本地命令出口的候选；不是“硬件已经运动完成”的证明。
 - 第一版只认领位置命令接口；速度/加速度仍参与历史差分和检查，`available` 必须如实标记。
+- `available=false` 表示字段未提供，消费方不得读取对应缓冲的残留值。位置不可用时
+  不生成有效候选、不接受位置命令；速度/加速度不可用时最终命令检查按输入错误拒绝。
+  字段可用性与“加速度值是否可信”（`reference_acceleration_available` /
+  `command_acceleration_trustworthy`）是两个维度，后者只决定是否执行加速度限值检查。
 - 命令视图的存储归核心所有，只在同步 `CommandSink::write()` 调用期间有效。
 - `source` 只用于诊断和写后提交归属；不能改变状态机的决策。
 

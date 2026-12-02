@@ -260,14 +260,54 @@ admittance_controller::JointCommand joint_command_from_ros(
   return command;
 }
 
-trajectory_msgs::msg::JointTrajectoryPoint joint_command_to_ros(
-  const admittance_controller::JointCommand & command)
+bool joint_command_to_ros(
+  const admittance_controller::JointCommand & command,
+  trajectory_msgs::msg::JointTrajectoryPoint & point, ConversionError & error)
 {
-  trajectory_msgs::msg::JointTrajectoryPoint point;
-  point.positions = command.position;
-  point.velocities = command.velocity;
-  point.accelerations = command.acceleration;
-  return point;
+  error = ConversionError{};
+  point = trajectory_msgs::msg::JointTrajectoryPoint{};
+
+  // 先校验可用字段的完整性，再复制；失败时不留下部分输出。
+  const auto validate_available_field = [&error](
+    bool available, const std::vector<double> & source, const char * field) {
+    if (!available)
+    {
+      return true;
+    }
+    if (source.empty())
+    {
+      error.code = ConversionErrorCode::InconsistentAvailability;
+      error.field = field;
+      error.detail = "字段标记为可用但数组为空";
+      return false;
+    }
+    return true;
+  };
+  if (!validate_available_field(
+      command.position_available, command.position, "position") ||
+    !validate_available_field(
+      command.velocity_available, command.velocity, "velocity") ||
+    !validate_available_field(
+      command.acceleration_available, command.acceleration, "acceleration"))
+  {
+    return false;
+  }
+
+  // 可用性标志是字段是否存在的唯一依据。不可用时保留空数组，
+  // 即使命令缓冲里仍有有限数值也不导出，避免“不可用”变成“已提供”。
+  if (command.position_available)
+  {
+    point.positions = command.position;
+  }
+  if (command.velocity_available)
+  {
+    point.velocities = command.velocity;
+  }
+  if (command.acceleration_available)
+  {
+    point.accelerations = command.acceleration;
+  }
+  return true;
 }
 
 JointToleranceRequest joint_tolerance_from_ros(

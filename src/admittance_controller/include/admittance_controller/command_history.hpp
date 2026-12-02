@@ -104,7 +104,9 @@ struct FinalCommandCheckContext
   size_t num_joints = 0;
   double dt = 0.0;
   const std::vector<JointCommandLimit> * limits = nullptr;
-  // 最近一次实际写入的命令；只读视图，不拥有数值。空视图表示未提供。
+  // 最近一次实际写入的命令；只读视图，不拥有数值。空视图或位置不可用
+  // 表示没有有效命令基准，返回 ExecutionNotReady。已写入命令必须是完整
+  // q/v/a；速度或加速度不可用时按输入错误处理。
   JointCommandView last_commanded;
   // 正式历史与“基于正式历史计算出的候选历史”。候选历史在检查通过前不得写回正式历史。
   const CommandHistory * history = nullptr;
@@ -131,6 +133,8 @@ void ensure_command_history_storage(CommandHistory & history, size_t num_joints)
 /// 只读 history 与 limits；结果写入调用方预分配的 candidate，不分配内存。
 /// command.position 中连续关节会被原地展开为与正式历史连续的等价位置，
 /// 因此这里使用可写视图；最终检查使用只读视图。
+/// position_available=false 时不读取位置、不生成有效候选；velocity/acceleration
+/// 不参与候选差分计算，其可用性由最终命令检查处理。
 void compute_candidate_command_history(
   MutableJointCommandView command, const CommandHistory & history,
   const std::vector<JointCommandLimit> & limits, size_t num_joints, double dt,
@@ -154,6 +158,11 @@ void copy_command_history(
  *
  * 检查输入全部来自 context：关节数、dt、限值快照、正式命令历史、候选历史与执行就绪状态。
  * 结果区分输入错误与约束违反；多项违反按固定优先级返回。
+ *
+ * 可用性规则：command 的 position_available=false 时直接拒绝，不读取位置缓冲；
+ * velocity/acceleration 是最终命令的必需字段，任一不可用同样按输入错误拒绝。
+ * `reference_acceleration_available` / `command_acceleration_trustworthy` 只表示
+ * 加速度字段能否用于限值判断，不能让缺失字段变成有效命令。
  */
 FaultDetail check_final_command(
   JointCommandView command, const FinalCommandCheckContext & context);

@@ -279,11 +279,96 @@ TEST(RosConversionsTest, joint_command_round_trip_preserves_availability)
   const auto full = moon_jtac_controller::joint_command_from_ros(point);
   EXPECT_TRUE(full.velocity_available);
   EXPECT_TRUE(full.acceleration_available);
-  const auto restored = moon_jtac_controller::joint_command_to_ros(full);
+  trajectory_msgs::msg::JointTrajectoryPoint restored;
+  moon_jtac_controller::ConversionError error;
+  ASSERT_TRUE(moon_jtac_controller::joint_command_to_ros(full, restored, error));
+  EXPECT_EQ(error.code, ConversionErrorCode::None);
   EXPECT_EQ(restored.positions, point.positions);
   EXPECT_EQ(restored.velocities, point.velocities);
   EXPECT_EQ(restored.accelerations, point.accelerations);
   EXPECT_EQ(restored.time_from_start.sec, 0);
+}
+
+TEST(RosConversionsTest, unavailable_fields_are_omitted_and_stay_unavailable)
+{
+  admittance_controller::JointCommand command;
+  command.position = {1.0, 2.0};
+  command.velocity = {3.0, 4.0};
+  command.acceleration = {5.0, 6.0};
+  command.position_available = false;
+  command.velocity_available = false;
+  command.acceleration_available = false;
+
+  // 缓冲非空但标志为 false：转换层按约定省略字段，不导出残留数值。
+  trajectory_msgs::msg::JointTrajectoryPoint point;
+  moon_jtac_controller::ConversionError error;
+  ASSERT_TRUE(moon_jtac_controller::joint_command_to_ros(command, point, error));
+  EXPECT_TRUE(point.positions.empty());
+  EXPECT_TRUE(point.velocities.empty());
+  EXPECT_TRUE(point.accelerations.empty());
+
+  const auto round_trip = moon_jtac_controller::joint_command_from_ros(point);
+  EXPECT_FALSE(round_trip.position_available);
+  EXPECT_FALSE(round_trip.velocity_available);
+  EXPECT_FALSE(round_trip.acceleration_available);
+  EXPECT_TRUE(round_trip.position.empty());
+  EXPECT_TRUE(round_trip.velocity.empty());
+  EXPECT_TRUE(round_trip.acceleration.empty());
+
+  // 只有位置可用时，只导出位置；速度和加速度仍保持不可用。
+  command.position_available = true;
+  point = trajectory_msgs::msg::JointTrajectoryPoint{};
+  ASSERT_TRUE(moon_jtac_controller::joint_command_to_ros(command, point, error));
+  EXPECT_EQ(point.positions, (std::vector<double>{1.0, 2.0}));
+  EXPECT_TRUE(point.velocities.empty());
+  EXPECT_TRUE(point.accelerations.empty());
+  const auto position_only = moon_jtac_controller::joint_command_from_ros(point);
+  EXPECT_TRUE(position_only.position_available);
+  EXPECT_FALSE(position_only.velocity_available);
+  EXPECT_FALSE(position_only.acceleration_available);
+}
+
+TEST(RosConversionsTest, available_flag_with_empty_array_is_rejected)
+{
+  {
+    admittance_controller::JointCommand command;
+    command.position_available = true;
+    trajectory_msgs::msg::JointTrajectoryPoint point;
+    moon_jtac_controller::ConversionError error;
+    EXPECT_FALSE(moon_jtac_controller::joint_command_to_ros(command, point, error));
+    EXPECT_EQ(error.code, ConversionErrorCode::InconsistentAvailability);
+    EXPECT_EQ(error.field, "position");
+    EXPECT_TRUE(point.positions.empty());
+  }
+  {
+    admittance_controller::JointCommand command;
+    command.position = {0.0};
+    command.position_available = true;
+    command.velocity_available = true;
+    trajectory_msgs::msg::JointTrajectoryPoint point;
+    moon_jtac_controller::ConversionError error;
+    EXPECT_FALSE(moon_jtac_controller::joint_command_to_ros(command, point, error));
+    EXPECT_EQ(error.code, ConversionErrorCode::InconsistentAvailability);
+    EXPECT_EQ(error.field, "velocity");
+    EXPECT_TRUE(point.positions.empty());
+    EXPECT_TRUE(point.velocities.empty());
+  }
+  {
+    admittance_controller::JointCommand command;
+    command.position = {0.0};
+    command.position_available = true;
+    command.velocity = {0.0};
+    command.velocity_available = true;
+    command.acceleration_available = true;
+    trajectory_msgs::msg::JointTrajectoryPoint point;
+    moon_jtac_controller::ConversionError error;
+    EXPECT_FALSE(moon_jtac_controller::joint_command_to_ros(command, point, error));
+    EXPECT_EQ(error.code, ConversionErrorCode::InconsistentAvailability);
+    EXPECT_EQ(error.field, "acceleration");
+    EXPECT_TRUE(point.positions.empty());
+    EXPECT_TRUE(point.velocities.empty());
+    EXPECT_TRUE(point.accelerations.empty());
+  }
 }
 
 TEST(RosConversionsTest, tolerance_request_preserves_zero_negative_and_positive)

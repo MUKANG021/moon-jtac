@@ -35,6 +35,7 @@ enum class ConversionErrorCode : std::uint8_t
   InvalidNanoseconds,
   NegativeTime,
   Overflow,
+  InconsistentAvailability,  // available=true 但对应数组为空
 };
 
 struct ConversionError
@@ -73,8 +74,13 @@ void trajectory_request_to_ros(
 admittance_controller::JointCommand joint_command_from_ros(
   const trajectory_msgs::msg::JointTrajectoryPoint & point);
 
-trajectory_msgs::msg::JointTrajectoryPoint joint_command_to_ros(
-  const admittance_controller::JointCommand & command);
+/// 将纯命令还原为 ROS 点。
+/// 约定：available=false 表示字段未提供，输出字段保持为空，绝不复制缓冲残留；
+/// available=true 但数组为空视为输入错误并返回 false。不可用字段被省略后，
+/// 再次 ROS→纯转换必须仍为不可用，不能静默恢复为已提供字段。
+bool joint_command_to_ros(
+  const admittance_controller::JointCommand & command,
+  trajectory_msgs::msg::JointTrajectoryPoint & point, ConversionError & error);
 
 JointToleranceRequest joint_tolerance_from_ros(
   const control_msgs::msg::JointTolerance & tolerance);
