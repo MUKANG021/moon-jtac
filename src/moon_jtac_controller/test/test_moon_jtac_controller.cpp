@@ -37,6 +37,7 @@
 #include "hardware_interface/loaned_command_interface.hpp"
 #include "hardware_interface/loaned_state_interface.hpp"
 #include "jtac_replay_recorder.hpp"
+#include "pure_core_goal_harness.hpp"
 #include "scripted_command_sink.hpp"
 #include "moon_jtac_controller/moon_jtac_controller.hpp"
 #include "moon_jtac_controller/ros_conversions.hpp"
@@ -1128,6 +1129,19 @@ public:
     while (trace_buffer_.pop(trace))
     {
     }
+  }
+
+  /// 取出并丢弃全部 trace，返回最新一条（本周期）；不会让队列继续增长。
+  bool latest_trace_for_test(moon_jtac_controller::ExecutionTrace & trace)
+  {
+    moon_jtac_controller::ExecutionTrace current;
+    bool found = false;
+    while (trace_buffer_.pop(current))
+    {
+      trace = current;
+      found = true;
+    }
+    return found;
   }
 
   moon_jtac_controller::GoalContext * active_context_for_test()
@@ -7223,6 +7237,263 @@ TEST(BaselineReplay, dual_instance_interleaving)
       return left.rig.controller.ready_result_count() == 1u &&
              right.rig.controller.ready_result_count() == 0u;
     }));
+}
+
+
+
+TEST(MoonJtacControllerTest, pure_core_and_ros_entry_produce_same_cancel_sequence)
+{
+  // 同一组规范化输入（起点、轨迹、反馈跟随命令、取消周期）分别驱动纯核心和
+  // ROS 封装，比较逐周期来源、写入结果、停止阶段和终态。
+  jtac_test::PureCoreGoalOptions options;
+  options.joint_count = 2;
+  options.start_positions = {0.1, 0.2};
+  options.position_delta = 0.4;
+  options.duration = 2.0;
+  options.controller_defaults = true;
+  options.cancel_cycle = 20;
+  jtac_test::PureCoreGoalRunner pure(options);
+  ASSERT_TRUE(pure.setup()) << pure.setup_error();
+  int pure_cycle_count = 0;
+  while (!pure.finished() && pure_cycle_count < static_cast<int>(options.max_cycles))
+  {
+    ASSERT_EQ(pure.step(), moon_jtac_controller::CycleStatus::Ok);
+    ++pure_cycle_count;
+  }
+  ASSERT_TRUE(pure.finished());
+  const auto pure_result = pure.result();
+
+  MoonControllerRig rig;
+  ASSERT_TRUE(rig.setup());
+  rig.feedback_follows_command = true;
+  ASSERT_TRUE(rig.controller.inject_running_goal());
+  const auto period = rclcpp::Duration::from_seconds(0.01);
+  struct RosCycle
+  {
+    int state = 0;
+    int stop_phase = 0;
+    uint8_t source = 0;
+    bool write_attempted = false;
+    bool write_ok = false;
+    bool committed = false;
+    bool stop_command_complete = false;
+    bool stop_confirmed = false;
+    uint64_t trace_cycle = 0;
+    double committed_after = 0.0;
+    std::vector<double> command_positions;
+  };
+  std::vector<RosCycle> ros_cycles;
+  for (int cycle = 0; cycle < 600; ++cycle)
+  {
+    if (cycle == 20)
+    {
+      rig.controller.enqueue_cancel_for_test(true);
+    }
+    const auto result = rig.step(rclcpp::Time(0), period);
+    moon_jtac_controller::ExecutionTrace trace;
+    const bool have_trace = rig.controller.latest_trace_for_test(trace);
+    RosCycle record;
+    record.state = static_cast<int>(rig.controller.state());
+    record.stop_phase = static_cast<int>(rig.controller.stop_phase());
+    if (have_trace)
+    {
+      record.source = trace.output_source;
+      record.write_attempted = trace.write_attempted;
+      record.write_ok = trace.write_ok;
+      record.committed = trace.committed;
+      record.committed_after = trace.committed_after;
+      record.trace_cycle = trace.cycle;
+    }
+    record.stop_command_complete = rig.controller.stop_runtime().command_complete;
+    record.stop_confirmed = rig.controller.stop_runtime().confirmed;
+    record.command_positions =
+      rig.controller.last_commanded_for_test().position;
+    ros_cycles.push_back(record);
+    if (result != controller_interface::return_type::OK)
+    {
+      break;
+    }
+    if (rig.controller.ready_result_count() > 0 &&
+      !rig.controller.has_active_goal_for_test())
+    {
+      break;
+    }
+  }
+
+  const auto & pure_records = pure.records();
+  // RealtimeBuffer 交接允许取消请求在一周期边界上晚一个周期生效；从首次
+  // 进入 Stopping 的周期开始对齐，比较完整尝试序列与状态推进。
+  const auto first_stopping = [](const auto & cycles) {
+      for (size_t index = 0; index < cycles.size(); ++index)
+      {
+        if (static_cast<int>(cycles[index].state) ==
+          static_cast<int>(admittance_controller::ExecutionState::Stopping))
+        {
+          return index;
+        }
+      }
+      return cycles.size();
+    };
+  const size_t pure_stop = first_stopping(pure_records);
+  const size_t ros_stop = first_stopping(ros_cycles);
+  ASSERT_LT(pure_stop, pure_records.size());
+  ASSERT_LT(ros_stop, ros_cycles.size());
+  const size_t prefix = std::min(pure_stop, ros_stop);
+  for (size_t index = 0; index < prefix; ++index)
+  {
+    EXPECT_EQ(pure_records[index].state, ros_cycles[index].state)
+      << "prefix cycle " << index;
+    EXPECT_EQ(
+      static_cast<int>(pure_records[index].source),
+      static_cast<int>(ros_cycles[index].source)) << "prefix cycle " << index;
+  }
+  const size_t common = std::min(
+    pure_records.size() - pure_stop, ros_cycles.size() - ros_stop);
+  ASSERT_GE(common, 3u);
+  for (size_t offset = 0; offset < common; ++offset)
+  {
+    const size_t pi = pure_stop + offset;
+    const size_t ri = ros_stop + offset;
+    const auto & left = pure_records[pi];
+    const auto & right = ros_cycles[ri];
+    EXPECT_EQ(left.state, right.state) << "stop offset " << offset;
+    EXPECT_EQ(left.stop_phase, right.stop_phase) << "stop offset " << offset;
+    EXPECT_EQ(static_cast<int>(left.source), static_cast<int>(right.source))
+      << "stop offset " << offset;
+    EXPECT_EQ(left.write_attempted, right.write_attempted)
+      << "stop offset " << offset;
+    EXPECT_EQ(left.write_ok, right.write_ok) << "stop offset " << offset;
+    EXPECT_EQ(left.committed, right.committed) << "stop offset " << offset;
+    EXPECT_EQ(left.stop_command_complete, right.stop_command_complete)
+      << "stop offset " << offset;
+    EXPECT_EQ(left.stop_confirmed, right.stop_confirmed)
+      << "stop offset " << offset;
+    ASSERT_EQ(left.command_positions.size(), right.command_positions.size())
+      << "stop offset " << offset;
+    for (size_t joint = 0; joint < left.command_positions.size(); ++joint)
+    {
+      EXPECT_NEAR(
+        left.command_positions[joint], right.command_positions[joint], 1e-6)
+        << "stop offset " << offset << " joint " << joint;
+    }
+  }
+  auto * ros_context = rig.controller.ready_context_for_test();
+  ASSERT_NE(ros_context, nullptr);
+  EXPECT_EQ(pure_result.outcome, ros_context->outcome);
+  EXPECT_EQ(pure_result.reason, ros_context->original_reason);
+}
+
+
+
+TEST(BaselineReplay, invalid_period_hold)
+{
+  EXPECT_TRUE(run_replay_scenario("invalid_period_hold", [](jtac_replay::Capture & capture) {
+    ReplaySession session(capture, "single");
+    if (!session.rig.setup()) {
+      return false;
+    }
+    // 非法周期：不推进状态，不产生结果，但仍录制本周期诊断。
+    const auto result = session.step_raw(0.0);
+    return result == controller_interface::return_type::ERROR &&
+           session.rig.controller.ready_result_count() == 0u;
+  }));
+}
+
+TEST(BaselineReplay, endpoint_wait_timeout)
+{
+  EXPECT_TRUE(run_replay_scenario("endpoint_wait_timeout", [](jtac_replay::Capture & capture) {
+    ReplaySession session(capture, "single");
+    // 路径/跟随容差放宽；目标容差严格；完成等待上限 0.05 s。
+    if (!session.rig.setup(
+        0.05, 0.0, 0.0, false, 0.001, 0.0, 10.0, 10.0, 0.001, 0.0))
+    {
+      return false;
+    }
+    session.rig.feedback_follows_command = false;
+    if (!session.rig.controller.inject_running_goal()) {
+      return false;
+    }
+    if (!session.run_until_result(450, true)) {
+      return false;
+    }
+    auto * context = session.rig.controller.ready_context_for_test();
+    return context != nullptr &&
+           context->outcome == moon_jtac_controller::GoalOutcome::Aborted &&
+           context->original_reason ==
+           admittance_controller::StopReason::GoalCompletionTimeout;
+  }));
+}
+
+TEST(BaselineReplay, second_goal_after_cancel)
+{
+  EXPECT_TRUE(run_replay_scenario("second_goal_after_cancel", [](jtac_replay::Capture & capture) {
+    ReplaySession session(capture, "single");
+    if (!session.rig.setup()) {
+      return false;
+    }
+    if (!session.rig.controller.inject_running_goal()) {
+      return false;
+    }
+    for (int cycle = 0; cycle < 5; ++cycle) {
+      if (!session.step()) {
+        return false;
+      }
+    }
+    session.rig.controller.enqueue_cancel_for_test(true);
+    if (!session.run_until_result(300, true)) {
+      return false;
+    }
+    // 旧结果仍留在账本；新目标从当前状态重新接管并完成。
+    const size_t ready_before = session.rig.controller.ready_result_count();
+    if (!session.rig.controller.inject_running_goal()) {
+      return false;
+    }
+    for (int cycle = 0; cycle < 500; ++cycle) {
+      if (session.rig.controller.ready_result_count() > ready_before) {
+        return true;
+      }
+      if (!session.step()) {
+        return false;
+      }
+    }
+    return false;
+  }));
+}
+
+
+
+TEST(MoonJtacControllerTest, ros_full_update_latency_is_reported_separately)
+{
+  MoonControllerRig rig;
+  ASSERT_TRUE(rig.setup());
+  const auto period = rclcpp::Duration::from_seconds(0.01);
+  for (int cycle = 0; cycle < 50; ++cycle)
+  {
+    ASSERT_EQ(
+      rig.step(rclcpp::Time(0), period), controller_interface::return_type::OK);
+  }
+  std::vector<double> samples_us;
+  samples_us.reserve(200);
+  for (int cycle = 0; cycle < 200; ++cycle)
+  {
+    const auto start = std::chrono::steady_clock::now();
+    const auto result = rig.step(rclcpp::Time(0), period);
+    const auto finish = std::chrono::steady_clock::now();
+    ASSERT_EQ(result, controller_interface::return_type::OK);
+    samples_us.push_back(
+      std::chrono::duration<double, std::micro>(finish - start).count());
+  }
+  std::sort(samples_us.begin(), samples_us.end());
+  const double p50 = samples_us[samples_us.size() / 2];
+  const double p99 = samples_us[
+    static_cast<size_t>(0.99 * static_cast<double>(samples_us.size() - 1))];
+  const double max = samples_us.back();
+  std::cerr << "[ros-rt] full_update cycles=" << samples_us.size()
+            << " p50_us=" << p50 << " p99_us=" << p99
+            << " max_us=" << max << std::endl;
+  // 与核心测量同样使用宽松上限；整周期预算仍是 10 ms。
+  EXPECT_LE(p99, 5000.0);
+  EXPECT_LE(max, 20000.0);
 }
 
 int main(int argc, char ** argv)

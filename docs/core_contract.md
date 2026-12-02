@@ -1198,3 +1198,26 @@ wrapper: take_ready → receipt → ROS result → acknowledge(receipt) → core
   槽位访问、提供输入/适配器与钩子、调用一次核心、映射 `CycleStatus`、
   同步退出状态并记录整个 ROS 入口耗时。ROS 不再选择输出来源、不再直接
   修改正式命令历史或停止进度、不再有第二套输入估计/滤波/轨迹推进。
+
+### 13.18 无 ROS 完整循环验收与双入口对照
+
+- `standalone/` 的普通 CMake 构建以纯 `CommandSink`、纯 `KinematicsModel` 和
+  真实 `AdmittanceRuntimeAdapter` 运行完整目标；不链接 ROS、不初始化节点。
+- 纯核心夹具 `test/pure_core_goal_harness.hpp` 覆盖：正常执行与末端等待、
+  取消、故障与恢复、双实例交错；导纳路径使用真实 `AdmittanceRuntime`，
+  统计 prepare/commit 次数并检查非零修正。
+- 双入口对照在 ROS 测试内用同一组规范化输入（起点、轨迹、反馈跟随命令、
+  取消周期）分别驱动纯核心与 ROS 封装，对齐停止进入点后比较逐周期来源、
+  写入结果、停止阶段、确认状态、正式命令与终态。
+- 冻结回放仍以 19 个基线场景对照 `baseline_20261202_1114/replay`；新增边界
+  场景（`invalid_period_hold`、`endpoint_wait_timeout`、
+  `second_goal_after_cancel`）追加记录在独立目录，不覆盖旧基线。
+  `tools/compare_replay.py --baseline-only` 只比较冻结的 19 个场景。
+- 实时性口径：
+  - 分配检查在 Release 普通构建中进行；地址/UB 检查单独构建，只做正确性
+    与零分配验收，不套用 Release 耗时门槛。
+  - 核心耗时在纯夹具中单独测量；完整 ROS `update()` 耗时在 ROS 测试中单独
+    测量；两者不混为同一口径。
+  - 9.1 冻结了“零分配 + 报告 p50/p99/max/超周期”的口径，没有冻结数值延迟
+    上限；本步在测量前固定保守上限（Release：核心 p99 ≤ 2 ms、max ≤ 20 ms；
+    完整 ROS update p99 ≤ 5 ms、max ≤ 20 ms）并记录实际分布。

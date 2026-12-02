@@ -1,0 +1,11 @@
+# 9.15 完整无 ROS 验收的依赖说明
+
+- `pure_core_goal_harness.hpp` 只依赖 `jtac_core`、`AdmittanceRuntimeAdapter`、
+  `AdmittanceRuntime` 与测试运动学；无 ROS 头文件、无节点、无消息。
+- 纯命令出口实现 `CommandSink`；纯运动学实现 `KinematicsModel`；导纳路径
+  通过委托包装调用真实 `AdmittanceRuntimeAdapter`，不复制滤波/积分算法。
+- 双入口对照测试位于 ROS 测试二进制，但纯核心侧使用同一 harness，不经过
+  ROS 适配器；ROS 侧只使用既有假硬件与 Action 夹具。
+- 追加的 3 个回放场景记录在 `replay_append/`，冻结基线目录未修改。
+- 地址/UB 构建使用独立构建目录与 Debug 配置，不与 Release 性能数字混用。
+- 未新增生产依赖、CMake 目标或第三方库。

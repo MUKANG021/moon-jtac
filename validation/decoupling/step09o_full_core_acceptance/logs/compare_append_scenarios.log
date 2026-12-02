@@ -1,0 +1,5 @@
+OK invalid_period_hold                  records=1
+OK endpoint_wait_timeout                records=210
+OK second_goal_after_cancel             records=210
+
+PASS: 3 scenarios, 421 deterministic records identical

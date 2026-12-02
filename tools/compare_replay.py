@@ -68,12 +68,21 @@ def main():
         "--scenario", action="append", default=[],
         help="only compare this scenario (repeatable)")
     parser.add_argument(
+        "--baseline-only", action="store_true",
+        help="only compare the 19 frozen baseline scenarios; appended boundary "
+             "scenarios are recorded separately")
+    parser.add_argument(
         "--record-file", default="run1.jsonl",
         help="file name inside each scenario directory (default: run1.jsonl)")
     args = parser.parse_args()
 
-    scenarios = args.scenario if args.scenario else \
-        sorted(set(p.name for p in args.first.iterdir() if p.is_dir()))
+    if args.baseline_only and args.scenario:
+        raise SystemExit("--baseline-only cannot be combined with --scenario")
+    if args.baseline_only:
+        scenarios = list(EXPECTED_SCENARIOS)
+    else:
+        scenarios = args.scenario if args.scenario else \
+            sorted(set(p.name for p in args.first.iterdir() if p.is_dir()))
     if args.require_all:
         missing = [name for name in EXPECTED_SCENARIOS if name not in scenarios]
         if missing:
