@@ -1,0 +1,16 @@
+# 共享修正限值规则的编译/链接依赖（standalone，无 ROS）
+
+## 头文件
+`src/admittance_controller/include/admittance_controller/admittance_limit_rule.hpp`
+为 header-only 内联实现，使用 `<cmath>/<cstddef>/<cstdint>/<vector>`，
+不引用 ROS、JTAC 核心或 Eigen。
+
+## 使用方
+- `src/admittance_controller/src/admittance_runtime.cpp`（运行层解析）
+- `src/moon_jtac_controller/src/jtac_configuration.cpp`（构建器与最终验证器）
+
+## 检查
+- 依赖方向：JTAC 配置层包含纯导纳头；纯导纳模块不反向依赖 JTAC。
+- 校验函数只读输入并写错误结构，不分配内存；解析写入调用方已预分配缓冲。
+- 实时控制器参数刷新路径的既有零分配用例继续通过。
+- 编译命令不含 `/opt/ros`、`rclcpp`、消息或生成参数头。

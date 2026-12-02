@@ -17,6 +17,7 @@
 #include <cmath>
 #include <limits>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "gtest/gtest.h"
@@ -423,6 +424,71 @@ TEST(JtacConfigurationTest, admittance_source_selects_validation_scope)
   EXPECT_EQ(
     configuration.admittance_source, AdmittanceConfigurationSource::Injected);
   EXPECT_TRUE(validate_jtac_configuration(configuration, error));
+}
+
+TEST(JtacConfigurationTest, correction_limit_arrays_use_strict_positive_rule)
+{
+  const auto build = [](const std::vector<double> & offsets,
+                        double scalar, bool enabled) {
+      JtacConfigurationInput input = base_input(2);
+      enable_admittance_fixture(input);
+      input.max_joint_position_offset_array = offsets;
+      input.max_joint_position_offset = scalar;
+      input.position_offset_limit_enabled = enabled;
+      JtacConfiguration configuration;
+      ConfigurationError error;
+      const bool ok =
+        build_jtac_configuration(input, configuration, error);
+      return std::make_pair(ok, error);
+    };
+
+  // 非空数组：每项有限且严格大于零。
+  {
+    const auto [ok, error] = build({0.1, 0.2}, 0.0, true);
+    EXPECT_TRUE(ok) << error.field << ": " << error.reason;
+  }
+  for (const std::vector<double> & offsets : {
+      std::vector<double>{0.1, 0.0},
+      std::vector<double>{0.1, -0.1},
+      std::vector<double>{0.1, std::numeric_limits<double>::quiet_NaN()},
+      std::vector<double>{0.1, std::numeric_limits<double>::infinity()},
+      std::vector<double>{0.1}})
+  {
+    const auto [ok, error] = build(offsets, 0.0, true);
+    EXPECT_FALSE(ok);
+    EXPECT_EQ(error.stage, ConfigurationStage::Admittance);
+    EXPECT_EQ(error.field, "admittance.max_joint_position_offset");
+  }
+
+  // 启用标志关闭只跳过运行时保护，不改变配置合法性。
+  {
+    const auto [ok, error] = build({0.1, 0.0}, 0.0, false);
+    EXPECT_FALSE(ok);
+    EXPECT_EQ(error.field, "admittance.max_joint_position_offset");
+  }
+
+  // 空数组：正标量或零标量回退；负标量统一拒绝。
+  EXPECT_TRUE(build({}, 0.5, true).first);
+  EXPECT_TRUE(build({}, 0.0, true).first);
+  {
+    const auto [ok, error] = build({}, -0.1, true);
+    EXPECT_FALSE(ok);
+    EXPECT_EQ(error.field, "admittance.max_joint_position_offset");
+  }
+
+  // 步长限制保持原有非负语义，本次不改动。
+  {
+    JtacConfigurationInput input = base_input(2);
+    enable_admittance_fixture(input);
+    input.max_joint_position_step_array = {0.1, 0.0};
+    JtacConfiguration configuration;
+    ConfigurationError error;
+    EXPECT_TRUE(build_jtac_configuration(input, configuration, error))
+      << error.field << ": " << error.reason;
+    EXPECT_EQ(
+      configuration.admittance.position_step.per_joint,
+      (std::vector<double>{0.1, 0.0}));
+  }
 }
 
 TEST(CycleClockTest, validates_period_and_detects_rollback_and_duplicate)

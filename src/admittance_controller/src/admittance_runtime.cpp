@@ -14,6 +14,8 @@
 
 #include "admittance_controller/admittance_runtime.hpp"
 
+#include "admittance_controller/admittance_limit_rule.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <utility>
@@ -26,35 +28,33 @@ constexpr auto kNumCartesianDof = 6;
 
 bool resolve_one_limit(
   const std::vector<double> & array, double scalar, const char * field,
-  std::vector<double> & resolved, AdmittanceLimitResolution & resolution)
+  std::size_t num_joints, std::vector<double> & resolved,
+  AdmittanceLimitResolution & resolution)
 {
-  if (!array.empty())
+  AdmittanceLimitRuleError rule_error;
+  if (!validate_admittance_limit(array, scalar, num_joints, rule_error))
   {
-    if (array.size() != resolved.size())
-    {
-      resolution.valid = false;
-      resolution.size_mismatch = true;
-      resolution.field = field;
-      resolution.index = array.size();
-      resolution.value = static_cast<double>(resolved.size());
-      return false;
-    }
-    for (std::size_t index = 0; index < array.size(); ++index)
-    {
-      if (!std::isfinite(array[index]) || array[index] <= 0.0)
-      {
-        resolution.valid = false;
-        resolution.field = field;
-        resolution.index = index;
-        resolution.value = array[index];
-        return false;
-      }
-    }
-    std::copy(array.begin(), array.end(), resolved.begin());
-    return true;
+    resolution.valid = false;
+    resolution.size_mismatch =
+      rule_error.kind == AdmittanceLimitRuleErrorKind::ArrayLengthMismatch;
+    resolution.field = field;
+    resolution.index = rule_error.index;
+    resolution.value = rule_error.value;
+    return false;
   }
-  const double value = scalar > 0.0 ? scalar : 0.0;
-  std::fill(resolved.begin(), resolved.end(), value);
+  // 校验通过后写入已预分配的正式快照；steady-state 不分配。
+  if (resolved.size() != num_joints)
+  {
+    resolved.resize(num_joints);
+  }
+  if (array.empty())
+  {
+    std::fill(resolved.begin(), resolved.end(), scalar > 0.0 ? scalar : 0.0);
+  }
+  else
+  {
+    std::copy(array.begin(), array.end(), resolved.begin());
+  }
   return true;
 }
 }  // namespace
@@ -64,40 +64,60 @@ bool resolve_admittance_limits(
   AdmittanceLimitSnapshot & snapshot, AdmittanceLimitResolution & resolution)
 {
   resolution = AdmittanceLimitResolution{};
-  if (snapshot.max_position_offset.size() != num_joints)
+  // 先校验全部三组输入，再写正式快照；任一失败都不改变现有有效快照。
+  // 校验函数不分配内存，可每周期调用。
+  AdmittanceLimitRuleError rule_error;
+  const auto fail = [&resolution](
+                      const char * field,
+                      const AdmittanceLimitRuleError & error) {
+      resolution.valid = false;
+      resolution.size_mismatch =
+        error.kind == AdmittanceLimitRuleErrorKind::ArrayLengthMismatch;
+      resolution.field = field;
+      resolution.index = error.index;
+      resolution.value = error.value;
+      return false;
+    };
+  if (!validate_admittance_limit(
+        input.max_position_offset_array, input.max_position_offset, num_joints,
+        rule_error))
   {
-    snapshot.max_position_offset.resize(num_joints);
+    return fail("admittance.max_joint_position_offset_array", rule_error);
   }
-  if (snapshot.max_velocity_offset.size() != num_joints)
+  if (!validate_admittance_limit(
+        input.max_velocity_offset_array, input.max_velocity_offset, num_joints,
+        rule_error))
   {
-    snapshot.max_velocity_offset.resize(num_joints);
+    return fail("admittance.max_joint_velocity_offset_array", rule_error);
   }
-  if (snapshot.max_acceleration_offset.size() != num_joints)
+  if (!validate_admittance_limit(
+        input.max_acceleration_offset_array, input.max_acceleration_offset,
+        num_joints, rule_error))
   {
-    snapshot.max_acceleration_offset.resize(num_joints);
+    return fail("admittance.max_joint_acceleration_offset_array", rule_error);
   }
+
+  if (
+    !resolve_one_limit(
+      input.max_position_offset_array, input.max_position_offset,
+      "admittance.max_joint_position_offset_array", num_joints,
+      snapshot.max_position_offset, resolution) ||
+    !resolve_one_limit(
+      input.max_velocity_offset_array, input.max_velocity_offset,
+      "admittance.max_joint_velocity_offset_array", num_joints,
+      snapshot.max_velocity_offset, resolution) ||
+    !resolve_one_limit(
+      input.max_acceleration_offset_array, input.max_acceleration_offset,
+      "admittance.max_joint_acceleration_offset_array", num_joints,
+      snapshot.max_acceleration_offset, resolution))
+  {
+    return false;
+  }
+
   snapshot.position_offset_enabled = input.position_offset_enabled;
   snapshot.velocity_offset_enabled = input.velocity_offset_enabled;
   snapshot.acceleration_offset_enabled = input.acceleration_offset_enabled;
-
-  if (!resolve_one_limit(
-        input.max_position_offset_array, input.max_position_offset,
-        "admittance.max_joint_position_offset_array",
-        snapshot.max_position_offset, resolution))
-  {
-    return false;
-  }
-  if (!resolve_one_limit(
-        input.max_velocity_offset_array, input.max_velocity_offset,
-        "admittance.max_joint_velocity_offset_array",
-        snapshot.max_velocity_offset, resolution))
-  {
-    return false;
-  }
-  return resolve_one_limit(
-    input.max_acceleration_offset_array, input.max_acceleration_offset,
-    "admittance.max_joint_acceleration_offset_array",
-    snapshot.max_acceleration_offset, resolution);
+  return true;
 }
 
 void AdmittanceRuntime::reset(std::size_t num_joints)

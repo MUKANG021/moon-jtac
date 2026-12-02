@@ -15,7 +15,9 @@
 // ROS 配置适配层测试：生成参数对象 -> 纯输入 -> 纯配置。
 // 不访问参数服务器；参数对象只作为普通结构使用。
 
+#include <limits>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "gtest/gtest.h"
@@ -188,6 +190,65 @@ TEST(ConfigurationAdapterTest, enabled_admittance_without_params_fails_at_admitt
     jtac, nullptr, ParameterVersions{}, configuration, error));
   EXPECT_EQ(error.stage, ConfigurationStage::Admittance);
   EXPECT_FALSE(error.reason.empty());
+}
+
+TEST(ConfigurationAdapterTest, correction_limit_arrays_follow_shared_rule)
+{
+  const auto load = [](
+                      const std::vector<double> & offsets, double scalar,
+                      bool enabled) {
+      moon_jtac_controller::Params jtac = make_jtac_params();
+      admittance_controller::Params admittance = make_admittance_params();
+      admittance.admittance.max_joint_position_offset_array = offsets;
+      admittance.admittance.max_joint_position_offset = scalar;
+      admittance.admittance.enable_joint_position_offset_limit = enabled;
+      JtacConfiguration configuration;
+      ConfigurationError error;
+      const bool ok = load_jtac_configuration(
+        jtac, &admittance, ParameterVersions{}, configuration, error);
+      return std::make_pair(ok, error);
+    };
+
+  const auto accepted = load({0.1, 0.2}, 0.0, true);
+  EXPECT_TRUE(accepted.first) << accepted.second.field << ": "
+                              << accepted.second.reason;
+
+  for (const std::vector<double> & offsets : {
+      std::vector<double>{0.1, 0.0},
+      std::vector<double>{0.1, -0.1},
+      std::vector<double>{0.1, std::numeric_limits<double>::quiet_NaN()},
+      std::vector<double>{0.1, std::numeric_limits<double>::infinity()},
+      std::vector<double>{0.1}})
+  {
+    const auto result = load(offsets, 0.0, true);
+    EXPECT_FALSE(result.first);
+    EXPECT_EQ(result.second.stage, ConfigurationStage::Admittance);
+    EXPECT_EQ(result.second.field, "admittance.max_joint_position_offset");
+  }
+
+  // 关闭启用标志不绕过配置合法性检查。
+  const auto disabled = load({0.1, 0.0}, 0.0, false);
+  EXPECT_FALSE(disabled.first);
+  EXPECT_EQ(disabled.second.field, "admittance.max_joint_position_offset");
+
+  // 空数组回退：正标量/零标量合法，负标量拒绝。
+  EXPECT_TRUE(load({}, 0.5, true).first);
+  EXPECT_TRUE(load({}, 0.0, true).first);
+  const auto negative = load({}, -0.1, true);
+  EXPECT_FALSE(negative.first);
+
+  // 与纯配置/运行层一致：正数组原样保留逐关节值。
+  moon_jtac_controller::Params jtac = make_jtac_params();
+  admittance_controller::Params admittance = make_admittance_params();
+  admittance.admittance.max_joint_position_offset_array = {0.1, 0.2};
+  JtacConfiguration configuration;
+  ConfigurationError error;
+  ASSERT_TRUE(load_jtac_configuration(
+    jtac, &admittance, ParameterVersions{}, configuration, error))
+    << error.field << ": " << error.reason;
+  EXPECT_EQ(
+    configuration.admittance.position_offset.per_joint,
+    (std::vector<double>{0.1, 0.2}));
 }
 
 }  // namespace

@@ -14,6 +14,8 @@
 
 #include "moon_jtac_controller/types/jtac_configuration.hpp"
 
+#include "admittance_controller/admittance_limit_rule.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -56,20 +58,45 @@ bool finite_array(const std::vector<double> & values, bool nonnegative)
 bool resolve_override(
   ConfigurationStage stage, const std::string & field, bool enabled,
   double legacy_scalar, const std::vector<double> & per_joint,
-  std::size_t joint_count, JointScalarOverride & resolved,
-  ConfigurationError & error)
+  std::size_t joint_count, bool strict_positive_array,
+  JointScalarOverride & resolved, ConfigurationError & error)
 {
-  if (!finite_nonnegative(legacy_scalar))
+  if (strict_positive_array)
   {
-    return fail(stage, field, "legacy 标量必须为有限非负数", error);
+    // 三个逐关节修正限值与运行模块共用同一规则：数组项严格为正。
+    admittance_controller::AdmittanceLimitRuleError rule_error;
+    if (!admittance_controller::validate_admittance_limit(
+          per_joint, legacy_scalar, joint_count, rule_error))
+    {
+      switch (rule_error.kind)
+      {
+        case admittance_controller::AdmittanceLimitRuleErrorKind::InvalidScalar:
+          return fail(stage, field, "legacy 标量必须为有限非负数", error);
+        case admittance_controller::AdmittanceLimitRuleErrorKind::ArrayLengthMismatch:
+          return fail(stage, field, "逐关节数组长度必须为空或等于关节数", error);
+        case admittance_controller::AdmittanceLimitRuleErrorKind::InvalidArrayValue:
+          return fail(stage, field, "逐关节数组每项必须为有限正数", error);
+        case admittance_controller::AdmittanceLimitRuleErrorKind::None:
+          break;
+      }
+      return fail(stage, field, "修正限值无效", error);
+    }
   }
-  if (!array_size_valid(per_joint, joint_count))
+  else
   {
-    return fail(stage, field, "逐关节数组长度必须为空或等于关节数", error);
-  }
-  if (!finite_array(per_joint, true))
-  {
-    return fail(stage, field, "逐关节数组必须为有限非负数", error);
+    // 步长限制保留原有零值/非负语义，本次不改动。
+    if (!finite_nonnegative(legacy_scalar))
+    {
+      return fail(stage, field, "legacy 标量必须为有限非负数", error);
+    }
+    if (!array_size_valid(per_joint, joint_count))
+    {
+      return fail(stage, field, "逐关节数组长度必须为空或等于关节数", error);
+    }
+    if (!finite_array(per_joint, true))
+    {
+      return fail(stage, field, "逐关节数组必须为有限非负数", error);
+    }
   }
   resolved.enabled = enabled;
   resolved.legacy_scalar = legacy_scalar;
@@ -455,27 +482,27 @@ bool build_jtac_configuration(
       !resolve_override(
         ConfigurationStage::Admittance, "admittance.max_joint_position_offset",
         input.position_offset_limit_enabled, input.max_joint_position_offset,
-        input.max_joint_position_offset_array, joint_count,
+        input.max_joint_position_offset_array, joint_count, true,
         admittance.position_offset, error) ||
       !resolve_override(
         ConfigurationStage::Admittance, "admittance.max_joint_velocity_offset",
         input.velocity_offset_limit_enabled, input.max_joint_velocity_offset,
-        input.max_joint_velocity_offset_array, joint_count,
+        input.max_joint_velocity_offset_array, joint_count, true,
         admittance.velocity_offset, error) ||
       !resolve_override(
         ConfigurationStage::Admittance, "admittance.max_joint_acceleration_offset",
         input.acceleration_offset_limit_enabled, input.max_joint_acceleration_offset,
-        input.max_joint_acceleration_offset_array, joint_count,
+        input.max_joint_acceleration_offset_array, joint_count, true,
         admittance.acceleration_offset, error) ||
       !resolve_override(
         ConfigurationStage::Admittance, "admittance.max_joint_position_step",
         input.position_step_limit_enabled, input.max_joint_position_step,
-        input.max_joint_position_step_array, joint_count,
+        input.max_joint_position_step_array, joint_count, false,
         admittance.position_step, error) ||
       !resolve_override(
         ConfigurationStage::Admittance, "admittance.max_joint_velocity_step",
         input.velocity_step_limit_enabled, input.max_joint_velocity_step,
-        input.max_joint_velocity_step_array, joint_count,
+        input.max_joint_velocity_step_array, joint_count, false,
         admittance.velocity_step, error))
     {
       return false;
@@ -970,23 +997,57 @@ bool validate_jtac_configuration(
         ConfigurationStage::Admittance, "admittance.joint_damping",
         "必须为有限非负数", error);
     }
-    const std::pair<const JointScalarOverride *, const char *> overrides[] = {
-      {&admittance.position_offset, "admittance.max_joint_position_offset"},
-      {&admittance.velocity_offset, "admittance.max_joint_velocity_offset"},
+    struct OverrideCheck
+    {
+      const JointScalarOverride * value;
+      const char * field;
+      bool strict_positive_array;
+    };
+    const OverrideCheck overrides[] = {
+      {&admittance.position_offset, "admittance.max_joint_position_offset", true},
+      {&admittance.velocity_offset, "admittance.max_joint_velocity_offset", true},
       {&admittance.acceleration_offset,
-        "admittance.max_joint_acceleration_offset"},
-      {&admittance.position_step, "admittance.max_joint_position_step"},
-      {&admittance.velocity_step, "admittance.max_joint_velocity_step"},
+        "admittance.max_joint_acceleration_offset", true},
+      {&admittance.position_step, "admittance.max_joint_position_step", false},
+      {&admittance.velocity_step, "admittance.max_joint_velocity_step", false},
     };
     for (const auto & entry : overrides)
     {
-      if (
-        !finite_nonnegative(entry.first->legacy_scalar) ||
-        !array_size_valid(entry.first->per_joint, joint_count) ||
-        !finite_array(entry.first->per_joint, true))
+      if (entry.strict_positive_array)
+      {
+        admittance_controller::AdmittanceLimitRuleError rule_error;
+        if (!admittance_controller::validate_admittance_limit(
+              entry.value->per_joint, entry.value->legacy_scalar, joint_count,
+              rule_error))
+        {
+          switch (rule_error.kind)
+          {
+            case admittance_controller::AdmittanceLimitRuleErrorKind::InvalidScalar:
+              return fail(
+                ConfigurationStage::Admittance, entry.field,
+                "legacy 标量必须为有限非负数", error);
+            case admittance_controller::AdmittanceLimitRuleErrorKind::ArrayLengthMismatch:
+              return fail(
+                ConfigurationStage::Admittance, entry.field,
+                "逐关节数组长度必须为空或等于关节数", error);
+            case admittance_controller::AdmittanceLimitRuleErrorKind::InvalidArrayValue:
+              return fail(
+                ConfigurationStage::Admittance, entry.field,
+                "逐关节数组每项必须为有限正数", error);
+            case admittance_controller::AdmittanceLimitRuleErrorKind::None:
+              break;
+          }
+          return fail(
+            ConfigurationStage::Admittance, entry.field, "修正限值无效", error);
+        }
+      }
+      else if (
+        !finite_nonnegative(entry.value->legacy_scalar) ||
+        !array_size_valid(entry.value->per_joint, joint_count) ||
+        !finite_array(entry.value->per_joint, true))
       {
         return fail(
-          ConfigurationStage::Admittance, entry.second,
+          ConfigurationStage::Admittance, entry.field,
           "标量必须为有限非负数，逐关节数组长度必须为空或等于关节数", error);
       }
     }

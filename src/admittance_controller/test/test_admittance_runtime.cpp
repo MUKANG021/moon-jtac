@@ -723,6 +723,89 @@ TEST(AdmittanceRuntimeTest, limit_resolution_priority_enable_and_scalar_fallback
   EXPECT_FALSE(runtime.commit_candidate());
 }
 
+TEST(AdmittanceRuntimeTest, correction_limit_rule_rejects_zero_and_keeps_old_snapshot)
+{
+  AdmittanceLimitInput input;
+  input.max_position_offset_array = {0.1, 0.2};
+  input.max_velocity_offset_array = {0.3, 0.4};
+  input.max_acceleration_offset_array = {0.5, 0.6};
+  AdmittanceLimitSnapshot snapshot;
+  AdmittanceLimitResolution resolution;
+  ASSERT_TRUE(resolve_admittance_limits(input, 2, snapshot, resolution));
+  EXPECT_EQ(snapshot.max_position_offset, (std::vector<double>{0.1, 0.2}));
+  EXPECT_EQ(snapshot.max_velocity_offset, (std::vector<double>{0.3, 0.4}));
+  EXPECT_EQ(snapshot.max_acceleration_offset, (std::vector<double>{0.5, 0.6}));
+
+  // 非空数组每项必须有限且严格大于零；数组长度必须等于关节数。
+  for (const std::vector<double> & values : {
+      std::vector<double>{0.1, 0.0},
+      std::vector<double>{0.1, -0.1},
+      std::vector<double>{0.1, std::numeric_limits<double>::quiet_NaN()},
+      std::vector<double>{0.1, std::numeric_limits<double>::infinity()},
+      std::vector<double>{0.1}})
+  {
+    AdmittanceLimitInput candidate = input;
+    candidate.max_position_offset_array = values;
+    AdmittanceLimitSnapshot unchanged = snapshot;
+    EXPECT_FALSE(resolve_admittance_limits(candidate, 2, unchanged, resolution));
+    EXPECT_EQ(unchanged.max_position_offset, snapshot.max_position_offset);
+    EXPECT_EQ(unchanged.max_velocity_offset, snapshot.max_velocity_offset);
+    EXPECT_EQ(unchanged.max_acceleration_offset, snapshot.max_acceleration_offset);
+  }
+  // 关闭保护不改变合法性。
+  {
+    AdmittanceLimitInput candidate = input;
+    candidate.position_offset_enabled = false;
+    candidate.max_position_offset_array = {0.1, 0.0};
+    AdmittanceLimitSnapshot unchanged = snapshot;
+    EXPECT_FALSE(resolve_admittance_limits(candidate, 2, unchanged, resolution));
+  }
+  // 空数组：正标量展开，零标量表示不施加数值限制，负标量统一拒绝。
+  {
+    AdmittanceLimitInput candidate;
+    candidate.max_position_offset = 0.25;
+    AdmittanceLimitSnapshot resolved;
+    EXPECT_TRUE(resolve_admittance_limits(candidate, 2, resolved, resolution));
+    EXPECT_EQ(resolved.max_position_offset, (std::vector<double>{0.25, 0.25}));
+    EXPECT_EQ(resolved.max_velocity_offset, (std::vector<double>{0.0, 0.0}));
+  }
+  {
+    AdmittanceLimitInput candidate;
+    candidate.max_position_offset = -0.1;
+    AdmittanceLimitSnapshot unchanged = snapshot;
+    EXPECT_FALSE(resolve_admittance_limits(candidate, 2, unchanged, resolution));
+    EXPECT_EQ(unchanged.max_position_offset, snapshot.max_position_offset);
+  }
+
+  // 运行层：非法更新不覆盖上一份有效快照。
+  AdmittanceRuntime runtime;
+  AdmittanceRuntimeParameters parameters = make_parameters(2);
+  parameters.limits = input;
+  configure_runtime(runtime, 2, parameters);
+  const auto expected_position = runtime.limit_snapshot().max_position_offset;
+  const auto expected_velocity = runtime.limit_snapshot().max_velocity_offset;
+  const auto expected_acceleration =
+    runtime.limit_snapshot().max_acceleration_offset;
+  ASSERT_TRUE(runtime.limit_parameters_valid());
+
+  AdmittanceRuntimeParameters invalid = parameters;
+  invalid.limits.max_velocity_offset_array = {0.3, 0.0};
+  const auto update = runtime.update_parameters(invalid, true);
+  EXPECT_FALSE(update.valid);
+  EXPECT_FALSE(runtime.limit_parameters_valid());
+  EXPECT_EQ(runtime.limit_snapshot().max_position_offset, expected_position);
+  EXPECT_EQ(runtime.limit_snapshot().max_velocity_offset, expected_velocity);
+  EXPECT_EQ(
+    runtime.limit_snapshot().max_acceleration_offset, expected_acceleration);
+
+  AdmittanceRuntimeParameters negative = parameters;
+  negative.limits.max_position_offset_array.clear();
+  negative.limits.max_position_offset = -0.1;
+  EXPECT_FALSE(runtime.update_parameters(negative, true).valid);
+  EXPECT_EQ(runtime.limit_snapshot().max_position_offset, expected_position);
+  EXPECT_EQ(runtime.limit_snapshot().max_velocity_offset, expected_velocity);
+}
+
 TEST(AdmittanceRuntimeTest, reset_for_hold_zeroes_only_runtime_state)
 {
   AdmittanceRuntime runtime;
