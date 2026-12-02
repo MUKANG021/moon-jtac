@@ -2,7 +2,7 @@
 
 这个仓库包含 JTAC 当前必需的控制器、导纳/执行模块及其测试。源码是独立副本，不使用原 `robot_hardware` 的工作树、软链接、安装目录或 Git 对象库。
 
-**当前阶段：仓库独立，完整 JTAC 尚未完成 ROS 解耦。** 完整控制器可在 ROS 2 Humble 下独立构建和验收；已无 ROS 依赖的导纳、停止和执行状态机有单独的普通 CMake 验证入口。完整 JTAC 无 ROS 接入按 [执行清单](src/moon_jtac_controller/docs/jtac_ros_decoupling_execution_checklist.md) 继续推进。
+**当前阶段：仓库独立，完整 JTAC 尚未完成 ROS 解耦。** 完整控制器可在 ROS 2 Humble 下独立构建和验收；已无 ROS 依赖的导纳、停止和执行状态机有单独的普通 CMake 验证入口。完整 JTAC 无 ROS 接入按 [执行清单](src/moon_jtac_controller/docs/jtac_ros_decoupling_execution_checklist.md) 继续推进；第 1 步冻结的核心接口、数据所有权和线程边界见 [核心契约](docs/core_contract.md)。
 
 ## 仓库内容
 

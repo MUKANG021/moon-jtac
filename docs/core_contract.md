@@ -1,0 +1,791 @@
+# JTAC 核心接口与数据所有权契约
+
+- 状态：**第 1 步冻结契约**，尚未迁移实现。
+- 基线提交：`22fe82642adaa0074e0fc55c7b3dc86fc6ce1b0d`（`codex/jtac-core-decoupling`）。
+- 适用范围：最终 `moon_jtac_controller` 包内的 `jtac_types`、`jtac_execution`、
+  `jtac_admittance`、`jtac_core` 四个纯层，以及它们与 ROS 封装层之间的边界。
+- 本步只定义接口、所有权、线程边界和容量；**不把 6100 行主实现一次性移入新类**，
+  不修改生产代码，也不声称完整 JTAC 核心已经无 ROS 依赖。
+
+接口名称、头文件路径和字段顺序可以在后续步骤微调；本文件固定的语义、所有权和时序
+不能在没有单独行为提交的情况下改变。
+
+---
+
+## 1. 设计约束
+
+1. 核心公共头文件不得出现 ROS 类型、ROS 生成头、`rclcpp`、`ros2_control`、
+   `pluginlib`、`tf2`、消息类型、`GoalHandle` 或 `Node`。Eigen 和标准库允许使用。
+2. ROS 封装层可以依赖核心；核心不得反向依赖 ROS。依赖图不允许出现环。
+3. 所有执行决策归核心：接受/拒绝目标、取消、容差、停止、故障、恢复、结果终态。
+   ROS 封装不得另建一套执行状态机，只做消息转换、硬件读写、句柄和发送。
+4. 输入视图只在一次 `update()` 调用内借用；核心不得保存指向封装临时容器的指针。
+   视图必须显式携带有效性；有限数值不能证明新鲜度或可用性。
+5. 第一轮保持固定配置策略、算法公式、判断优先级、停止过程和现有命令接口能力。
+   扩展硬件模式、修正既有缺陷、优化数值算法分别提交。
+6. 导纳、停止、命令检查只保留一份实现。旧串联插件通过转换层调用同一纯实现。
+7. 现有插件名、Action、服务、话题、参数名和诊断字段保持兼容；名称兼容由 ROS 层负责，
+   核心只使用稳定 token 和数值。
+
+---
+
+## 2. 模块与依赖图
+
+### 2.1 目标模块
+
+```text
+jtac_types        纯值类型、视图、枚举、错误/事件/结果、配置值对象
+jtac_execution    执行状态机、停止生成、制动可行性、命令历史/检查
+jtac_admittance   导纳数值核心、力处理、导纳运行封装
+jtac_core         配置/激活、目标账本、控制周期、输出与结果决策
+moon_jtac_controller (ROS)  插件、Action、参数、硬件接口、消息映射、旧插件兼容
+```
+
+### 2.2 依赖方向
+
+```text
+                    +----------------+
+                    |   jtac_types   |
+                    +----------------+
+                       ^          ^
+                       |          |
+          +------------+          +-------------+
+          |                                     |
++-------------------+                 +--------------------+
+|  jtac_execution   | <-------------- |  jtac_admittance   |
++-------------------+                 +--------------------+
+          ^                                     ^
+          +-----------------+-------------------+
+                            |
+                     +--------------+
+                     |  jtac_core   |
+                     +--------------+
+                            ^
+                            |
+              +-----------------------------+
+              | moon_jtac_controller (ROS)  |
+              +-----------------------------+
+```
+
+约束：
+
+- `jtac_execution` 只依赖 `jtac_types` 和 Eigen。
+- `jtac_admittance` 依赖 `jtac_types`；允许依赖 `jtac_execution` 的命令类型，
+  但不得依赖 `jtac_core` 或 ROS。
+- `jtac_core` 依赖前三个纯库；不依赖 ROS。
+- ROS 封装依赖 `jtac_core` 和外部 ROS/ros2_control 包；核心头文件搜索路径中不得出现
+  ROS 头。
+- 旧兼容插件 `jtac_legacy_admittance_ros` 在 ROS 层，调用同一纯导纳/执行实现；
+  不复制算法。
+
+后续步骤会用编译依赖检查和头文件包含检查验证这张图，而不是只看目录名。
+
+---
+
+## 3. 公共类型
+
+以下代码块是语义草图，不是最终头文件。字段可拆分、命名可调整；注释中的时序和有效性
+要求是冻结语义。
+
+### 3.1 借用视图与单位
+
+```cpp
+template <typename T>
+struct BorrowedSpan
+{
+  const T * data = nullptr;
+  std::size_t size = 0;
+};
+
+// 视图有效期：只在同一次核心调用内有效。调用返回后不得保存 data/size。
+// valid=false 表示不可用；不得用 0 或上一次值替代。
+struct ScalarView
+{
+  BorrowedSpan<const double> values;
+  bool valid = false;
+};
+```
+
+单位固定：位置 rad，速度 rad/s，加速度 rad/s²，时间 s，力 N，力矩 N·m，
+角度差 rad。关节顺序始终是 `JtacConfiguration::joint_names` 的顺序。
+
+### 3.2 `CycleClock`
+
+```cpp
+enum class ClockDomain : std::uint8_t
+{
+  RosTime = 0,
+  SteadyTime = 1,
+};
+
+struct CycleClock
+{
+  double dt_seconds = 0.0;              // 本周期实际控制周期
+  std::uint64_t cycle_index = 0;        // 激活后单调递增
+
+  ClockDomain scheduled_domain = ClockDomain::RosTime;
+  std::int64_t scheduled_now_ns = 0;     // 同一预约时钟域的当前时间
+  std::int64_t scheduled_start_ns = 0;   // 0 表示下一个允许接管的周期
+  bool scheduled_start_present = false;
+
+  std::int64_t monotonic_receive_ns = 0; // 仅用于新鲜度，不参与调度/积分
+};
+```
+
+不变量：
+
+- `dt_seconds` 必须是有限正数；可选上下界由配置给出。非法周期不推进 tau、积分或等待时钟。
+- `scheduled_now_ns` 与 `scheduled_start_ns` 必须属于 `scheduled_domain`；
+  轨迹点的 `time_from_start` 相对 `scheduled_start_ns`。
+- `scheduled_start_ns == 0` 表示在下一个允许接管的周期启动，不表示“1970 年”。
+- 时钟回退时不能产生负的轨迹时间；优先保持/等待，不静默跳段。
+- `monotonic_receive_ns` 只用于 FT/外部变换等新鲜度判断，不能用于轨迹推进、积分、
+  停止超时或完成等待。
+- `cycle_index` 在每次激活时重置；跨实例不共享。
+
+### 3.3 `JtacConfiguration`
+
+```cpp
+enum class CommandInterfaceType : std::uint8_t
+{
+  Position = 0,
+  // 第一版只实现 Position；其它类型在配置期明确拒绝。
+};
+
+enum class StateInterfaceType : std::uint8_t
+{
+  Position = 0,
+  Velocity,
+};
+
+struct ConfigurationIdentity
+{
+  std::string name;
+  std::string source;
+  std::string source_digest;
+  std::string session_id;
+  std::string parameter_digest;
+  std::string code_version;
+  bool fixed_configuration = true;
+};
+
+struct AdmittanceConfiguration
+{
+  bool enabled = false;
+  std::string ft_sensor;
+  std::string raw_wrench_frame;
+  std::string compensated_wrench_frame;
+  std::string parameter_prefix;  // 外部兼容前缀，例如 "admittance_controller."
+  double ft_freshness_max_age = 0.0;
+  // 导纳增益、限值、力退出阈值等在步骤 5/6 固化；本步只冻结所有权的整体性。
+};
+
+struct StopConfiguration
+{
+  std::vector<double> deceleration;
+  std::vector<double> velocity_tolerance;
+  std::vector<double> position_tolerance;
+  std::vector<double> following_error;
+  std::vector<double> position_margin;
+  std::vector<double> lower_bound;
+  std::vector<double> upper_bound;
+  double settle_duration = 0.0;
+  double timeout = 0.0;
+};
+
+struct DiagnosticsConfiguration
+{
+  double feedback_rate_hz = 0.0;
+  double diagnostic_rate_hz = 0.0;
+  bool trace_enabled = true;
+  // 记录目录、日志器输出等由 ROS 层持有，不进入核心配置。
+};
+
+struct ParameterVersions
+{
+  std::uint64_t motion = 0;
+  std::uint64_t admittance = 0;
+  std::uint64_t stop = 0;
+};
+
+struct JtacConfiguration
+{
+  std::vector<std::string> joint_names;
+  std::vector<CommandInterfaceType> command_interfaces;
+  std::vector<StateInterfaceType> state_interfaces;
+  JointLimits motion_limits;
+  ToleranceDefaults tolerance_defaults;
+  std::vector<bool> continuous_joints;
+
+  double control_period_min = 0.0;
+  double control_period_max = 0.0;
+  double goal_completion_timeout = 0.0;
+  double start_position_tolerance = 0.0;
+  double start_velocity_tolerance = 0.0;
+  double start_lateness_tolerance = 0.0;
+
+  AdmittanceConfiguration admittance;
+  StopConfiguration stop;
+  DiagnosticsConfiguration diagnostics;
+  ParameterVersions versions;
+  ConfigurationIdentity identity;
+};
+```
+
+所有权与时序：
+
+- 核心在非实时配置路径一次性接收**完整**配置；校验失败返回结构化错误，旧配置保持有效。
+- 配置成功后在当前目标执行期间只读；新配置只能在目标释放后整体切换。
+- `identity.session_id` 每次 configure 重新生成；它是诊断身份，不参与控制比较。
+- 三个版本号分别表示运动、导纳、停止参数；目标接收时固化，启动/执行时三项都必须匹配。
+- 固定配置模式下，运动/停止参数修改一律拒绝；诊断参数可以立即更新但不改变运动语义。
+- 关节数上限：固定快照容量为 16（见第 8 节）；配置超过上限时配置失败，而不是截断。
+
+### 3.4 `TrajectoryRequest`
+
+```cpp
+struct TrajectoryPoint
+{
+  double time_from_start = 0.0;       // 相对目标启动时刻
+  std::vector<double> positions;
+  std::vector<double> velocities;
+  std::vector<double> accelerations;
+  std::vector<double> efforts;
+};
+
+struct JointTolerance
+{
+  std::string joint;
+  double position = 0.0;    // 保留原始 0/-1/正数语义，由核心解释
+  double velocity = 0.0;
+  double acceleration = 0.0;
+};
+
+struct TrajectoryRequest
+{
+  std::vector<std::string> joint_names;
+  std::vector<TrajectoryPoint> points;
+  std::vector<JointTolerance> path_tolerance;
+  std::vector<JointTolerance> goal_tolerance;
+  double goal_time_tolerance = 0.0;
+  std::int64_t start_time_ns = 0;
+  ClockDomain start_domain = ClockDomain::RosTime;
+  std::uint64_t request_sequence = 0;
+};
+```
+
+转换规则：
+
+- ROS 封装把消息字段逐一转换；**不得丢弃** `effort`、加速度或无法识别的字段。
+  是否支持由核心校验并给出原因，不能在转换时静默删除。
+- 时间字段同时保留原始 `header.stamp` 语义和纯数值 `start_time_ns`；负时间戳在核心拒绝。
+- 关节名原样传入；重排、首点过渡、末速度、三次/五次插补和段内极值检查仍在核心完成。
+- 目标路径/目标容差保留原始数值，核心再按关节生成有效容差快照。
+
+### 3.5 `PreparedGoal`
+
+```cpp
+struct GoalToken
+{
+  std::uint64_t goal_id = 0;             // 接收时唯一分配
+  std::uint64_t execution_generation = 0; // 执行代次
+  std::uint64_t request_sequence = 0;    // 请求序号，用于陈旧请求识别
+  std::uint64_t trajectory_slot = 0;     // 不可变轨迹身份（实现可见）
+  // slot 是账本实现字段，不属于 token 身份；不得只用可复用 slot 判定目标。
+};
+
+struct PreparedGoal
+{
+  GoalToken token;
+  PreparedTrajectory trajectory;         // 发布后 RT 只读
+  TrajectoryToleranceSnapshot tolerances;
+  ParameterVersions parameter_versions;
+  TrajectoryStartState start_state;
+  std::int64_t start_time_ns = 0;
+  ClockDomain start_domain = ClockDomain::RosTime;
+};
+```
+
+- `PreparedGoal` 只在非实时准备路径构造；成功发布后不可变，直到目标槽位释放。
+- 目标身份由 `goal_id + execution_generation` 判定；`request_sequence` 用于识别陈旧接收，
+  `trajectory_slot` 用于识别不可变轨迹。槽位可复用，不能单独作为身份。
+- 取消请求携带同一 token；旧目标的延迟取消不得命中新目标。
+- 目标接收结果由核心返回，ROS 层只做映射；校验错误文本只在非实时路径产生：
+
+```cpp
+struct GoalAdmission
+{
+  bool accepted = false;
+  GoalToken token;
+  StopReason reason = StopReason::None;
+  FaultDetail detail;
+  TrajectoryValidationError validation_error;  // 仅非实时路径使用
+};
+```
+
+### 3.6 `CycleInput`
+
+```cpp
+enum class VelocitySource : std::uint8_t
+{
+  Unavailable = 0,
+  Hardware,
+  Difference,
+};
+
+struct JointStateSample
+{
+  BorrowedSpan<const double> position;
+  BorrowedSpan<const double> velocity;
+  bool position_valid = false;
+  bool velocity_valid = false;
+  VelocitySource velocity_source = VelocitySource::Unavailable;
+};
+
+struct WrenchSample
+{
+  bool raw_valid = false;
+  bool compensated_valid = false;
+  std::array<double, 6> raw{};          // Fx,Fy,Fz,Tx,Ty,Tz，传感器系
+  std::array<double, 6> compensated{};  // 补偿后，base 系控制输入
+  double age_seconds = -1.0;
+  std::uint64_t sequence = 0;
+};
+
+struct TransformSample
+{
+  bool required = false;
+  bool valid = false;
+};
+
+struct CycleInput
+{
+  CycleClock clock;
+  JointStateSample joints;
+  WrenchSample wrench;
+  TransformSample transform;
+  ParameterVersions active_versions;
+};
+```
+
+有效期与有效性：
+
+- 所有 `BorrowedSpan` 只在本次 `update()` 内有效；核心不得保存指针、不得在返回后解引用。
+- `position_valid=false` 或 `velocity_valid=false` 时，核心不得把该值当作零或上一次值；
+  `velocity_source=Unavailable` 时不能建立静止起点或完成停止确认。
+- FT 的 `raw_valid`/`compensated_valid`、`age_seconds`、`sequence` 必须来自适配器的
+  有效性/新鲜度来源。**仅检查数值有限不能证明反馈仍在更新**；当前 ROS 适配器的这一
+  既有缺口登记为 K01，本次不宣称已修复。
+- 外部变换 `required=true && valid=false` 时，导纳准备必须失败，不能继续使用旧变换。
+- `active_versions` 是本周期的当前版本；目标 token 中的版本与它不一致时必须停止/拒绝，
+  不能混用新旧配置。
+
+### 3.7 `JointCommandView`
+
+```cpp
+enum class CommandSource : std::uint8_t
+{
+  None = 0,
+  Trajectory,
+  Stopping,
+  Hold,
+  Fault,
+};
+
+struct JointCommandView
+{
+  BorrowedSpan<const double> position;
+  BorrowedSpan<const double> velocity;
+  BorrowedSpan<const double> acceleration;
+  bool position_available = false;
+  bool velocity_available = false;
+  bool acceleration_available = false;
+  CommandSource source = CommandSource::None;
+};
+```
+
+- 这是核心交给本地命令出口的候选；不是“硬件已经运动完成”的证明。
+- 第一版只认领位置命令接口；速度/加速度仍参与历史差分和检查，`available` 必须如实标记。
+- 命令视图的存储归核心所有，只在同步 `CommandSink::write()` 调用期间有效。
+- `source` 只用于诊断和写后提交归属；不能改变状态机的决策。
+
+### 3.8 `GoalResult`
+
+```cpp
+enum class GoalOutcome : std::uint8_t
+{
+  None = 0,
+  Succeeded,
+  Cancelled,
+  Aborted,
+};
+
+struct GoalResult
+{
+  GoalToken token;
+  GoalOutcome outcome = GoalOutcome::None;
+  StopReason original_reason = StopReason::None;
+  StopReason stop_failure_reason = StopReason::None;
+  FaultDetail detail;
+  FaultDetail stop_failure_detail;
+  bool stop_unconfirmed = false;
+  std::uint64_t result_sequence = 0;
+};
+```
+
+- 结果内容由核心决定一次，之后只读；任务原因与停止失败原因分开保存。
+- 核心只返回领域结果，不返回 ROS `error_code`。Action 标准码/项目码映射在 ROS 层，
+  映射表属于第 10 步，不进入核心。
+- 结果被非实时消费者领取后进入 `Delivering`；发送成功才确认释放；发送失败可回退为待发送。
+
+### 3.9 `ControllerEvent` 与周期快照
+
+```cpp
+enum class ControllerEventKind : std::uint8_t
+{
+  Cycle = 0,
+  CandidateRejected,
+  ResultDecided,
+  StopPhaseChanged,
+  Fault,
+  ParameterOutcome,
+  ConfigurationChanged,
+};
+
+struct ControllerEvent
+{
+  std::uint64_t sequence = 0;
+  std::uint64_t cycle_index = 0;
+  ControllerEventKind kind = ControllerEventKind::Cycle;
+  GoalToken token;
+  std::int32_t reason = 0;
+  std::int32_t status = 0;
+  std::int32_t constraint = 0;
+  std::int32_t joint = -1;
+  std::int32_t component = -1;
+  double value = 0.0;
+  double limit = 0.0;
+  double allowed_lower = 0.0;
+  double allowed_upper = 0.0;
+  std::uint8_t output_source = 0;
+  std::uint8_t stop_phase = 0;
+  std::uint8_t goal_phase = 0;
+  std::uint8_t execution_state = 0;
+};
+```
+
+- `ControllerEvent` 是定长 POD，实时侧只写枚举和数值，不构造字符串、不分配。
+- 周期快照沿用现有 `GoalFeedbackSnapshot` 的语义：实际/期望/候选/最终命令、
+  偏移、导纳候选与提交状态、FT、变换、参数版本、检查与停止原因。迁移时只改
+  命名空间/头路径，不改变字段含义。
+- 轨迹记录 `ExecutionTrace` 保留为周期诊断通道；事件队列和周期快照通道分开，
+  事件不会被限频或后续周期覆盖。
+
+### 3.10 现有类型的拆分点
+
+以下现有类型不能整体搬入纯层，必须先拆分；本步只固定拆分后的语义：
+
+| 现有位置 | 纯层保留 | ROS 层保留 |
+|---|---|---|
+| `goal_context.hpp` | token、phase、tau、等待、版本、纯 `JointTolerance` | UUID、Action 容差消息、GoalHandle 映射 |
+| `trajectory_validator.hpp` | 纯 `TrajectoryRequest` 校验/重排/插补 | ROS `Goal` 到 `TrajectoryRequest` 的转换 |
+| `trajectory_tolerances.hpp` | `ToleranceDefaults`、`TrajectoryToleranceSnapshot`、纯检查 | ROS `JointTolerance` 解释与 Action 覆盖转换 |
+| `command_history.hpp` | 纯命令点/视图、差分与检查 | `trajectory_msgs` 适配 |
+| `kinematics_adapter.hpp` | 第 5 节的 `Kinematics` 纯接口 | KDL/pluginlib/参数/节点适配 |
+| `admittance_rule.hpp/.cpp` | 数值核心、力处理、运行封装 | ROS 参数、消息、TF、diagnostic 发布 |
+| `feedback_snapshot.hpp` / `execution_trace.hpp` | 定长 POD 与环形队列 | JSON 格式化、ROS 发布 |
+| `parameter_snapshot.hpp` | 版本、策略、纯分类 | 参数名/ROS 参数服务器监听 |
+| `goal_ledger.hpp` | token/槽位/RT 访问计数 | Action handle 表与发送状态 |
+
+拆分后的纯头文件不得包含 `control_msgs`、`trajectory_msgs`、`rclcpp` 或
+`controller_interface`；对应转换函数在第 2、4、10 步建立。
+
+---
+
+## 4. `CommandSink`
+
+```cpp
+enum class CommandWriteResult : std::uint8_t
+{
+  Accepted = 0,          // 全部本地接口写入成功
+  RejectedBeforeWrite,   // 尺寸/有限性/不支持分量检查失败，未写接口
+  FailedPartial,         // 部分接口已写，部分未写
+  FailedUnknown,         // 无可用状态/异常/返回值不可解释
+};
+
+class CommandSink
+{
+public:
+  virtual ~CommandSink() = default;
+  virtual CommandWriteResult write(const JointCommandView & command) = 0;
+};
+```
+
+语义：
+
+1. 在核心原写入位置**同步**调用，位于 `update()` 内；不是异步队列。
+2. `Accepted` 只表示本地命令出口接受，**不表示真实硬件已经运动完成**。物理停止、
+   到位和驱动响应仍由反馈/停止确认判断。
+3. `RejectedBeforeWrite`：核心不得提交轨迹 tau、导纳积分或正式命令历史。
+4. `FailedPartial`：核心视为失败；不得提交任何候选状态。下一周期/同周期必须允许
+   停止、保持或故障出口再次写入；硬件可能已部分改变，不能假设回到旧命令。
+5. `FailedUnknown`：核心视为失败；不得提交，必须走与失败相同的停止/故障路径。
+6. 同一周期可以调用多次：正常候选失败 → 停止/保持/故障出口。实现不能把“每周期最多
+   一次写入”写进 sink 契约，也不能缓存或重排调用。
+7. 核心只有在 `Accepted` 之后才提交：
+   - 轨迹周期进度 `tau`/段索引；
+   - 导纳候选积分；
+   - 正式命令历史/最后命令快照；
+   - 停止阶段的已写命令。
+8. 每次调用都产生一条写入尝试记录（来源、内容、结果）。测试记录器最多保存 4 次；
+   生产路径不排队、不缓存。
+9. RT 约束：`write()` 不得分配、阻塞等待、取锁、写文件、调用 ROS 日志或发布；
+   不得抛异常。封装层若无法保证，必须使用预分配适配器。
+10. 失败后同周期停止写入成功，结果仍按 B06 的既有规则处理；停止写入也失败时进入
+    既有故障路径，不能把“候选失败但停止成功”写成正常完成。
+
+---
+
+## 5. 纯运动学接口
+
+```cpp
+using Pose = Eigen::Isometry3d;
+using CartesianDelta = Eigen::Matrix<double, 6, 1>;
+
+enum class KinematicsFrame : std::uint8_t
+{
+  Tip = 0,        // 工具/末端
+  Control,        // 导纳控制 frame
+  Centroid,       // 质心/重力补偿 frame
+  FtSensor,       // 力传感器 frame
+};
+
+class Kinematics
+{
+public:
+  virtual ~Kinematics() = default;
+
+  virtual bool ready() const = 0;
+
+  /// 当前/参考关节位置的正运动学；输出 base_from_frame。
+  virtual bool current_fk(
+    KinematicsFrame frame, const double * q, std::size_t n, Pose & out) const = 0;
+  virtual bool reference_fk(
+    KinematicsFrame frame, const double * q, std::size_t n, Pose & out) const = 0;
+
+  /// 控制/质心 frame 变换；输出 base_from_frame。
+  virtual bool frame_transform(
+    KinematicsFrame frame, const double * q, std::size_t n, Pose & out) const = 0;
+
+  /// 雅可比双向映射；失败时不写入部分输出。
+  virtual bool joint_to_cartesian(
+    const double * q, std::size_t n, const double * dq, std::size_t ndq,
+    CartesianDelta & dx) const = 0;
+  virtual bool cartesian_to_joint(
+    const double * q, std::size_t n, const CartesianDelta & dx,
+    double * dq, std::size_t ndq) const = 0;
+};
+```
+
+语义：
+
+- 模型加载、插件实例化、frame 校验和缓冲分配在**非实时**初始化路径完成；
+  RT 只调用已就绪的纯接口。
+- `ready()==false` 时所有计算返回 false；不能返回上一次结果或单位变换冒充成功。
+- 尺寸、非有限输入、frame 不存在和插件失败都返回 false；调用方映射为
+  `KinematicsFailure`/`KinematicsInvalidOutput`，不进行部分提交。
+- `reference_fk` 与 `current_fk` 使用同一模型和 frame 定义；参考/当前不得混用坐标系。
+- 接口不得读取 ROS 参数、节点、TF 或插件加载器；external world/base 变换由封装层
+  作为输入快照提供（见 `TransformSample`），核心不知道 TF 的实现细节。
+- 所有方法在 RT 调用期间不得分配、阻塞、取锁或抛异常。
+
+---
+
+## 6. 数据所有权
+
+| 数据 | 持有方 | 写入方/时机 | 读取方/限制 |
+|---|---|---|---|
+| 有效配置、三类版本、配置身份 | 核心 | 非实时 configure；完整校验后原子切换 | RT 只读；目标接收时固化版本 |
+| 不可变轨迹、目标容差、PreparedGoal | 核心目标管理器 | 非实时准备；发布后不可变 | RT 只读；槽位释放前不得修改/回收 |
+| 执行状态机、导纳积分、停止状态、命令历史 | 核心，每实例独立 | 单个 RT 写者 | 非实时只读快照；不直接读 RT 数组 |
+| 目标 token、目标阶段、终态内容 | 核心账本 | 接收/RT 决定；决定后只读 | ROS 层只按 token 领取/确认，不修改 |
+| Action GoalHandle、UUID 映射、发送状态 | ROS 封装 | 非实时回调/发送线程 | 核心只接收 `GoalToken`，不持有 handle |
+| 硬件接口句柄、状态/命令接口、订阅、参数监听器 | ROS 封装 | 配置期绑定；RT 读取/写入适配 | 核心只通过 `CycleInput`/`CommandSink` 使用 |
+| 运动学模型/插件、frame 名称 | ROS 封装 | 非实时初始化 | 核心通过纯 `Kinematics` 调用 |
+| 周期快照、事件、轨迹记录 | 核心 RT 写；封装非实时读 | 定长缓冲/队列 | 慢消费者不得读撕裂状态；丢弃计数可见 |
+| 参数更新请求与结果 | ROS 封装接收；核心策略判定 | 非实时 | RT 只读已应用版本；不读参数服务器 |
+| 配置记录/Session/日志文件 | ROS 封装/非实时支撑 | 非实时 | 核心只提供数值身份，不写文件 |
+
+核心不得持有 `GoalHandle`、节点、订阅、硬件接口句柄或插件加载器。封装层不得直接
+修改核心的 tau、积分、停止状态或目标终态。
+
+---
+
+## 7. 线程边界
+
+### 7.1 配置/激活/清理
+
+- 调用方：ROS 生命周期线程。
+- 并发：与 `update()` 互斥；清理前必须确保 RT 周期已停止。
+- 允许分配、校验、加载运动学/导纳模型、建立缓冲和版本。
+- 失败时保持旧配置或返回未激活状态，不留下半配置实例。
+- 激活时建立保持点、命令历史基准、积分基准和周期计数；清理时清空账本/快照，
+  等待 RT 访问计数归零后释放。
+
+### 7.2 目标预处理/投递
+
+- 调用方：Action 回调/执行器线程（非实时）。
+- 并发：可与 RT `update()` 同时运行；不得直接写 RT 执行数组。
+- 允许分配、解析、校验、构造 `PreparedGoal`、预留账本槽位。
+- 通过单生产者/单消费者定长通道把 `GoalToken`/取消 token 交给 RT；
+  RT 读取后按 token 和请求序号匹配。
+- 一个实例同时最多一个**持有运动输出权**的活动目标；结果待发送的旧目标只占结果槽位，
+  不阻止下一个目标进入，但其终态内容不得被覆盖。并发目标在非实时侧直接拒绝，
+  不能覆盖已预留槽位。
+
+### 7.3 RT `update()`
+
+- 调用方：单个实时控制线程。
+- 并发：同一实例只有一个 RT 写者；与非实时目标接收通过原子状态和无锁通道交接。
+- 输入：`CycleInput` 的借用视图；输出：`CommandSink` 同步写入 + 周期快照/事件。
+- 禁止：堆分配、字符串格式化、ROS 发布/日志、文件 I/O、阻塞等待、互斥锁、
+  异常逃逸。所有缓冲在配置/激活时预分配。
+- 只读不可变配置/轨迹/容差；写本实例的执行、积分、停止、历史和快照。
+- 每周期最多访问两个账本槽位（当前目标 + 待接管目标），进入前登记 RT 访问计数。
+
+### 7.4 结果领取/确认
+
+- 调用方：非实时发送线程/定时器；与目标回调共享非实时串行化锁。
+- 流程：领取已决定结果 → `Delivering` → ROS 发送 → 成功后确认释放；
+  发送失败可回退待发送，不得静默丢弃终态。
+- 释放前等待 RT 访问计数归零；不得在 RT 仍持有上下文指针时清空/复用槽位。
+- 结果决定只发生一次；重复领取/发送不得产生第二个终态。
+
+---
+
+## 8. 容量、满时行为与生命周期
+
+| 通道/缓冲 | 容量 | 满时行为 | 说明 |
+|---|---:|---|---|
+| 目标账本槽位 | 8 | 无空闲槽位时拒绝新目标 | 结果待发送目标仍占槽位但不持有运动输出权；旧结果不覆盖 |
+| 待接管目标通道 | 1 | 拒绝并发的第二个目标 | 不是覆盖队列；预留槽位参与仲裁 |
+| 待处理取消通道 | 1 | 最新取消覆盖旧取消，但必须按 token 匹配 | 旧目标延迟取消不得命中新目标 |
+| 就绪结果/槽位 | 每槽位 1 | 新结果不能覆盖未发送终态 | 结果决定一次；发送后释放 |
+| 周期快照（三缓冲） | 3 个槽位 | 保留最新完整帧；慢消费者读到最后完整副本 | 生产者绝不写消费者独占槽位 |
+| 轨迹记录环形队列 | 512 | 丢新记录并递增丢弃计数 | 永不阻塞；丢弃数进入诊断 |
+| 事件环形队列 | 16 | 丢新事件并递增丢弃计数 | 终态/拒绝事件不得被限频吞掉 |
+| 单周期写入尝试 | 4 | 记录器固定容量；生产路径同步调用、不排队 | 调用次数由原状态机路径决定；超出记录容量只影响测试记录 |
+| 关节快照数组 | 16 | 配置超过 16 个关节时配置失败 | 动态命令/历史向量按关节数预分配 |
+| 参数更新组 | 1 组 | 固定配置拒绝；非固定配置延后/整组应用 | 不拆成部分生效 |
+
+销毁条件：
+
+- 核心只在其 `update()` 已停止、生命周期清理已执行、非实时发送线程已停止后销毁。
+- 账本槽位释放要求 `rt_access_count == 0`；未发送终态必须在停止前明确中止或记录。
+- 封装层不得在核心销毁后继续回调 `CommandSink`/`Kinematics`；核心不得在封装层
+  销毁后保存其指针。
+
+---
+
+## 9. 调用序列
+
+### 9.1 配置与激活
+
+```text
+wrapper: 读取 ROS 参数/模型 → 构造完整 JtacConfiguration
+core:    validate_configuration() → 失败返回结构化错误，旧配置不变
+core:    allocate(joint_count, buffers) → 成功
+wrapper: 绑定硬件接口/运动学/命令出口
+core:    activate(initial joint state) → 建立保持/历史/积分基准
+```
+
+### 9.2 目标接收
+
+```text
+wrapper: ROS Goal → TrajectoryRequest（字段不丢失）
+core:    preprocess_goal(request) → 校验/重排/插补/容差/版本快照
+         → GoalAdmission{accepted, token, reason/detail}
+core:    reserve slot + publish pending token（非实时）
+wrapper: ACCEPT_AND_EXECUTE / REJECT（仅映射结果）
+```
+
+### 9.3 RT 周期
+
+```text
+wrapper: 读取 q/v/FT/transform → CycleInput（带 valid/时钟域）
+core:    validate dt/clock/versions
+core:    consume pending goal/cancel（按 token）
+core:    sample trajectory / endpoint wait
+core:    prepare candidate（导纳或直接参考）
+core:    final checks → CommandSink::write()
+core:    Accepted 后才 commit tau/积分/历史
+core:    失败 → 同周期 stop/hold/fault 出口，可再次 write()
+core:    publish cycle snapshot/events（定长）
+```
+
+### 9.4 取消与结果
+
+```text
+wrapper: cancel handle → token/cancel request
+core:    非实时校验身份/阶段 → 发布 cancel token
+RT:      消费 token → 多周期停止 → 反馈确认 → 决定 GoalResult
+wrapper: take_ready → ROS result → ack_result → core release（等待 RT 退出）
+```
+
+---
+
+## 10. 必须保持的既有语义
+
+本契约不改变 B01–B14 的现行行为；只把归属和调用边界写清。
+
+| 基线 | 契约落点 |
+|---|---|
+| B01 轨迹校验/重排/首点/末速度/插补/段内极值 | `TrajectoryRequest` 保留原始字段；核心 `preprocess_goal` 复用现有验证/插补 |
+| B02 首次 tau=0、不超过终点、写后提交 | `CommandSink::Accepted` 后才 `commit_trajectory_time` |
+| B03 导纳公式/方向/积分/候选接受 | `jtac_admittance` 单份实现；候选与正式状态分开 |
+| B04 力滤波独立提交、候选不提交 | 滤波状态与积分状态分别持有；最终拒绝只 `discard_candidate` |
+| B05 命令差分/连续关节展开/优先级 | 命令历史只记录 `Accepted` 的命令；核心执行检查 |
+| B06 同周期停止回退、停止写失败 | `CommandSink` 每周期可多次调用；结果按原故障路径 |
+| B07 取消/保护退出/完成的多周期停止 | 核心状态机/停止流程；任务原因与停止失败分开 |
+| B08 dt、预约启动、单调新鲜度独立 | `CycleClock` 三组时间；禁止互相替代 |
+| B09 目标 ID/代次/槽位/延迟取消/回收 | `GoalToken` + 账本 RT 访问计数；slot 不作身份 |
+| B10 三类版本一致、固定配置拒绝 | `ParameterVersions` + `JtacConfiguration`；目标固化版本 |
+| B11 RT 无分配/格式化/ROS/阻塞/文件 I/O | 第 7.3 节禁止项；定长缓冲/事件 |
+| B12 双臂/多实例隔离 | 核心状态全部 per-instance；无共享可变全局 |
+| B13 插件/Action/服务/话题/参数/诊断兼容 | ROS 层保留名称和映射；核心不感知消息名 |
+| B14 源码/传递依赖/独立构建无 ROS | 目标；本步只冻结接口，尚未验证 |
+
+---
+
+## 11. 第 1 步验收
+
+- [x] 新增本契约，列出类型、所有权、线程边界和依赖图。
+- [x] 定义 `JtacConfiguration`、`TrajectoryRequest`、`PreparedGoal`、`CycleInput`、
+  `CycleClock`、`JointCommandView`、`GoalToken`、`GoalResult`、`ControllerEvent`。
+- [x] `GoalToken` 以 `goal_id + execution_generation` 判身份；slot 仅作实现字段。
+- [x] `CycleClock` 分开 `dt_seconds`、同一时钟域的预约当前/启动时间、单调接收时间。
+- [x] `CommandSink` 区分本地接受、写入前拒绝、部分写入和未知状态；允许同周期多次调用。
+- [x] 纯运动学接口提供当前/参考 FK、控制/质心 frame 变换和雅可比双向映射；
+  模型初始化在非实时侧。
+- [x] 写明配置/激活/清理、目标预处理/投递、RT update、结果领取/确认的线程边界。
+- [x] 核心公共接口不出现 ROS 类型/Node/GoalHandle/硬件句柄；输入视图有有效期。
+- [x] 执行决策归核心；封装不另建状态机。
+- [x] 内存上限、队列容量、满时行为、结果确认和销毁条件已定义。
+
+**完成产物：** 本契约和依赖图。生产实现未搬迁；下一步只建立纯类型和 ROS 转换层，
+不直接移动 6100 行主实现。
+
+---
+
+## 12. 延后事项与已知边界
+
+- **K01**：当前 ROS 适配器只检查位置数值有限，不能证明硬件反馈仍在更新。本契约要求
+  `CycleInput` 携带有效性/新鲜度；适配器实现属于第 5/10 步及独立缺陷修复，不能把
+  本契约的文字当作缺陷已关闭。
+- 导纳/停止配置的完整字段和数值来源在第 5、6 步固化；本步只固定“整组配置、三类版本、
+  目标固化”的所有权。
+- Action 标准码/项目码映射表在第 10 步固定；核心只返回领域 `GoalOutcome`/原因。
+- 具体头文件路径、类型名和字段顺序可在第 2 步微调；若调整改变了本文件的所有权或
+  时序，必须作为单独设计变更记录，不能静默改语义。
+- 实机、MoveIt、配置包和真实 SDK 仍不在本仓库执行范围；完整核心无 ROS 的最终结论
+  需要第 11、14 步的干净构建和安装消费者证据。
