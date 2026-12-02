@@ -15,6 +15,7 @@
 #include "moon_jtac_controller/moon_jtac_controller.hpp"
 
 #include "moon_jtac_controller/admittance_input_ros.hpp"
+#include "moon_jtac_controller/goal_management.hpp"
 #include "moon_jtac_controller/result_mapping.hpp"
 #include "moon_jtac_controller/ros_conversions.hpp"
 
@@ -3823,10 +3824,16 @@ void MoonJtacController::deliver_goal_results_locked()
       break;
     }
 
-    // 结果发布后再回收目标资源；释放槽位后才允许接收同一槽位的下一目标。
-    // 此时 RT 访问已由 GoalLedger 的 rt_enter/rt_exit 交接保证停止。
+    // 结果发布后再回收目标资源；只有核心确认该槽位仍处于 Delivering 时
+    // 才释放。释放后槽位才允许接收下一目标。
+    if (!goal_ledger_.acknowledge_result(slot))
+    {
+      RCLCPP_ERROR(
+        get_node()->get_logger(),
+        "目标结果送达确认失败，槽位 %zu 状态不符；保留 handle 以便诊断", slot);
+      break;
+    }
     goal_handles_[slot].reset();
-    goal_ledger_.release(slot);
     // 该槽位的 final 只属于刚发送的目标；清空后才允许下一目标复用。
     final_feedback_slots_[slot] = GoalFeedbackSnapshot{};
     final_feedback_sequences_[slot].store(0, std::memory_order_release);
@@ -4622,30 +4629,40 @@ rclcpp_action::GoalResponse MoonJtacController::handle_goal(
   std::shared_ptr<const FollowJointTrajectory::Goal> goal)
 {
   std::lock_guard<std::mutex> lock(non_realtime_mutex_);
-  if (!active_.load())
+  GoalAdmissionInput admission_input;
+  admission_input.controller_active = active_.load();
+  admission_input.exit_requested = exit_requested_.load(std::memory_order_acquire);
+  admission_input.execution_state = state_machine_.state();
+  admission_input.has_reserved_goal =
+    reserved_goal_slot_ != GoalLedger::kInvalidSlot;
+  admission_input.ledger_has_active_goal = goal_ledger_.has_active_goal();
+  admission_input.ledger_has_free_slot = goal_ledger_.has_free_slot();
+  const GoalAdmissionDecision admission = evaluate_goal_admission(admission_input);
+  if (!admission.accepted)
   {
-    return rclcpp_action::GoalResponse::REJECT;
-  }
-  if (exit_requested_.load(std::memory_order_acquire))
-  {
-    RCLCPP_WARN(
-      get_node()->get_logger(),
-      "停止并退出已请求：拒绝新目标，避免与停止确认竞争");
-    return rclcpp_action::GoalResponse::REJECT;
-  }
-  // 只有 Hold 接受新目标；Running/Stopping/Fault 不改变当前执行状态。
-  if (state_machine_.state() != admittance_controller::ExecutionState::Hold)
-  {
-    RCLCPP_WARN(get_node()->get_logger(), "控制器当前执行状态不接受新目标");
-    return rclcpp_action::GoalResponse::REJECT;
-  }
-  // 非实时仲裁：已有预留槽位/活动目标或没有空闲槽位时直接拒绝。
-  // 两个并发 handle_goal 只有第一个 admit() 成功，资源不会同时被占用。
-  if (
-    reserved_goal_slot_ != GoalLedger::kInvalidSlot ||
-    goal_ledger_.has_active_goal() || !goal_ledger_.has_free_slot())
-  {
-    RCLCPP_WARN(get_node()->get_logger(), "已有活动/预留目标，拒绝新目标");
+    const char * message = "目标接收被拒绝";
+    switch (admission.reason)
+    {
+      case GoalRejectionReason::ControllerInactive:
+        message = "控制器未激活";
+        break;
+      case GoalRejectionReason::ExitRequested:
+        message = "停止并退出已请求：拒绝新目标，避免与停止确认竞争";
+        break;
+      case GoalRejectionReason::ExecutionStateNotHold:
+        message = "控制器当前执行状态不接受新目标";
+        break;
+      case GoalRejectionReason::ReservedGoalExists:
+      case GoalRejectionReason::ActiveGoalExists:
+        message = "已有活动/预留目标，拒绝新目标";
+        break;
+      case GoalRejectionReason::NoFreeSlot:
+        message = "目标账本没有空闲槽位，拒绝新目标";
+        break;
+      default:
+        break;
+    }
+    RCLCPP_WARN(get_node()->get_logger(), "%s", message);
     return rclcpp_action::GoalResponse::REJECT;
   }
   // ROS 字段只在这里转换一次；后续校验和容差解析都使用纯请求。
@@ -4653,32 +4670,36 @@ rclcpp_action::GoalResponse MoonJtacController::handle_goal(
   ConversionError conversion_error;
   static_cast<void>(
     trajectory_request_from_ros(*goal, 0, request, conversion_error));
-  if (!request.start_time.valid)
-  {
-    RCLCPP_WARN(get_node()->get_logger(), "拒绝非法目标: 启动时间戳非法或为负");
-    return rclcpp_action::GoalResponse::REJECT;
-  }
-  const int64_t stamp_ns = request.start_time.nanoseconds;
   const int64_t now_ns = get_node()->now().nanoseconds();
-  if (
-    stamp_ns != 0 &&
-    static_cast<double>(now_ns - stamp_ns) / 1e9 > goal_start_lateness_tolerance_)
-  {
-    RCLCPP_WARN(get_node()->get_logger(), "拒绝过期目标: 不截去前半段执行");
-    return rclcpp_action::GoalResponse::REJECT;
-  }
   TrajectoryStartState start;
-  if (!make_start_state(start))
+  GoalPreparationInput preparation_input;
+  preparation_input.request = request;
+  preparation_input.start_snapshot_available = make_start_state(start);
+  preparation_input.start = start;
+  preparation_input.joint_names = joint_names_;
+  preparation_input.limits = limits_;
+  preparation_input.tolerance_defaults = tolerance_defaults_;
+  preparation_input.continuous_joints = continuous_joints_;
+  preparation_input.now_ns = now_ns;
+  preparation_input.start_lateness_tolerance = goal_start_lateness_tolerance_;
+  preparation_input.build_tolerances = false;
+  GoalPreparationResult preparation;
+  if (!prepare_goal(preparation_input, preparation))
   {
-    RCLCPP_WARN(get_node()->get_logger(), "拒绝目标: 保持起点快照不可用");
-    return rclcpp_action::GoalResponse::REJECT;
-  }
-  PreparedTrajectory prepared;
-  TrajectoryValidationError error;
-  if (!validator_.validate(request, joint_names_, limits_, prepared, error, &start))
-  {
-    RCLCPP_WARN(
-      get_node()->get_logger(), "拒绝非法目标: %s", error.format().c_str());
+    if (
+      preparation.rejection == GoalRejectionReason::InvalidStartTimestamp ||
+      preparation.rejection == GoalRejectionReason::ExpiredStartTimestamp)
+    {
+      RCLCPP_WARN(
+        get_node()->get_logger(), "拒绝非法目标: %s",
+        preparation.error.format().c_str());
+    }
+    else
+    {
+      RCLCPP_WARN(
+        get_node()->get_logger(), "拒绝目标: %s",
+        preparation.error.format().c_str());
+    }
     return rclcpp_action::GoalResponse::REJECT;
   }
 
@@ -4705,31 +4726,24 @@ rclcpp_action::CancelResponse MoonJtacController::handle_cancel(
   const std::shared_ptr<GoalHandle> goal_handle)
 {
   std::lock_guard<std::mutex> lock(non_realtime_mutex_);
-  // 取消只接受当前账本槽位且 handle/UUID 完全匹配的目标。
   const size_t slot = goal_ledger_.active_slot();
-  if (slot == GoalLedger::kInvalidSlot || !goal_ledger_.is_active(slot))
-  {
-    return rclcpp_action::CancelResponse::REJECT;
-  }
-  if (goal_handles_[slot].get() != goal_handle.get())
-  {
-    return rclcpp_action::CancelResponse::REJECT;
-  }
   const auto * context = goal_ledger_.context(slot);
   if (
-    context == nullptr ||
-    !GoalLedger::same_uuid(context->uuid, goal_handle->get_goal_id()))
+    slot == GoalLedger::kInvalidSlot || context == nullptr ||
+    goal_handles_[slot].get() != goal_handle.get())
   {
     return rclcpp_action::CancelResponse::REJECT;
   }
-  // 结果已经决定后不再接受取消；ACCEPT 只表示进入取消处理。
-  if (context->result_decided() || context->phase == GoalPhase::ResultPending)
+  const auto match = goal_ledger_.match_cancel(
+    goal_handle->get_goal_id(), context->goal_id,
+    context->execution_generation);
+  if (match.status != GoalLedger::CancelMatchStatus::Matched)
   {
     return rclcpp_action::CancelResponse::REJECT;
   }
 
   PendingCancel cancel;
-  cancel.slot = slot;
+  cancel.slot = match.slot;
   cancel.goal_id = context->goal_id;
   cancel.execution_generation = context->execution_generation;
   cancel.request_sequence = next_cancel_sequence_++;
@@ -4808,17 +4822,13 @@ void MoonJtacController::handle_accepted(const std::shared_ptr<GoalHandle> goal_
   }
   deferred_parameter_names_.clear();
 
-  PreparedTrajectory prepared;
-  TrajectoryValidationError error;
   const int64_t now_ns = get_node()->now().nanoseconds();
   // ROS 字段只在这里转换一次；启动时间戳无效仍对应 OLD_HEADER_TIMESTAMP，
-  // 其余时间/字段错误由纯校验层按字段和点定位。
+  // 其余时间/字段错误由纯准备入口按字段和点定位。
   TrajectoryRequest request;
   ConversionError conversion_error;
   static_cast<void>(
     trajectory_request_from_ros(*goal, 0, request, conversion_error));
-  const int64_t stamp_ns =
-    request.start_time.valid ? request.start_time.nanoseconds : -1;
   // accepted 阶段的直接终态也必须保证只发送一次并释放预留资源。
   const auto abort_direct =
     [this, &goal_handle, &release_reservation](
@@ -4839,10 +4849,6 @@ void MoonJtacController::handle_accepted(const std::shared_ptr<GoalHandle> goal_
       }
       release_reservation();
     };
-  const auto joint_error_field = [](const std::string & field) {
-      return field.find("joint") != std::string::npos ||
-             field.find("joints") != std::string::npos;
-    };
 
   if (exit_requested_.load(std::memory_order_acquire))
   {
@@ -4852,60 +4858,45 @@ void MoonJtacController::handle_accepted(const std::shared_ptr<GoalHandle> goal_
     return;
   }
 
-  if (
-    !request.start_time.valid || stamp_ns < 0 ||
-    (stamp_ns != 0 &&
-     static_cast<double>(now_ns - stamp_ns) / 1e9 > goal_start_lateness_tolerance_))
-  {
-    abort_direct(
-      FollowJointTrajectory::Result::OLD_HEADER_TIMESTAMP,
-      "goal start timestamp is invalid or expired");
-    return;
-  }
   TrajectoryStartState start;
-  if (!make_start_state(start))
+  GoalPreparationInput preparation_input;
+  preparation_input.request = request;
+  preparation_input.start_snapshot_available = make_start_state(start);
+  preparation_input.start = start;
+  preparation_input.joint_names = joint_names_;
+  preparation_input.limits = limits_;
+  preparation_input.tolerance_defaults = tolerance_defaults_;
+  preparation_input.continuous_joints = continuous_joints_;
+  preparation_input.now_ns = now_ns;
+  preparation_input.start_lateness_tolerance = goal_start_lateness_tolerance_;
+  GoalPreparationResult preparation;
+  if (!prepare_goal(preparation_input, preparation))
   {
+    const bool timestamp_error =
+      preparation.rejection == GoalRejectionReason::InvalidStartTimestamp ||
+      preparation.rejection == GoalRejectionReason::ExpiredStartTimestamp;
     abort_direct(
-      FollowJointTrajectory::Result::INVALID_GOAL, "hold start snapshot unavailable");
-    return;
-  }
-  if (!validator_.validate(request, joint_names_, limits_, prepared, error, &start))
-  {
-    abort_direct(
-      joint_error_field(error.field)
-        ? FollowJointTrajectory::Result::INVALID_JOINTS
-        : FollowJointTrajectory::Result::INVALID_GOAL,
-      error.format());
-    return;
-  }
-
-  // 非实时侧完成名称映射与默认值合并，生成逐目标有效容差快照。
-  // 失败时明确拒绝目标，不静默退回另一套容差继续执行。
-  TrajectoryToleranceSnapshot tolerance_snapshot;
-  if (!build_tolerance_snapshot(
-        request, joint_names_, tolerance_defaults_, continuous_joints_,
-        tolerance_snapshot, error))
-  {
-    abort_direct(
-      joint_error_field(error.field)
-        ? FollowJointTrajectory::Result::INVALID_JOINTS
-        : FollowJointTrajectory::Result::INVALID_GOAL,
-      error.format());
+      timestamp_error
+        ? FollowJointTrajectory::Result::OLD_HEADER_TIMESTAMP
+        : (goal_rejection_is_joint_related(preparation.rejection)
+          ? FollowJointTrajectory::Result::INVALID_JOINTS
+          : FollowJointTrajectory::Result::INVALID_GOAL),
+      preparation.error.format());
     return;
   }
 
   // 就地补全预留上下文；pending 请求写入后实时侧才会读取这些字段。
-  context->start_time_ns = stamp_ns;
+  context->start_time_ns = preparation.start_time_ns;
   context->start_position = start.position;
   context->start_velocity = start.velocity;
   context->prepared_execution_state =
     static_cast<int32_t>(state_machine_.state());
   context->trajectory_slot = next_trajectory_slot_++;
   context->phase = GoalPhase::Pending;
-  context->trajectory = std::move(prepared);
+  context->trajectory = std::move(preparation.prepared);
   context->path_tolerance = request.path_tolerance;
   context->goal_tolerance = request.goal_tolerance;
-  context->tolerances = std::move(tolerance_snapshot);
+  context->tolerances = std::move(preparation.tolerances);
   // 在参数应用完成后固化三个版本；本目标只会使用这一份配置。
   capture_parameter_versions(*context);
   context->stop_unconfirmed = false;
@@ -4974,12 +4965,19 @@ void MoonJtacController::handle_accepted(const std::shared_ptr<GoalHandle> goal_
     path_action_overrides, goal_action_overrides,
     context->tolerances.action_goal_time_tolerance);
 
-  goal_handles_[slot] = goal_handle;
   PendingGoal pending;
   pending.slot = slot;
   pending.goal_id = context->goal_id;
   pending.execution_generation = context->execution_generation;
   pending.request_sequence = next_request_sequence_++;
+  if (!goal_ledger_.publish_pending(slot, pending.request_sequence))
+  {
+    abort_direct(
+      FollowJointTrajectory::Result::INVALID_GOAL,
+      "goal reservation could not be published for execution");
+    return;
+  }
+  goal_handles_[slot] = goal_handle;
   pending_goal_.writeFromNonRT(pending);
 }
 
@@ -5141,9 +5139,10 @@ controller_interface::return_type MoonJtacController::update(
   {
     const auto * pending_context = goal_ledger_.context(pending->slot);
     if (
-      pending_context != nullptr && goal_ledger_.is_active(pending->slot) &&
-      pending_context->goal_id == pending->goal_id &&
-      pending_context->execution_generation == pending->execution_generation)
+      pending_context != nullptr &&
+      goal_ledger_.pending_request_matches(
+        pending->slot, pending->goal_id, pending->execution_generation,
+        pending->request_sequence))
     {
       goal_ledger_.finish(
         pending->slot, GoalOutcome::Aborted,
@@ -5161,10 +5160,10 @@ controller_interface::return_type MoonJtacController::update(
   {
     const auto * pending_context = goal_ledger_.context(pending->slot);
     const bool identity_ok =
-      pending_context != nullptr && goal_ledger_.is_active(pending->slot) &&
-      pending_context->goal_id == pending->goal_id &&
-      pending_context->execution_generation == pending->execution_generation &&
-      pending_context->phase == GoalPhase::Pending;
+      pending_context != nullptr &&
+      goal_ledger_.pending_request_matches(
+        pending->slot, pending->goal_id, pending->execution_generation,
+        pending->request_sequence);
     if (!identity_ok)
     {
       // 陈旧 pending 请求：只消费，不影响槽位当前目标，也不启动。

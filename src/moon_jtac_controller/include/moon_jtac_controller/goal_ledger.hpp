@@ -75,6 +75,36 @@ public:
   bool mark_endpoint_wait(size_t slot);
   bool mark_waiting_stop_result(size_t slot);
 
+  /// 非实时侧发布“待执行”请求前调用的明确入口：槽位必须仍为 Active、
+  /// 上下文仍在 Pending，且尚未发布过请求。序列号写入上下文，供 RT 侧
+  /// 与它收到的请求快照对照；重复发布返回 false。
+  bool publish_pending(size_t slot, uint64_t request_sequence);
+
+  /// 实时侧接受已发布请求快照：槽位、目标身份、代次、阶段和序列号必须全部一致。
+  bool pending_request_matches(
+    size_t slot, uint64_t goal_id, uint64_t execution_generation,
+    uint64_t request_sequence) const;
+
+  /// 取消匹配：同时校验活动槽位、目标 ID/代次和 UUID。
+  /// 不检查 ROS handle；handle 绑定由 ROS 层自行校验。
+  enum class CancelMatchStatus : uint8_t
+  {
+    Matched = 0,
+    NoActiveGoal,
+    StaleIdentity,
+    ResultDecided,
+  };
+
+  struct CancelMatch
+  {
+    CancelMatchStatus status = CancelMatchStatus::NoActiveGoal;
+    size_t slot = kInvalidSlot;
+  };
+
+  CancelMatch match_cancel(
+    const std::array<uint8_t, 16> & uuid, uint64_t goal_id,
+    uint64_t execution_generation) const;
+
   /// 决定结果并置为待发送。重复调用不会覆盖已决定的结果。
   /// 只写枚举与状态，不分配/释放内存，可在实时线程调用。
   bool finish(
@@ -99,6 +129,10 @@ public:
 
   /// 结果发送后释放槽位。active_slot 指向该槽位时同时清空。
   void release(size_t slot);
+
+  /// 结果送达确认：只接受 Delivering 槽位；成功后释放并返回 true。
+  /// 重复确认或未领取的结果返回 false，且不改其他槽位。
+  bool acknowledge_result(size_t slot);
 
   /// 校验请求是否属于当前活动目标；用于拒绝旧目标的延迟取消。
   bool matches_active(uint64_t goal_id, uint64_t execution_generation) const;

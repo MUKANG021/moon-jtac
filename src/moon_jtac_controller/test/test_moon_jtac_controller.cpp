@@ -516,6 +516,10 @@ public:
     pending.goal_id = context.goal_id;
     pending.execution_generation = context.execution_generation;
     pending.request_sequence = next_request_sequence_++;
+    if (!goal_ledger_.publish_pending(slot, pending.request_sequence))
+    {
+      return false;
+    }
     goal_active_.store(true);
     pending_goal_.writeFromNonRT(pending);
     return true;

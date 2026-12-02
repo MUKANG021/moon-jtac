@@ -1,0 +1,20 @@
+# 纯目标管理编译/链接依赖（standalone，无 ROS）
+
+## goal_management.cpp 编译命令
+/usr/bin/c++  -I/home/swh/lanyue/jtac/standalone/../src/admittance_controller/include -I/home/swh/lanyue/jtac/standalone/../src/moon_jtac_controller/include -isystem /usr/include/eigen3 -O3 -DNDEBUG -fPIC -o CMakeFiles/jtac_portable_trajectory.dir/home/swh/lanyue/jtac/src/moon_jtac_controller/src/goal_management.cpp.o -c /home/swh/lanyue/jtac/src/moon_jtac_controller/src/goal_management.cpp
+
+## goal_ledger.cpp 编译命令
+/usr/bin/c++  -I/home/swh/lanyue/jtac/standalone/../src/admittance_controller/include -I/home/swh/lanyue/jtac/standalone/../src/moon_jtac_controller/include -isystem /usr/include/eigen3 -O3 -DNDEBUG -fPIC -o CMakeFiles/jtac_portable_trajectory.dir/home/swh/lanyue/jtac/src/moon_jtac_controller/src/goal_ledger.cpp.o -c /home/swh/lanyue/jtac/src/moon_jtac_controller/src/goal_ledger.cpp
+
+## test_goal_management_pure.cpp 编译命令
+/usr/bin/c++  -I/home/swh/lanyue/jtac/standalone/../src/admittance_controller/include -I/home/swh/lanyue/jtac/standalone/../src/moon_jtac_controller/include -isystem /usr/include/eigen3 -O3 -DNDEBUG -DGTEST_HAS_PTHREAD=1 -o CMakeFiles/test_goal_management_pure.dir/home/swh/lanyue/jtac/src/moon_jtac_controller/test/test_goal_management_pure.cpp.o -c /home/swh/lanyue/jtac/src/moon_jtac_controller/test/test_goal_management_pure.cpp
+
+## 测试链接命令
+/usr/bin/c++ -O3 -DNDEBUG CMakeFiles/test_goal_management_pure.dir/home/swh/lanyue/jtac/src/moon_jtac_controller/test/test_goal_management_pure.cpp.o -o test_goal_management_pure  libjtac_portable_trajectory.a libjtac_portable_execution.a /usr/lib/x86_64-linux-gnu/libgtest_main.a libjtac_portable_admittance.a /usr/lib/x86_64-linux-gnu/libgtest.a 
+
+## 检查
+- 编译命令中没有 /opt/ros、rclcpp、rclcpp_action、controller_interface、trajectory_msgs 或生成参数头路径。
+- 纯目标头只包含标准库/Eigen 与本仓库纯头。
+- 生产既有 ledger 用例仍由 test_trajectory_pure 覆盖：
+  TEST(GoalLedgerTest, exactly_one_consumer_can_take_ready_result)
+  TEST(GoalLedgerTest, release_waits_for_realtime_access_to_finish)

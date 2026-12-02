@@ -74,6 +74,7 @@ add_library(moon_jtac_trajectory STATIC
   src/trajectory_validator.cpp
   src/trajectory_tolerances.cpp
   src/trajectory_sampler.cpp
+  src/goal_management.cpp
 )
 target_compile_features(moon_jtac_trajectory PUBLIC cxx_std_17)
 set_target_properties(moon_jtac_trajectory PROPERTIES POSITION_INDEPENDENT_CODE ON)
@@ -212,6 +213,14 @@ if(BUILD_TESTING)
     test/test_configuration_pure.cpp
   )
   target_link_libraries(test_moon_jtac_configuration_pure
+    moon_jtac_core_types)
+
+  # 纯目标管理：接收仲裁、准备、取消匹配、结果领取/确认。
+  ament_add_gmock(test_moon_jtac_goal_pure
+    test/test_goal_management_pure.cpp
+  )
+  target_link_libraries(test_moon_jtac_goal_pure
+    moon_jtac_trajectory
     moon_jtac_core_types)
 
   # ROS 配置适配层：生成参数对象到纯输入的映射。

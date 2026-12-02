@@ -18,6 +18,8 @@
 #include "admittance_controller/admittance_runtime.hpp"
 #include "admittance_controller/joint_command_types.hpp"
 #include "moon_jtac_controller/admittance_input.hpp"
+#include "moon_jtac_controller/goal_ledger.hpp"
+#include "moon_jtac_controller/goal_management.hpp"
 #include "moon_jtac_controller/types/trajectory_request.hpp"
 
 namespace

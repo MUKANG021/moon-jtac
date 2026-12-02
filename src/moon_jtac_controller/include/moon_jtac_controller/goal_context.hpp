@@ -61,6 +61,7 @@ struct GoalContext
   uint64_t goal_id = 0;              // 内部目标序号，接收时唯一分配
   uint64_t execution_generation = 0; // 本目标所属执行代次
   uint64_t trajectory_slot = 0;      // 当前使用的不可变轨迹标识
+  uint64_t pending_request_sequence = 0;  // 已发布待执行请求的序列号；0=未发布
   PreparedTrajectory trajectory;      // 本目标的不可变轨迹
 
   // 轨迹时间 tau：与关节点数无关的独立时间轴，只由控制周期 dt 推进。

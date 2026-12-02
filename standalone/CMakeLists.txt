@@ -29,6 +29,7 @@ add_library(jtac_portable_trajectory STATIC
   "${moon_source}/src/trajectory_validator.cpp"
   "${moon_source}/src/trajectory_tolerances.cpp"
   "${moon_source}/src/trajectory_sampler.cpp"
+  "${moon_source}/src/goal_management.cpp"
   "${moon_source}/src/configuration_record.cpp"
   "${moon_source}/src/goal_ledger.cpp"
   "${moon_source}/src/parameter_snapshot.cpp"
@@ -69,4 +70,10 @@ if(BUILD_TESTING)
   target_link_libraries(test_configuration_pure PRIVATE
     jtac_portable_trajectory GTest::gtest_main Threads::Threads)
   add_test(NAME configuration_pure COMMAND test_configuration_pure)
+  add_executable(test_goal_management_pure
+    "${moon_source}/test/test_goal_management_pure.cpp")
+  target_link_libraries(test_goal_management_pure PRIVATE
+    jtac_portable_trajectory jtac_portable_execution
+    GTest::gtest_main Threads::Threads)
+  add_test(NAME goal_management_pure COMMAND test_goal_management_pure)
 endif()

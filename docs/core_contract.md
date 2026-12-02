@@ -539,7 +539,9 @@ struct ControllerEvent
 
 | 现有位置 | 纯层保留 | ROS 层保留 |
 |---|---|---|
-| `goal_context.hpp` | token、phase、tau、等待、版本、纯 `JointTolerance` | UUID、Action 容差消息、GoalHandle 映射 |
+| `goal_context.hpp` | `GoalContext`：纯 UUID/token、phase、tau、等待、版本、容差快照与结果 | Action GoalHandle 映射、Action 容差消息转换、结果消息生成 |
+| `goal_management.hpp` | 接收仲裁、启动时间/起点/轨迹/容差准备、结构化拒绝原因 | Action 响应/结果码映射 |
+| `goal_ledger.hpp` | token/槽位/待执行发布/取消匹配/RT 访问计数/结果领取与送达确认 | Action handle 表与终态发送调用 |
 | `trajectory_validator.hpp` | 纯 `TrajectoryRequest` 校验/重排/插补 | ROS `Goal` 到 `TrajectoryRequest` 的转换 |
 | `trajectory_tolerances.hpp` | `ToleranceDefaults`、`TrajectoryToleranceSnapshot`、纯检查 | ROS `JointTolerance` 解释与 Action 覆盖转换 |
 | `command_history.hpp` | 纯命令点/视图、差分与检查 | `command_history_ros.hpp` 中的 `trajectory_msgs` 视图适配 |
@@ -547,7 +549,6 @@ struct ControllerEvent
 | `admittance_rule.hpp/.cpp` | `admittance_runtime.hpp/.cpp`：数值参数、滤波、变换检查、候选/提交、限值解析与命令叠加 | ROS 参数、消息、Node、pluginlib、TF 订阅与状态消息 |
 | `feedback_snapshot.hpp` / `execution_trace.hpp` | 定长 POD 与环形队列 | JSON 格式化、ROS 发布 |
 | `parameter_snapshot.hpp` | 版本、策略、纯分类 | 参数名/ROS 参数服务器监听 |
-| `goal_ledger.hpp` | token/槽位/RT 访问计数 | Action handle 表与发送状态 |
 
 拆分后的纯头文件不得包含 `control_msgs`、`trajectory_msgs`、`rclcpp` 或
 `controller_interface`；对应转换函数在第 2、4、10 步建立。
@@ -560,6 +561,14 @@ struct ControllerEvent
 参数、插件与外部变换订阅移至 `admittance_input_ros.hpp/.cpp` ROS 工厂。
 旧串联插件继续使用 `AdmittanceRule` 的原有调用形状，但不再直接读取公共
 参数成员，统一通过 `parameters()` 快照访问。
+
+**第 7 步落地实现**：`goal_management.hpp/.cpp` 提供纯接收仲裁
+（`evaluate_goal_admission`）与纯准备入口（`prepare_goal`：启动时间、起点快照、
+轨迹校验、逐目标容差）。`GoalLedger` 增加明确的 `publish_pending`、
+`pending_request_matches`、`match_cancel` 和 `acknowledge_result`。
+ROS `handle_goal/handle_accepted/handle_cancel` 只做消息转换、调用这些入口和
+管理 `goal_handles_`；结果发送仍由 ROS 层执行，但领取/重排/确认通过账本完成。
+`goal_handles_` 保持在 ROS 层，终态发送完成前持有强引用。
 
 ---
 

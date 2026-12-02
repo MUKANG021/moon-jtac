@@ -1,0 +1,89 @@
+-- The CXX compiler identification is GNU 11.4.0
+-- Detecting CXX compiler ABI info
+-- Detecting CXX compiler ABI info - done
+-- Check for working CXX compiler: /usr/bin/c++ - skipped
+-- Detecting CXX compile features
+-- Detecting CXX compile features - done
+-- Found GTest: /usr/lib/x86_64-linux-gnu/cmake/GTest/GTestConfig.cmake (found version "1.11.0")  
+-- Found Threads: TRUE  
+-- Configuring done
+-- Generating done
+-- Build files have been written to: /home/swh/lanyue/jtac/.artifacts/step07_verify_portable/build
+[  2%] Building CXX object CMakeFiles/jtac_pure_types_compile_check.dir/pure_types_compile_check.cpp.o
+[  5%] Building CXX object CMakeFiles/jtac_portable_admittance.dir/home/swh/lanyue/jtac/src/admittance_controller/src/admittance_core.cpp.o
+[  5%] Built target jtac_pure_types_compile_check
+[  7%] Building CXX object CMakeFiles/jtac_portable_admittance.dir/home/swh/lanyue/jtac/src/admittance_controller/src/wrench_processor.cpp.o
+[ 10%] Linking CXX static library libjtac_portable_admittance.a
+[ 10%] Built target jtac_portable_admittance
+[ 12%] Building CXX object CMakeFiles/jtac_portable_execution.dir/home/swh/lanyue/jtac/src/admittance_controller/src/execution_state_machine.cpp.o
+[ 15%] Building CXX object CMakeFiles/jtac_portable_execution.dir/home/swh/lanyue/jtac/src/admittance_controller/src/stop_generator.cpp.o
+[ 17%] Building CXX object CMakeFiles/jtac_portable_execution.dir/home/swh/lanyue/jtac/src/admittance_controller/src/command_history.cpp.o
+[ 20%] Building CXX object CMakeFiles/jtac_portable_execution.dir/home/swh/lanyue/jtac/src/admittance_controller/src/kinematics_contract.cpp.o
+[ 22%] Building CXX object CMakeFiles/jtac_portable_execution.dir/home/swh/lanyue/jtac/src/admittance_controller/src/admittance_runtime.cpp.o
+[ 25%] Building CXX object CMakeFiles/jtac_portable_execution.dir/home/swh/lanyue/jtac/src/admittance_controller/src/brake_feasibility.cpp.o
+[ 27%] Linking CXX static library libjtac_portable_execution.a
+[ 27%] Built target jtac_portable_execution
+[ 30%] Building CXX object CMakeFiles/test_admittance_core.dir/home/swh/lanyue/jtac/src/admittance_controller/test/test_admittance_core.cpp.o
+[ 32%] Building CXX object CMakeFiles/jtac_portable_trajectory.dir/home/swh/lanyue/jtac/src/moon_jtac_controller/src/trajectory_validator.cpp.o
+[ 35%] Building CXX object CMakeFiles/jtac_portable_trajectory.dir/home/swh/lanyue/jtac/src/moon_jtac_controller/src/trajectory_tolerances.cpp.o
+[ 37%] Building CXX object CMakeFiles/jtac_portable_trajectory.dir/home/swh/lanyue/jtac/src/moon_jtac_controller/src/trajectory_sampler.cpp.o
+[ 40%] Building CXX object CMakeFiles/jtac_portable_trajectory.dir/home/swh/lanyue/jtac/src/moon_jtac_controller/src/goal_management.cpp.o
+[ 42%] Building CXX object CMakeFiles/jtac_portable_trajectory.dir/home/swh/lanyue/jtac/src/moon_jtac_controller/src/configuration_record.cpp.o
+[ 45%] Building CXX object CMakeFiles/jtac_portable_trajectory.dir/home/swh/lanyue/jtac/src/moon_jtac_controller/src/goal_ledger.cpp.o
+[ 47%] Linking CXX executable test_admittance_core
+[ 47%] Built target test_admittance_core
+[ 50%] Building CXX object CMakeFiles/test_admittance_equivalence.dir/home/swh/lanyue/jtac/src/admittance_controller/test/test_admittance_equivalence.cpp.o
+[ 52%] Building CXX object CMakeFiles/jtac_portable_trajectory.dir/home/swh/lanyue/jtac/src/moon_jtac_controller/src/parameter_snapshot.cpp.o
+[ 55%] Building CXX object CMakeFiles/jtac_portable_trajectory.dir/home/swh/lanyue/jtac/src/moon_jtac_controller/src/feedback_snapshot.cpp.o
+[ 57%] Building CXX object CMakeFiles/jtac_portable_trajectory.dir/home/swh/lanyue/jtac/src/moon_jtac_controller/src/jtac_configuration.cpp.o
+[ 60%] Building CXX object CMakeFiles/jtac_portable_trajectory.dir/home/swh/lanyue/jtac/src/moon_jtac_controller/src/cycle_clock.cpp.o
+[ 62%] Linking CXX static library libjtac_portable_trajectory.a
+[ 62%] Built target jtac_portable_trajectory
+[ 65%] Building CXX object CMakeFiles/test_admittance_runtime.dir/home/swh/lanyue/jtac/src/admittance_controller/test/test_admittance_runtime.cpp.o
+[ 67%] Linking CXX executable test_admittance_equivalence
+[ 67%] Built target test_admittance_equivalence
+[ 70%] Building CXX object CMakeFiles/test_stop_generator.dir/home/swh/lanyue/jtac/src/admittance_controller/test/test_stop_generator.cpp.o
+[ 72%] Linking CXX executable test_stop_generator
+[ 72%] Built target test_stop_generator
+[ 75%] Building CXX object CMakeFiles/test_execution_state_machine.dir/home/swh/lanyue/jtac/src/admittance_controller/test/test_execution_state_machine.cpp.o
+[ 77%] Linking CXX executable test_admittance_runtime
+[ 80%] Linking CXX executable test_execution_state_machine
+[ 80%] Built target test_admittance_runtime
+[ 82%] Building CXX object CMakeFiles/test_execution_common.dir/home/swh/lanyue/jtac/src/admittance_controller/test/test_execution_common.cpp.o
+[ 82%] Built target test_execution_state_machine
+[ 85%] Building CXX object CMakeFiles/test_trajectory_pure.dir/home/swh/lanyue/jtac/src/moon_jtac_controller/test/test_trajectory_pure.cpp.o
+[ 87%] Linking CXX executable test_execution_common
+[ 87%] Built target test_execution_common
+[ 90%] Building CXX object CMakeFiles/test_configuration_pure.dir/home/swh/lanyue/jtac/src/moon_jtac_controller/test/test_configuration_pure.cpp.o
+[ 92%] Linking CXX executable test_configuration_pure
+[ 92%] Built target test_configuration_pure
+[ 95%] Building CXX object CMakeFiles/test_goal_management_pure.dir/home/swh/lanyue/jtac/src/moon_jtac_controller/test/test_goal_management_pure.cpp.o
+[ 97%] Linking CXX executable test_trajectory_pure
+[ 97%] Built target test_trajectory_pure
+[100%] Linking CXX executable test_goal_management_pure
+[100%] Built target test_goal_management_pure
+Internal ctest changing into directory: /home/swh/lanyue/jtac/.artifacts/step07_verify_portable/build
+Test project /home/swh/lanyue/jtac/.artifacts/step07_verify_portable/build
+    Start 1: admittance_core
+1/9 Test #1: admittance_core ..................   Passed    0.01 sec
+    Start 2: admittance_equivalence
+2/9 Test #2: admittance_equivalence ...........   Passed    0.00 sec
+    Start 3: admittance_runtime
+3/9 Test #3: admittance_runtime ...............   Passed    0.01 sec
+    Start 4: stop_generator
+4/9 Test #4: stop_generator ...................   Passed    0.00 sec
+    Start 5: execution_state_machine
+5/9 Test #5: execution_state_machine ..........   Passed    0.00 sec
+    Start 6: execution_common
+6/9 Test #6: execution_common .................   Passed    0.00 sec
+    Start 7: trajectory_pure
+7/9 Test #7: trajectory_pure ..................   Passed    0.10 sec
+    Start 8: configuration_pure
+8/9 Test #8: configuration_pure ...............   Passed    0.00 sec
+    Start 9: goal_management_pure
+9/9 Test #9: goal_management_pure .............   Passed    0.06 sec
+
+100% tests passed, 0 tests failed out of 9
+
+Total Test time (real) =   0.19 sec
+Isolation audit passed: 133 generated dependency files; source has no symlinks.

@@ -196,6 +196,66 @@ bool GoalLedger::mark_waiting_stop_result(size_t slot)
   return true;
 }
 
+bool GoalLedger::publish_pending(size_t slot, uint64_t request_sequence)
+{
+  if (!is_active(slot) || request_sequence == 0)
+  {
+    return false;
+  }
+  auto & context = entries_[slot].context;
+  if (context.phase != GoalPhase::Pending || context.pending_request_sequence != 0)
+  {
+    return false;
+  }
+  context.pending_request_sequence = request_sequence;
+  return true;
+}
+
+bool GoalLedger::pending_request_matches(
+  size_t slot, uint64_t goal_id, uint64_t execution_generation,
+  uint64_t request_sequence) const
+{
+  if (slot >= entries_.size() || !is_active(slot) || request_sequence == 0)
+  {
+    return false;
+  }
+  const auto & context = entries_[slot].context;
+  return context.phase == GoalPhase::Pending &&
+         context.pending_request_sequence == request_sequence &&
+         context.goal_id == goal_id &&
+         context.execution_generation == execution_generation;
+}
+
+GoalLedger::CancelMatch GoalLedger::match_cancel(
+  const std::array<uint8_t, 16> & uuid, uint64_t goal_id,
+  uint64_t execution_generation) const
+{
+  CancelMatch match;
+  const size_t slot = active_slot();
+  if (slot == kInvalidSlot || !is_active(slot))
+  {
+    match.status = CancelMatchStatus::NoActiveGoal;
+    return match;
+  }
+  match.slot = slot;
+  const auto & context = entries_[slot].context;
+  if (
+    context.goal_id != goal_id ||
+    context.execution_generation != execution_generation ||
+    !same_uuid(context.uuid, uuid))
+  {
+    match.status = CancelMatchStatus::StaleIdentity;
+    return match;
+  }
+  if (context.result_decided() || context.phase == GoalPhase::ResultPending)
+  {
+    match.status = CancelMatchStatus::ResultDecided;
+    return match;
+  }
+  match.status = CancelMatchStatus::Matched;
+  return match;
+}
+
 bool GoalLedger::finish(
   size_t slot, GoalOutcome outcome, admittance_controller::StopReason reason)
 {
@@ -266,6 +326,16 @@ void GoalLedger::release(size_t slot)
     expected, -1, std::memory_order_acq_rel);
   entries_[slot].context = GoalContext{};
   store_state(entries_[slot], SlotState::Free);
+}
+
+bool GoalLedger::acknowledge_result(size_t slot)
+{
+  if (slot >= entries_.size() || load_state(entries_[slot]) != SlotState::Delivering)
+  {
+    return false;
+  }
+  release(slot);
+  return true;
 }
 
 bool GoalLedger::matches_active(uint64_t goal_id, uint64_t execution_generation) const
