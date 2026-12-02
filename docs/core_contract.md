@@ -1072,3 +1072,19 @@ wrapper: take_ready → receipt → ROS result → acknowledge(receipt) → core
 - 失败映射唯一保留在核心：缓冲不可用 → `StopNotAvailable`/`NotReady`；
   目标越界 → `BrakeInfeasible`/`ConstraintViolation`；非法周期 → 
   `NumericalFailure`/`InputError`。`update()` 仍按原路径进入故障结案。
+
+### 13.11 停止提交与反馈确认
+
+- `JtacCore::commit_stop_candidate()` 只在候选已生成时提交；写入成功之前
+  不得调用。提交把候选 `StopState` 写为正式状态；候选曲线完成时锁存
+  `command_complete`、`endpoint_valid` 和停止终点（取 `last_written_positions_`），
+  并清零反馈确认窗口。没有候选时返回 false，不部分提交。
+- `confirm_stop_feedback()` 要求命令侧完成且终点有效；用实际速度、终点位置
+  误差和停止跟随误差逐关节比较，连续满足 `stop_settle_duration` 才置
+  `confirmed`。任一越界都清零窗口并记录 `settle_reset_count`；速度来源
+  不可用或反馈非有限时返回 `InvalidInput`/`InputError`，不能用零速度替代。
+- 四个阶段彼此独立：候选生成（`stop_candidate_ready_`）、命令接受
+  （正式 `StopState` 推进）、曲线结束（`command_complete`/终点锁存）、
+  反馈确认（`confirmed`）。
+- 超时累计与“停止未确认”结案仍留在 `update()`，核心确认本身从不宣称超时
+  成功或正常取消完成。

@@ -774,6 +774,166 @@ TEST(JtacCoreStopTest, stop_candidate_failures_keep_original_reason_mapping)
   }
 }
 
+TEST(JtacCoreStopTest, commit_requires_generated_candidate)
+{
+  JtacCore core;
+  prepare_running_core(core, {0.4, -0.3});
+  admittance_controller::FaultDetail detail;
+  ASSERT_TRUE(core.start_controlled_stop(
+    GoalOutcome::Cancelled, StopReason::Cancel, nullptr, detail));
+
+  // 没有生成候选（或写入失败未调用 commit）：正式停止状态不推进。
+  EXPECT_FALSE(core.commit_stop_candidate());
+  EXPECT_DOUBLE_EQ(core.stop_state_.elapsed_time, 0.0);
+  EXPECT_FALSE(core.stop_runtime_.command_complete);
+}
+
+TEST(JtacCoreStopTest, commit_advances_state_only_after_written_candidate)
+{
+  JtacCore core;
+  prepare_running_core(core, {0.1, 0.2}, {0.3, -0.2});
+  admittance_controller::FaultDetail detail;
+  ASSERT_TRUE(core.start_controlled_stop(
+    GoalOutcome::Cancelled, StopReason::Cancel, nullptr, detail));
+
+  // 逐周期“生成 → 写入 → 提交”。模型写成功后同步最后写入位置。
+  admittance_controller::TransitionConditions conditions;
+  conditions.stop_capable = true;
+  conditions.reference_synced = true;
+  conditions.blocking_fault = false;
+  bool committed_any = false;
+  for (size_t cycle = 0; cycle < 40 && !core.stop_runtime_.command_complete; ++cycle)
+  {
+    const admittance_controller::StopState before = core.stop_state_;
+    ASSERT_TRUE(core.prepare_stop_candidate(0.01, detail));
+    // 未提交前正式状态不变。
+    EXPECT_EQ(core.stop_state_.elapsed_time, before.elapsed_time);
+    // 模拟命令出口接受：正式命令历史与最后写入位置都更新为停止候选，
+    // 下一周期停止生成必须从这个新历史继续衰减。
+    core.command_history_.position = core.stop_positions_;
+    core.command_history_.velocity = core.stop_velocities_;
+    core.last_written_positions_ = core.stop_positions_;
+    ASSERT_TRUE(core.commit_stop_candidate());
+    committed_any = true;
+    // 提交后正式状态等于候选状态，只前进一个周期。
+    EXPECT_NEAR(core.stop_state_.elapsed_time, before.elapsed_time + 0.01, 1e-12);
+    EXPECT_FALSE(core.stop_candidate_ready_);
+    core.state_machine_.handle(
+      admittance_controller::ExecutionEvent::StopCommandReady, conditions);
+  }
+  EXPECT_TRUE(committed_any);
+  // 曲线最后一条命令提交后才锁存终点并进入反馈确认。
+  EXPECT_TRUE(core.stop_runtime_.command_complete);
+  EXPECT_TRUE(core.stop_runtime_.endpoint_valid);
+  EXPECT_EQ(core.stop_endpoint_position_, core.last_written_positions_);
+  EXPECT_EQ(core.stop_runtime_.confirm_count, 0u);
+  EXPECT_DOUBLE_EQ(core.stop_runtime_.settle_elapsed, 0.0);
+}
+
+TEST(JtacCoreStopTest, feedback_confirmation_requires_continuous_window)
+{
+  JtacCore core;
+  prepare_running_core(core, {0.4, -0.3});
+  admittance_controller::FaultDetail detail;
+  ASSERT_TRUE(core.start_controlled_stop(
+    GoalOutcome::Cancelled, StopReason::Cancel, nullptr, detail));
+  // 零初速度：计划在起点完成；首个停止命令写入后提交，终点即最后已写命令。
+  ASSERT_TRUE(core.prepare_stop_candidate(0.01, detail));
+  core.last_written_positions_ = {0.4, -0.3};
+  ASSERT_TRUE(core.commit_stop_candidate());
+  core.feedback_ = {0.4, -0.3};
+  core.actual_velocities_ = {0.0, 0.0};
+  core.velocity_source_ = VelocitySource::Hardware;
+  ASSERT_DOUBLE_EQ(core.stop_settle_duration_, 0.1);
+
+  EXPECT_FALSE(core.confirm_stop_feedback(0.06, detail));
+  EXPECT_EQ(core.stop_runtime_.confirm_count, 1u);
+  EXPECT_NEAR(core.stop_runtime_.settle_elapsed, 0.06, 1e-12);
+  EXPECT_FALSE(core.confirm_stop_feedback(0.03, detail));
+  EXPECT_EQ(core.stop_runtime_.confirm_count, 2u);
+  EXPECT_NEAR(core.stop_runtime_.settle_elapsed, 0.09, 1e-12);
+
+  // 曲线已结束但反馈仍在运动：不确认，窗口重新计时。
+  core.actual_velocities_[0] = 0.01;
+  EXPECT_FALSE(core.confirm_stop_feedback(0.01, detail));
+  EXPECT_EQ(detail.reason, StopReason::StopConfirmationTimeout);
+  EXPECT_EQ(detail.status, admittance_controller::CheckStatus::NotReady);
+  EXPECT_EQ(detail.joint, 0);
+  EXPECT_DOUBLE_EQ(detail.value, 0.01);
+  EXPECT_DOUBLE_EQ(detail.limit, 1e-3);
+  EXPECT_EQ(core.stop_runtime_.confirm_count, 0u);
+  EXPECT_DOUBLE_EQ(core.stop_runtime_.settle_elapsed, 0.0);
+  EXPECT_EQ(core.stop_runtime_.settle_reset_count, 1u);
+  EXPECT_FALSE(core.stop_runtime_.confirmed);
+
+  // 恢复静止后必须重新累计完整窗口，不能在旧进度上确认。
+  core.actual_velocities_[0] = 0.0;
+  EXPECT_FALSE(core.confirm_stop_feedback(0.05, detail));
+  EXPECT_NEAR(core.stop_runtime_.settle_elapsed, 0.05, 1e-12);
+  EXPECT_TRUE(core.confirm_stop_feedback(0.05, detail));
+  EXPECT_NEAR(core.stop_runtime_.settle_elapsed, 0.1, 1e-12);
+  EXPECT_TRUE(core.stop_runtime_.confirmed);
+  EXPECT_EQ(detail.reason, StopReason::None);
+}
+
+TEST(JtacCoreStopTest, confirmation_never_substitutes_unavailable_velocity)
+{
+  JtacCore core;
+  prepare_running_core(core, {0.4, -0.3});
+  admittance_controller::FaultDetail detail;
+  ASSERT_TRUE(core.start_controlled_stop(
+    GoalOutcome::Cancelled, StopReason::Cancel, nullptr, detail));
+  ASSERT_TRUE(core.prepare_stop_candidate(0.01, detail));
+  core.last_written_positions_ = {0.4, -0.3};
+  ASSERT_TRUE(core.commit_stop_candidate());
+  core.feedback_ = {0.4, -0.3};
+  core.actual_velocities_ = {0.0, 0.0};
+  core.velocity_source_ = VelocitySource::Unavailable;
+
+  // 速度来源不可用：不能用零速度冒充“已停止”。
+  EXPECT_FALSE(core.confirm_stop_feedback(0.05, detail));
+  EXPECT_EQ(detail.reason, StopReason::InvalidInput);
+  EXPECT_EQ(detail.status, admittance_controller::CheckStatus::InputError);
+  EXPECT_EQ(core.stop_runtime_.confirm_count, 0u);
+  EXPECT_FALSE(core.stop_runtime_.feedback_settled);
+  EXPECT_FALSE(core.stop_runtime_.confirmed);
+
+  // 非有限反馈同样按输入错误处理，并记录关节。
+  core.velocity_source_ = VelocitySource::Hardware;
+  core.feedback_[1] = std::numeric_limits<double>::quiet_NaN();
+  EXPECT_FALSE(core.confirm_stop_feedback(0.05, detail));
+  EXPECT_EQ(detail.reason, StopReason::InvalidInput);
+  EXPECT_EQ(detail.status, admittance_controller::CheckStatus::InputError);
+  EXPECT_EQ(detail.joint, 1);
+  EXPECT_FALSE(core.stop_runtime_.confirmed);
+}
+
+TEST(JtacCoreStopTest, following_error_keeps_original_reason_and_limit)
+{
+  JtacCore core;
+  prepare_running_core(core, {0.4, -0.3});
+  admittance_controller::FaultDetail detail;
+  ASSERT_TRUE(core.start_controlled_stop(
+    GoalOutcome::Cancelled, StopReason::Cancel, nullptr, detail));
+  ASSERT_TRUE(core.prepare_stop_candidate(0.01, detail));
+  core.last_written_positions_ = {0.4, -0.3};
+  ASSERT_TRUE(core.commit_stop_candidate());
+  core.stop_endpoint_position_ = {0.4, -0.3};
+  core.last_written_positions_ = {0.5, -0.3};
+  core.feedback_ = {0.4, -0.3};
+  core.actual_velocities_ = {0.0, 0.0};
+  core.velocity_source_ = VelocitySource::Hardware;
+  core.stop_following_error_[0] = 0.05;
+
+  EXPECT_FALSE(core.confirm_stop_feedback(0.05, detail));
+  EXPECT_EQ(detail.reason, StopReason::StopFollowingError);
+  EXPECT_EQ(
+    detail.status, admittance_controller::CheckStatus::ConstraintViolation);
+  EXPECT_EQ(detail.joint, 0);
+  EXPECT_NEAR(detail.value, 0.1, 1e-12);
+  EXPECT_DOUBLE_EQ(detail.limit, 0.05);
+}
+
 TEST(JtacCoreAdmittanceTest, injected_runtime_is_owned_and_reset_for_hold)
 {
   JtacCore core;

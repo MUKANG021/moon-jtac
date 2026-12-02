@@ -2348,142 +2348,6 @@ void MoonJtacController::return_to_hold()
   }
 }
 
-bool MoonJtacController::commit_stop_candidate()
-{
-  if (!core_.stop_candidate_ready_)
-  {
-    return false;
-  }
-  core_.stop_state_ = core_.stop_candidate_state_;
-  if (core_.stop_candidate_complete_ && !core_.stop_runtime_.command_complete)
-  {
-    // 只有停止曲线最后一条命令已经成功写入，才锁存终点并开始反馈确认。
-    core_.stop_runtime_.command_complete = true;
-    core_.stop_runtime_.endpoint_valid = true;
-    std::copy(
-      core_.last_written_positions_.begin(), core_.last_written_positions_.end(),
-      core_.stop_endpoint_position_.begin());
-    core_.stop_runtime_.feedback_settled = false;
-    core_.stop_runtime_.confirm_count = 0;
-    core_.stop_runtime_.settle_elapsed = 0.0;
-  }
-  core_.stop_candidate_ready_ = false;
-  return true;
-}
-
-bool MoonJtacController::confirm_stop_feedback(
-  double dt, admittance_controller::FaultDetail & detail)
-{
-  detail = admittance_controller::FaultDetail{};
-  const size_t joint_count = joint_names_.size();
-  const auto reset_settle = [this]() {
-      if (
-        core_.stop_runtime_.settle_elapsed > 0.0 ||
-        core_.stop_runtime_.confirm_count > 0)
-      {
-        ++core_.stop_runtime_.settle_reset_count;
-      }
-      core_.stop_runtime_.confirm_count = 0;
-      core_.stop_runtime_.settle_elapsed = 0.0;
-    };
-
-  // 命令侧完成只是反馈确认的前置条件，绝不能直接令停止确认成立。
-  if (!core_.stop_runtime_.command_complete || !core_.stop_runtime_.endpoint_valid)
-  {
-    core_.stop_runtime_.feedback_settled = false;
-    reset_settle();
-    return false;
-  }
-  if (
-    core_.feedback_.size() != joint_count ||
-    core_.actual_velocities_.size() != joint_count ||
-    core_.last_written_positions_.size() != joint_count ||
-    core_.stop_endpoint_position_.size() != joint_count ||
-    core_.velocity_source_ == VelocitySource::Unavailable)
-  {
-    // 没有可用的速度/位置反馈就没有停止证据；缺速度时不能用零替代。
-    core_.stop_runtime_.feedback_settled = false;
-    reset_settle();
-    detail.reason = admittance_controller::StopReason::InvalidInput;
-    detail.status = admittance_controller::CheckStatus::InputError;
-    return false;
-  }
-
-  bool satisfied = true;
-  for (size_t joint = 0; joint < joint_count; ++joint)
-  {
-    if (
-      !std::isfinite(core_.feedback_[joint]) ||
-      !std::isfinite(core_.actual_velocities_[joint]) ||
-      !std::isfinite(core_.stop_endpoint_position_[joint]) ||
-      !std::isfinite(core_.last_written_positions_[joint]))
-    {
-      detail.reason = admittance_controller::StopReason::InvalidInput;
-      detail.status = admittance_controller::CheckStatus::InputError;
-      detail.joint = static_cast<int>(joint);
-      satisfied = false;
-      break;
-    }
-    const double speed = std::abs(core_.actual_velocities_[joint]);
-    const double endpoint_error =
-      std::abs(core_.feedback_[joint] - core_.stop_endpoint_position_[joint]);
-    const double following_error =
-      std::abs(core_.feedback_[joint] - core_.last_written_positions_[joint]);
-    if (speed > core_.stop_velocity_tolerance_[joint])
-    {
-      detail.reason = admittance_controller::StopReason::StopConfirmationTimeout;
-      detail.status = admittance_controller::CheckStatus::NotReady;
-      detail.joint = static_cast<int>(joint);
-      detail.value = speed;
-      detail.limit = core_.stop_velocity_tolerance_[joint];
-      satisfied = false;
-      break;
-    }
-    if (endpoint_error > core_.stop_position_tolerance_[joint])
-    {
-      detail.reason = admittance_controller::StopReason::StopConfirmationTimeout;
-      detail.status = admittance_controller::CheckStatus::NotReady;
-      detail.joint = static_cast<int>(joint);
-      detail.value = endpoint_error;
-      detail.limit = core_.stop_position_tolerance_[joint];
-      satisfied = false;
-      break;
-    }
-    if (following_error > core_.stop_following_error_[joint])
-    {
-      detail.reason = admittance_controller::StopReason::StopFollowingError;
-      detail.status = admittance_controller::CheckStatus::ConstraintViolation;
-      detail.joint = static_cast<int>(joint);
-      detail.value = following_error;
-      detail.limit = core_.stop_following_error_[joint];
-      satisfied = false;
-      break;
-    }
-  }
-
-  core_.stop_runtime_.feedback_settled = satisfied;
-  if (satisfied)
-  {
-    ++core_.stop_runtime_.confirm_count;
-    core_.stop_runtime_.settle_elapsed += dt;
-  }
-  else
-  {
-    reset_settle();
-  }
-
-  if (
-    satisfied &&
-    core_.stop_runtime_.settle_elapsed + 1e-12 >= core_.stop_settle_duration_)
-  {
-    core_.stop_runtime_.confirmed = true;
-    detail = admittance_controller::FaultDetail{};
-    return true;
-  }
-  return false;
-}
-
-
 void MoonJtacController::deliver_goal_results()
 {
   std::lock_guard<std::mutex> lock(non_realtime_mutex_);
@@ -4309,7 +4173,7 @@ controller_interface::return_type MoonJtacController::update(
         false, stop_detail);
       if (write_ok)
       {
-        if (!commit_stop_candidate())
+        if (!core_.commit_stop_candidate())
         {
           admittance_controller::FaultDetail internal_failure;
           internal_failure.reason =
@@ -4468,7 +4332,7 @@ controller_interface::return_type MoonJtacController::update(
 
     admittance_controller::FaultDetail confirm_detail;
     const bool confirmed = core_.stop_runtime_.command_complete
-      ? confirm_stop_feedback(dt, confirm_detail)
+      ? core_.confirm_stop_feedback(dt, confirm_detail)
       : false;
     if (confirmed)
     {

@@ -344,6 +344,13 @@ public:
   /// 只读正式停止状态并写候选状态/缓冲；不写命令、不提交正式状态。
   bool prepare_stop_candidate(
     double dt, admittance_controller::FaultDetail & detail);
+  /// 停止命令成功写入后提交候选状态；曲线结束时锁存终点并开始反馈确认。
+  /// 失败时不部分提交：调用方必须在写入成功之后才调用。
+  bool commit_stop_candidate();
+  /// 用实际反馈确认停止：速度、终点位置与停止跟随误差连续满足
+  /// `stop_settle_duration` 后才确认。缺速度/非有限反馈按输入错误处理。
+  bool confirm_stop_feedback(
+    double dt, admittance_controller::FaultDetail & detail);
 
   // ===== 停止参数与运行期状态 =====
   void reset_stop_runtime();

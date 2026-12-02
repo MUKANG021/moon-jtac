@@ -2534,6 +2534,141 @@ bool JtacCore::prepare_stop_candidate(
   return true;
 }
 
+bool JtacCore::commit_stop_candidate()
+{
+  if (!stop_candidate_ready_)
+  {
+    return false;
+  }
+  stop_state_ = stop_candidate_state_;
+  if (stop_candidate_complete_ && !stop_runtime_.command_complete)
+  {
+    // 只有停止曲线最后一条命令已经成功写入，才锁存终点并开始反馈确认。
+    stop_runtime_.command_complete = true;
+    stop_runtime_.endpoint_valid = true;
+    std::copy(
+      last_written_positions_.begin(), last_written_positions_.end(),
+      stop_endpoint_position_.begin());
+    stop_runtime_.feedback_settled = false;
+    stop_runtime_.confirm_count = 0;
+    stop_runtime_.settle_elapsed = 0.0;
+  }
+  stop_candidate_ready_ = false;
+  return true;
+}
+
+bool JtacCore::confirm_stop_feedback(
+  double dt, admittance_controller::FaultDetail & detail)
+{
+  detail = admittance_controller::FaultDetail{};
+  const size_t joint_count = joint_names_.size();
+  const auto reset_settle = [this]() {
+      if (
+        stop_runtime_.settle_elapsed > 0.0 ||
+        stop_runtime_.confirm_count > 0)
+      {
+        ++stop_runtime_.settle_reset_count;
+      }
+      stop_runtime_.confirm_count = 0;
+      stop_runtime_.settle_elapsed = 0.0;
+    };
+
+  // 命令侧完成只是反馈确认的前置条件，绝不能直接令停止确认成立。
+  if (!stop_runtime_.command_complete || !stop_runtime_.endpoint_valid)
+  {
+    stop_runtime_.feedback_settled = false;
+    reset_settle();
+    return false;
+  }
+  if (
+    feedback_.size() != joint_count ||
+    actual_velocities_.size() != joint_count ||
+    last_written_positions_.size() != joint_count ||
+    stop_endpoint_position_.size() != joint_count ||
+    velocity_source_ == VelocitySource::Unavailable)
+  {
+    // 没有可用的速度/位置反馈就没有停止证据；缺速度时不能用零替代。
+    stop_runtime_.feedback_settled = false;
+    reset_settle();
+    detail.reason = admittance_controller::StopReason::InvalidInput;
+    detail.status = admittance_controller::CheckStatus::InputError;
+    return false;
+  }
+
+  bool satisfied = true;
+  for (size_t joint = 0; joint < joint_count; ++joint)
+  {
+    if (
+      !std::isfinite(feedback_[joint]) ||
+      !std::isfinite(actual_velocities_[joint]) ||
+      !std::isfinite(stop_endpoint_position_[joint]) ||
+      !std::isfinite(last_written_positions_[joint]))
+    {
+      detail.reason = admittance_controller::StopReason::InvalidInput;
+      detail.status = admittance_controller::CheckStatus::InputError;
+      detail.joint = static_cast<int>(joint);
+      satisfied = false;
+      break;
+    }
+    const double speed = std::abs(actual_velocities_[joint]);
+    const double endpoint_error =
+      std::abs(feedback_[joint] - stop_endpoint_position_[joint]);
+    const double following_error =
+      std::abs(feedback_[joint] - last_written_positions_[joint]);
+    if (speed > stop_velocity_tolerance_[joint])
+    {
+      detail.reason = admittance_controller::StopReason::StopConfirmationTimeout;
+      detail.status = admittance_controller::CheckStatus::NotReady;
+      detail.joint = static_cast<int>(joint);
+      detail.value = speed;
+      detail.limit = stop_velocity_tolerance_[joint];
+      satisfied = false;
+      break;
+    }
+    if (endpoint_error > stop_position_tolerance_[joint])
+    {
+      detail.reason = admittance_controller::StopReason::StopConfirmationTimeout;
+      detail.status = admittance_controller::CheckStatus::NotReady;
+      detail.joint = static_cast<int>(joint);
+      detail.value = endpoint_error;
+      detail.limit = stop_position_tolerance_[joint];
+      satisfied = false;
+      break;
+    }
+    if (following_error > stop_following_error_[joint])
+    {
+      detail.reason = admittance_controller::StopReason::StopFollowingError;
+      detail.status = admittance_controller::CheckStatus::ConstraintViolation;
+      detail.joint = static_cast<int>(joint);
+      detail.value = following_error;
+      detail.limit = stop_following_error_[joint];
+      satisfied = false;
+      break;
+    }
+  }
+
+  stop_runtime_.feedback_settled = satisfied;
+  if (satisfied)
+  {
+    ++stop_runtime_.confirm_count;
+    stop_runtime_.settle_elapsed += dt;
+  }
+  else
+  {
+    reset_settle();
+  }
+
+  if (
+    satisfied &&
+    stop_runtime_.settle_elapsed + 1e-12 >= stop_settle_duration_)
+  {
+    stop_runtime_.confirmed = true;
+    detail = admittance_controller::FaultDetail{};
+    return true;
+  }
+  return false;
+}
+
 void JtacCore::capture_parameter_versions(GoalContext & context) const
 {
   context.parameter_version =

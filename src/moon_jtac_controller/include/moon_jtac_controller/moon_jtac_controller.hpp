@@ -314,10 +314,6 @@ protected:
 
   /// 非实时读取 stop.* 参数并交给核心做唯一校验；失败保留旧快照。
   bool apply_ros_stop_parameters();
-  /// 停止命令写入成功后提交停止状态与终点；失败不改变正式状态。
-  bool commit_stop_candidate();
-  /// 用实际反馈确认停止：速度、终点位置与停止跟随误差连续满足。
-  bool confirm_stop_feedback(double dt, admittance_controller::FaultDetail & detail);
   bool make_start_state(TrajectoryStartState & start);
 
   /// 参数设置回调：先于 generated ParamListener 注册，负责运行时边界。
