@@ -139,6 +139,9 @@ struct ExecutionTrace
   int32_t reason = 0;           // admittance_controller::StopReason
   uint8_t reference_acceleration_source = 0;  // ReferenceAccelerationSource
   uint8_t output_source = 0;                  // OutputSource
+  // 本周期名义参考来源：0 无，1 轨迹采样，2 固定的末端名义终点。
+  // 只用于诊断/回放，区分“末端等待不复用上一采样值”。
+  uint8_t nominal_source = 0;
   TraceKind kind = TraceKind::Cycle;
   bool have_goal = false;
   bool sampled = false;

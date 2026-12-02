@@ -4889,6 +4889,7 @@ controller_interface::return_type MoonJtacController::update(
       sampled && all_finite(core_.reference_positions_) &&
       all_finite(core_.reference_velocities_) && all_finite(core_.reference_accelerations_);
     trace.sampled = true;
+    trace.nominal_source = 1;
     trace.sampled_time = candidate_time;
     trace.first_sample = first_sample;
     trace.segment_index = segment_index;
@@ -4964,6 +4965,7 @@ controller_interface::return_type MoonJtacController::update(
       return controller_interface::return_type::ERROR;
     }
     trace.sampled = false;
+    trace.nominal_source = 2;
     trace.sampled_time = goal_context->trajectory_time;
     trace.segment_index = goal_context->segment_index;
 

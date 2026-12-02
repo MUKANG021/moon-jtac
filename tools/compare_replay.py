@@ -67,6 +67,9 @@ def main():
     parser.add_argument(
         "--scenario", action="append", default=[],
         help="only compare this scenario (repeatable)")
+    parser.add_argument(
+        "--record-file", default="run1.jsonl",
+        help="file name inside each scenario directory (default: run1.jsonl)")
     args = parser.parse_args()
 
     scenarios = args.scenario if args.scenario else \
@@ -79,10 +82,10 @@ def main():
     failures = []
     total_records = 0
     for scenario in scenarios:
-        first_path = args.first / scenario / "run1.jsonl"
-        second_path = args.second / scenario / "run1.jsonl"
+        first_path = args.first / scenario / args.record_file
+        second_path = args.second / scenario / args.record_file
         if not first_path.is_file() or not second_path.is_file():
-            failures.append(f"{scenario}: missing run1.jsonl")
+            failures.append(f"{scenario}: missing {args.record_file}")
             continue
         first = det_records(first_path)
         second = det_records(second_path)

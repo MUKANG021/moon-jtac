@@ -43,12 +43,65 @@ namespace jtac_replay
 constexpr size_t kMaxJoints = 8;
 constexpr size_t kMaxTraces = 4;
 constexpr size_t kMaxWrites = 4;
+// 一个周期最多三次检查/写入尝试（正常→停止→故障保持）；留一个空槽便于
+// 记录意外的额外尝试而不截断。
+constexpr size_t kMaxChecks = 4;
 
 struct WriteAttempt
 {
   size_t joint_count = 0;
   std::array<double, kMaxJoints> positions{};
   bool ok = false;
+};
+
+/// 单个周期的逐关节观察值。有效标志区分“本周期不适用”和“数值恰好为零”。
+struct JointObservation
+{
+  size_t joint_count = 0;
+  uint8_t nominal_source = 0;   // 0 无，1 轨迹采样，2 末端名义终点
+  bool nominal_valid = false;   // 本周期名义参考（轨迹采样或末端名义终点）
+  bool candidate_valid = false;  // 本周期已生成导纳候选
+  bool command_valid = false;    // 存在最近一次成功写入的命令
+  bool command_written_this_cycle = false;
+  bool history_valid = false;    // 正式命令历史可用
+  bool history_velocity_valid = false;
+  std::array<double, kMaxJoints> nominal_position{};
+  std::array<double, kMaxJoints> nominal_velocity{};
+  std::array<double, kMaxJoints> nominal_acceleration{};
+  std::array<double, kMaxJoints> candidate_position{};
+  std::array<double, kMaxJoints> candidate_velocity{};
+  std::array<double, kMaxJoints> candidate_acceleration{};
+  std::array<double, kMaxJoints> command_position{};
+  std::array<double, kMaxJoints> command_velocity{};
+  std::array<double, kMaxJoints> command_acceleration{};
+  std::array<double, kMaxJoints> history_position{};
+  std::array<double, kMaxJoints> history_velocity{};
+};
+
+/// 一次 write_checked_command 尝试：输入命令、纯检查结果和接口调用结果。
+/// 拒绝可能发生在制动检查/最终检查（未调用接口），也可能发生在接口写入。
+struct CheckAttempt
+{
+  size_t index = 0;
+  bool require_normal_tracking = false;
+  size_t joint_count = 0;
+  std::array<double, kMaxJoints> positions{};
+  std::array<double, kMaxJoints> velocities{};
+  std::array<double, kMaxJoints> accelerations{};
+  bool accepted = false;       // write_checked_command 整体成功
+  bool interface_called = false;
+  bool interface_accepted = false;
+  int32_t reason = 0;
+  int32_t status = 0;
+  int32_t constraint = 0;
+  int32_t joint = -1;
+  int32_t component = -1;
+  double value = 0.0;
+  double limit = 0.0;
+  double allowed_lower = 0.0;
+  double allowed_upper = 0.0;
+  double required_space = 0.0;
+  double remaining_space = 0.0;
 };
 
 struct RequestRecord
@@ -95,6 +148,17 @@ struct CycleRecord
 
   std::array<WriteAttempt, kMaxWrites> writes{};
   size_t write_count = 0;
+
+  // ===== 9.1 观察字段：只在测试/非实时侧录制，不进入 run1/run2 的冻结 schema =====
+  uint64_t current_goal_id = 0;
+  uint64_t current_execution_generation = 0;
+  uint64_t current_request_sequence = 0;
+  bool has_current_goal = false;
+  JointObservation joints;
+  std::array<CheckAttempt, kMaxChecks> checks{};
+  size_t check_count = 0;
+  bool filter_committed = false;
+  bool admittance_candidate_prepared = false;
 
   bool goal_active = false;
   size_t ready_result_count = 0;
@@ -443,6 +507,120 @@ inline void serialize_write(std::ostream & os, const WriteAttempt & write)
   os << ",\"ok\":" << (write.ok ? "true" : "false") << '}';
 }
 
+inline void serialize_joint_observation(
+  std::ostream & os, const JointObservation & observation)
+{
+  os << "{\"joint_count\":" << observation.joint_count
+     << ",\"nominal_source\":"
+     << static_cast<int>(observation.nominal_source)
+     << ",\"nominal_valid\":"
+     << (observation.nominal_valid ? "true" : "false")
+     << ",\"nominal_position\":";
+  json_array(os, observation.nominal_position.data(), observation.joint_count);
+  os << ",\"nominal_velocity\":";
+  json_array(os, observation.nominal_velocity.data(), observation.joint_count);
+  os << ",\"nominal_acceleration\":";
+  json_array(os, observation.nominal_acceleration.data(), observation.joint_count);
+  os << ",\"candidate_valid\":"
+     << (observation.candidate_valid ? "true" : "false")
+     << ",\"candidate_position\":";
+  json_array(os, observation.candidate_position.data(), observation.joint_count);
+  os << ",\"candidate_velocity\":";
+  json_array(os, observation.candidate_velocity.data(), observation.joint_count);
+  os << ",\"candidate_acceleration\":";
+  json_array(os, observation.candidate_acceleration.data(), observation.joint_count);
+  os << ",\"command_valid\":"
+     << (observation.command_valid ? "true" : "false")
+     << ",\"command_written_this_cycle\":"
+     << (observation.command_written_this_cycle ? "true" : "false")
+     << ",\"command_position\":";
+  json_array(os, observation.command_position.data(), observation.joint_count);
+  os << ",\"command_velocity\":";
+  json_array(os, observation.command_velocity.data(), observation.joint_count);
+  os << ",\"command_acceleration\":";
+  json_array(os, observation.command_acceleration.data(), observation.joint_count);
+  os << ",\"history_valid\":"
+     << (observation.history_valid ? "true" : "false")
+     << ",\"history_velocity_valid\":"
+     << (observation.history_velocity_valid ? "true" : "false")
+     << ",\"history_position\":";
+  json_array(os, observation.history_position.data(), observation.joint_count);
+  os << ",\"history_velocity\":";
+  json_array(os, observation.history_velocity.data(), observation.joint_count);
+  os << '}';
+}
+
+inline void serialize_check_attempt(std::ostream & os, const CheckAttempt & check)
+{
+  os << "{\"index\":" << check.index
+     << ",\"require_normal_tracking\":"
+     << (check.require_normal_tracking ? "true" : "false")
+     << ",\"joint_count\":" << check.joint_count
+     << ",\"positions\":";
+  json_array(os, check.positions.data(), check.joint_count);
+  os << ",\"velocities\":";
+  json_array(os, check.velocities.data(), check.joint_count);
+  os << ",\"accelerations\":";
+  json_array(os, check.accelerations.data(), check.joint_count);
+  os << ",\"accepted\":" << (check.accepted ? "true" : "false")
+     << ",\"interface_called\":"
+     << (check.interface_called ? "true" : "false")
+     << ",\"interface_accepted\":"
+     << (check.interface_accepted ? "true" : "false")
+     << ",\"reason\":" << check.reason
+     << ",\"status\":" << check.status
+     << ",\"constraint\":" << check.constraint
+     << ",\"joint\":" << check.joint
+     << ",\"component\":" << check.component
+     << ",\"value\":";
+  json_number(os, check.value);
+  os << ",\"limit\":";
+  json_number(os, check.limit);
+  os << ",\"allowed_lower\":";
+  json_number(os, check.allowed_lower);
+  os << ",\"allowed_upper\":";
+  json_number(os, check.allowed_upper);
+  os << ",\"required_space\":";
+  json_number(os, check.required_space);
+  os << ",\"remaining_space\":";
+  json_number(os, check.remaining_space);
+  os << '}';
+}
+
+// serialize_cycle_det 定义在下方；观察记录复用同一份完整基础字段。
+inline void serialize_cycle_det(std::ostream & os, const CycleRecord & record);
+
+/// 9.1 观察记录：完整循环记录的嵌套副本 + 逐关节数值/每次尝试结果。
+/// run1/run2 的冻结 schema 不变；本记录单独写入 observe*.jsonl。
+inline void serialize_cycle_observe(
+  std::ostream & os, const CycleRecord & record)
+{
+  os << "{\"record\":\"cycle_observe\",\"base\":";
+  serialize_cycle_det(os, record);
+  os << ",\"current_goal_id\":" << record.current_goal_id
+     << ",\"current_execution_generation\":"
+     << record.current_execution_generation
+     << ",\"current_request_sequence\":" << record.current_request_sequence
+     << ",\"has_current_goal\":"
+     << (record.has_current_goal ? "true" : "false")
+     << ",\"filter_committed\":"
+     << (record.filter_committed ? "true" : "false")
+     << ",\"admittance_candidate_prepared\":"
+     << (record.admittance_candidate_prepared ? "true" : "false")
+     << ",\"joints\":";
+  serialize_joint_observation(os, record.joints);
+  os << ",\"checks\":[";
+  for (size_t i = 0; i < record.check_count; ++i)
+  {
+    if (i != 0)
+    {
+      os << ',';
+    }
+    serialize_check_attempt(os, record.checks[i]);
+  }
+  os << "]}";
+}
+
 inline void serialize_cycle_det(std::ostream & os, const CycleRecord & record)
 {
   os << "{\"record\":\"cycle\""
@@ -611,6 +789,13 @@ inline bool write_capture(
     return false;
   }
   file.imbue(std::locale::classic());
+  std::ofstream observe(
+    scenario_dir / ("observe" + std::to_string(run) + ".jsonl"));
+  if (!observe)
+  {
+    return false;
+  }
+  observe.imbue(std::locale::classic());
   file << "{\"det\":{\"record\":\"meta\",\"schema\":1,\"scenario\":";
   json_string(file, scenario);
   file << ",\"run\":" << run
@@ -626,13 +811,22 @@ inline bool write_capture(
     serialize_request_det(file, request);
     file << ",\"nd\":{}}\n";
   }
+  observe << "{\"det\":{\"record\":\"meta\",\"schema\":2,"
+          << "\"source\":\"observe\",\"scenario\":";
+  json_string(observe, scenario);
+  observe << ",\"run\":" << run
+          << ",\"cycle_records\":" << capture.cycles.size()
+          << "},\"nd\":{}}\n";
   for (const auto & cycle : capture.cycles)
   {
     file << "{\"det\":";
     serialize_cycle_det(file, cycle);
     file << ",\"nd\":" << serialize_cycle_nd(cycle) << "}\n";
+    observe << "{\"det\":";
+    serialize_cycle_observe(observe, cycle);
+    observe << ",\"nd\":" << serialize_cycle_nd(cycle) << "}\n";
   }
-  return static_cast<bool>(file);
+  return static_cast<bool>(file) && static_cast<bool>(observe);
 }
 }  // namespace jtac_replay
 

@@ -714,6 +714,127 @@ public:
   {
     replay_capture_ = true;
     replay_write_count_ = 0;
+    replay_check_count_ = 0;
+  }
+
+  /// 9.1 观察：本周期实际使用的名义参考、候选、最后接受命令与正式历史。
+  /// nominal_source 来自本周期 trace，避免用周期结束后的目标阶段倒推。
+  jtac_replay::JointObservation replay_joint_observation_for_test(
+    uint8_t nominal_source) const
+  {
+    jtac_replay::JointObservation observation;
+    const size_t joint_count = joint_names_.size();
+    observation.joint_count =
+      std::min(joint_count, jtac_replay::kMaxJoints);
+    observation.nominal_source = nominal_source;
+    if (
+      nominal_source == 2 && core_.endpoint_positions_.size() == joint_count &&
+      core_.endpoint_velocities_.size() == joint_count &&
+      core_.zero_velocity_.size() == joint_count)
+    {
+      observation.nominal_valid = true;
+      std::copy_n(
+        core_.endpoint_positions_.begin(), observation.joint_count,
+        observation.nominal_position.begin());
+      std::copy_n(
+        core_.endpoint_velocities_.begin(), observation.joint_count,
+        observation.nominal_velocity.begin());
+      std::copy_n(
+        core_.zero_velocity_.begin(), observation.joint_count,
+        observation.nominal_acceleration.begin());
+    }
+    else if (
+      nominal_source == 1 &&
+      core_.reference_positions_.size() == joint_count &&
+      core_.reference_velocities_.size() == joint_count &&
+      core_.reference_accelerations_.size() == joint_count)
+    {
+      observation.nominal_valid = true;
+      std::copy_n(
+        core_.reference_positions_.begin(), observation.joint_count,
+        observation.nominal_position.begin());
+      std::copy_n(
+        core_.reference_velocities_.begin(), observation.joint_count,
+        observation.nominal_velocity.begin());
+      std::copy_n(
+        core_.reference_accelerations_.begin(), observation.joint_count,
+        observation.nominal_acceleration.begin());
+    }
+    if (
+      core_.admittance_candidate_prepared_ &&
+      candidate_point_.positions.size() == joint_count &&
+      candidate_point_.velocities.size() == joint_count &&
+      candidate_point_.accelerations.size() == joint_count)
+    {
+      observation.candidate_valid = true;
+      std::copy_n(
+        candidate_point_.positions.begin(), observation.joint_count,
+        observation.candidate_position.begin());
+      std::copy_n(
+        candidate_point_.velocities.begin(), observation.joint_count,
+        observation.candidate_velocity.begin());
+      std::copy_n(
+        candidate_point_.accelerations.begin(), observation.joint_count,
+        observation.candidate_acceleration.begin());
+    }
+    if (
+      last_commanded_.positions.size() == joint_count &&
+      last_commanded_.velocities.size() == joint_count &&
+      last_commanded_.accelerations.size() == joint_count)
+    {
+      observation.command_valid = true;
+      std::copy_n(
+        last_commanded_.positions.begin(), observation.joint_count,
+        observation.command_position.begin());
+      std::copy_n(
+        last_commanded_.velocities.begin(), observation.joint_count,
+        observation.command_velocity.begin());
+      std::copy_n(
+        last_commanded_.accelerations.begin(), observation.joint_count,
+        observation.command_acceleration.begin());
+    }
+    if (
+      core_.command_history_.position.size() == joint_count &&
+      core_.command_history_.velocity.size() == joint_count)
+    {
+      observation.history_valid = core_.command_history_.valid;
+      observation.history_velocity_valid =
+        core_.command_history_.velocity_valid;
+      std::copy_n(
+        core_.command_history_.position.begin(), observation.joint_count,
+        observation.history_position.begin());
+      std::copy_n(
+        core_.command_history_.velocity.begin(), observation.joint_count,
+        observation.history_velocity.begin());
+    }
+    return observation;
+  }
+
+  bool replay_filter_committed_for_test() const
+  {
+    return core_.wrench_sample_fresh_ &&
+           core_.wrench_sample_.compensated_valid;
+  }
+
+  bool replay_candidate_prepared_for_test() const
+  {
+    return core_.admittance_candidate_prepared_;
+  }
+
+  bool current_goal_identity_for_test(
+    uint64_t & goal_id, uint64_t & execution_generation,
+    uint64_t & request_sequence) const
+  {
+    const auto * context =
+      core_.goal_ledger_.context(core_.current_goal_slot_);
+    if (context == nullptr)
+    {
+      return false;
+    }
+    goal_id = context->goal_id;
+    execution_generation = context->execution_generation;
+    request_sequence = context->pending_request_sequence;
+    return true;
   }
 
   size_t replay_write_attempts_for_test(
@@ -723,6 +844,17 @@ public:
     for (size_t i = 0; i < count; ++i)
     {
       output[i] = replay_write_attempts_[i];
+    }
+    return count;
+  }
+
+  size_t replay_check_attempts_for_test(
+    jtac_replay::CheckAttempt * output, size_t capacity) const
+  {
+    const size_t count = std::min(replay_check_count_, capacity);
+    for (size_t i = 0; i < count; ++i)
+    {
+      output[i] = replay_check_attempts_[i];
     }
     return count;
   }
@@ -1229,6 +1361,9 @@ public:
   std::array<jtac_replay::WriteAttempt, jtac_replay::kMaxWrites>
   replay_write_attempts_{};
   size_t replay_write_count_ = 0;
+  std::array<jtac_replay::CheckAttempt, jtac_replay::kMaxChecks>
+  replay_check_attempts_{};
+  size_t replay_check_count_ = 0;
   moon_jtac_controller::GoalFeedbackSnapshot feedback_test_cache_;
   SlotGuardObservation write_point_guard_observation_;
 
@@ -1310,6 +1445,55 @@ protected:
     return moon_jtac_controller::MoonJtacController::sample_reference(
       trajectory, time, position, velocity, acceleration, segment_index,
       at_trajectory_end, acceleration_source);
+  }
+
+  bool write_checked_command(
+    const std::vector<double> & positions, const std::vector<double> & velocities,
+    const std::vector<double> & accelerations, double dt,
+    bool require_normal_tracking,
+    admittance_controller::FaultDetail & detail) override
+  {
+    // 记录纯检查与接口写入的完整尝试序列。捕获只在本测试子类开启时发生，
+    // 仍由生产实现完成检查/写入；这里不改变结果，也不分配内存。
+    const size_t index = replay_capture_ ? replay_check_count_ : 0;
+    const size_t writes_before = replay_write_count_;
+    const bool accepted = moon_jtac_controller::MoonJtacController::write_checked_command(
+      positions, velocities, accelerations, dt, require_normal_tracking, detail);
+    if (replay_capture_ && index < replay_check_attempts_.size())
+    {
+      auto & attempt = replay_check_attempts_[index];
+      attempt.index = index;
+      attempt.require_normal_tracking = require_normal_tracking;
+      attempt.joint_count = std::min(positions.size(), jtac_replay::kMaxJoints);
+      std::copy_n(
+        positions.begin(), attempt.joint_count, attempt.positions.begin());
+      std::copy_n(
+        velocities.begin(), attempt.joint_count, attempt.velocities.begin());
+      std::copy_n(
+        accelerations.begin(), attempt.joint_count,
+        attempt.accelerations.begin());
+      attempt.accepted = accepted;
+      attempt.interface_called = replay_write_count_ > writes_before;
+      attempt.interface_accepted =
+        attempt.interface_called &&
+        replay_write_attempts_[replay_write_count_ - 1].ok;
+      attempt.reason = static_cast<int32_t>(detail.reason);
+      attempt.status = static_cast<int32_t>(detail.status);
+      attempt.constraint = static_cast<int32_t>(detail.constraint);
+      attempt.joint = detail.joint;
+      attempt.component = detail.component;
+      attempt.value = detail.value;
+      attempt.limit = detail.limit;
+      attempt.allowed_lower = detail.allowed_lower;
+      attempt.allowed_upper = detail.allowed_upper;
+      attempt.required_space = detail.required_space;
+      attempt.remaining_space = detail.remaining_space;
+    }
+    if (replay_capture_)
+    {
+      ++replay_check_count_;
+    }
+    return accepted;
   }
 
   bool write_joint_positions(const std::vector<double> & positions) override
@@ -3126,6 +3310,50 @@ TEST(MoonJtacControllerTest, cancel_during_endpoint_wait_stops_and_cancels)
   ASSERT_NE(context, nullptr);
   EXPECT_EQ(context->outcome, moon_jtac_controller::GoalOutcome::Cancelled);
   EXPECT_FALSE(context->stop_unconfirmed);
+}
+
+TEST(MoonJtacControllerTest, replay_observation_records_endpoint_nominal)
+{
+  MoonControllerRig rig;
+  ASSERT_TRUE(rig.setup());
+  ASSERT_TRUE(rig.controller.inject_running_goal());
+  const auto period = rclcpp::Duration::from_seconds(0.01);
+  ASSERT_EQ(
+    rig.controller.update(rclcpp::Time(0), period),
+    controller_interface::return_type::OK);
+  ASSERT_TRUE(rig.controller.force_endpoint_wait_for_test());
+  ASSERT_EQ(
+    rig.controller.active_context_for_test()->phase,
+    moon_jtac_controller::GoalPhase::EndpointWait);
+  // 让实际位置偏离名义终点，避免本周期直接满足完成条件而跳过末端候选。
+  rig.position_values[0] = 0.15;
+
+  rig.controller.begin_replay_capture();
+  ASSERT_EQ(
+    rig.controller.update(rclcpp::Time(0), period),
+    controller_interface::return_type::OK);
+
+  moon_jtac_controller::ExecutionTrace traces[4];
+  const size_t trace_count =
+    rig.controller.drain_traces_for_test(traces, 4);
+  ASSERT_GE(trace_count, 1u);
+  const auto & trace = traces[trace_count - 1];
+  EXPECT_EQ(trace.nominal_source, 2);
+  const auto observation =
+    rig.controller.replay_joint_observation_for_test(trace.nominal_source);
+  EXPECT_TRUE(observation.nominal_valid);
+  EXPECT_EQ(observation.joint_count, 2u);
+  EXPECT_DOUBLE_EQ(observation.nominal_position[0], 0.1);
+  EXPECT_DOUBLE_EQ(observation.nominal_position[1], 0.2);
+  EXPECT_DOUBLE_EQ(observation.nominal_velocity[0], 0.0);
+  EXPECT_DOUBLE_EQ(observation.nominal_velocity[1], 0.0);
+
+  jtac_replay::CheckAttempt checks[jtac_replay::kMaxChecks];
+  const size_t check_count = rig.controller.replay_check_attempts_for_test(
+    checks, jtac_replay::kMaxChecks);
+  ASSERT_EQ(check_count, 1u);
+  EXPECT_TRUE(checks[0].accepted);
+  EXPECT_EQ(checks[0].joint_count, 2u);
 }
 
 TEST(MoonJtacControllerTest, cancel_during_stop_keeps_first_stop_cause)
@@ -5493,6 +5721,26 @@ public:
     rig.controller.repush_traces_for_test(traces, record.trace_count);
     record.write_count = rig.controller.replay_write_attempts_for_test(
       record.writes.data(), jtac_replay::kMaxWrites);
+    record.check_count = rig.controller.replay_check_attempts_for_test(
+      record.checks.data(), jtac_replay::kMaxChecks);
+    // drain/repush 保留队列中较早的记录；最新一条是本周期 trace。
+    const uint8_t nominal_source = record.trace_count > 0
+      ? record.traces[record.trace_count - 1].nominal_source : 0;
+    record.joints =
+      rig.controller.replay_joint_observation_for_test(nominal_source);
+    for (size_t i = 0; i < record.check_count; ++i)
+    {
+      record.joints.command_written_this_cycle =
+        record.joints.command_written_this_cycle ||
+        record.checks[i].interface_accepted;
+    }
+    record.filter_committed =
+      rig.controller.replay_filter_committed_for_test();
+    record.admittance_candidate_prepared =
+      rig.controller.replay_candidate_prepared_for_test();
+    record.has_current_goal = rig.controller.current_goal_identity_for_test(
+      record.current_goal_id, record.current_execution_generation,
+      record.current_request_sequence);
 
     record.goal_active = rig.controller.goal_active_for_test();
     record.ready_result_count = rig.controller.ready_result_count();
@@ -6011,7 +6259,46 @@ TEST(BaselineReplay, normal_trajectory)
     if (!session.rig.controller.inject_running_goal()) {
       return false;
     }
-    return session.run_until_result(400);
+    if (!session.run_until_result(400)) {
+      return false;
+    }
+    bool saw_sampled = false;
+    bool saw_write = false;
+    bool saw_history = false;
+    for (const auto & cycle : capture.cycles) {
+      if (
+        cycle.trace_count > 0 &&
+        cycle.traces[cycle.trace_count - 1].sampled)
+      {
+        saw_sampled = true;
+        EXPECT_TRUE(cycle.joints.nominal_valid);
+        EXPECT_EQ(cycle.joints.joint_count, 2u);
+      }
+      if (cycle.check_count > 0) {
+        const auto & attempt = cycle.checks[cycle.check_count - 1];
+        EXPECT_EQ(attempt.joint_count, 2u);
+        if (attempt.accepted) {
+          saw_write = true;
+          EXPECT_TRUE(cycle.joints.command_written_this_cycle);
+          for (size_t joint = 0; joint < attempt.joint_count; ++joint) {
+            EXPECT_DOUBLE_EQ(
+              cycle.joints.command_position[joint], attempt.positions[joint]);
+            EXPECT_DOUBLE_EQ(
+              cycle.joints.command_velocity[joint], attempt.velocities[joint]);
+            EXPECT_DOUBLE_EQ(
+              cycle.joints.command_acceleration[joint],
+              attempt.accelerations[joint]);
+          }
+        }
+      }
+      if (cycle.joints.history_valid) {
+        saw_history = true;
+      }
+    }
+    EXPECT_TRUE(saw_sampled);
+    EXPECT_TRUE(saw_write);
+    EXPECT_TRUE(saw_history);
+    return true;
   }));
 }
 
@@ -6214,7 +6501,18 @@ TEST(BaselineReplay, write_failure_same_cycle_stop)
         return false;
       }
       session.rig.controller.fail_write_calls = 1;
-      return session.step();
+      if (!session.step()) {
+        return false;
+      }
+      const auto & cycle = capture.cycles.back();
+      EXPECT_EQ(cycle.check_count, 2u);
+      EXPECT_FALSE(cycle.checks[0].accepted);
+      EXPECT_TRUE(cycle.checks[0].interface_called);
+      EXPECT_FALSE(cycle.checks[0].interface_accepted);
+      EXPECT_TRUE(cycle.checks[1].accepted);
+      EXPECT_FALSE(cycle.checks[1].require_normal_tracking);
+      EXPECT_TRUE(cycle.joints.command_written_this_cycle);
+      return true;
     }));
 }
 
@@ -6230,7 +6528,27 @@ TEST(BaselineReplay, stop_write_failure)
         return false;
       }
       session.rig.controller.fail_write_calls = 2;
-      return session.step();
+      if (!session.step()) {
+        return false;
+      }
+      const auto & cycle = capture.cycles.back();
+      EXPECT_EQ(cycle.check_count, 3u);
+      EXPECT_FALSE(cycle.checks[0].accepted);
+      EXPECT_TRUE(cycle.checks[0].require_normal_tracking);
+      EXPECT_TRUE(cycle.checks[0].interface_called);
+      EXPECT_FALSE(cycle.checks[0].interface_accepted);
+      EXPECT_FALSE(cycle.checks[1].accepted);
+      EXPECT_FALSE(cycle.checks[1].require_normal_tracking);
+      EXPECT_TRUE(cycle.checks[1].interface_called);
+      EXPECT_FALSE(cycle.checks[1].interface_accepted);
+      EXPECT_TRUE(cycle.checks[2].accepted);
+      EXPECT_FALSE(cycle.checks[2].require_normal_tracking);
+      EXPECT_TRUE(cycle.checks[2].interface_accepted);
+      EXPECT_TRUE(cycle.joints.command_written_this_cycle);
+      EXPECT_EQ(
+        static_cast<int>(cycle.state),
+        static_cast<int>(admittance_controller::ExecutionState::Fault));
+      return true;
     }));
 }
 
@@ -6275,7 +6593,25 @@ TEST(BaselineReplay, ft_freeze)
       return false;
     }
     fake->wrench_valid = false;
-    return session.run_until_result(300, true);
+    if (!session.run_until_result(300, true)) {
+      return false;
+    }
+    bool saw_filter_commit = false;
+    bool saw_filter_rejected = false;
+    for (const auto & cycle : capture.cycles) {
+      if (cycle.filter_committed) {
+        saw_filter_commit = true;
+      }
+      if (
+        cycle.snapshot.admittance_inputs_evaluated &&
+        !cycle.filter_committed)
+      {
+        saw_filter_rejected = true;
+      }
+    }
+    EXPECT_TRUE(saw_filter_commit);
+    EXPECT_TRUE(saw_filter_rejected);
+    return true;
   }));
 }
 

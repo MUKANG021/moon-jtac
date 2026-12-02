@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites tests="15" failures="0" disabled="0" errors="0" time="0.076" timestamp="2026-12-02T22:11:29" name="AllTests">
+  <testsuite name="GoalAdmissionTest" tests="1" failures="0" disabled="0" errors="0" time="0" timestamp="2026-12-02T22:11:29">
+    <testcase name="rejects_before_touching_the_ledger" status="run" result="completed" time="0" timestamp="2026-12-02T22:11:29" classname="moon_jtac_controller.GoalAdmissionTest" />
+  </testsuite>
+  <testsuite name="GoalPreparationTest" tests="3" failures="0" disabled="0" errors="0" time="0" timestamp="2026-12-02T22:11:29">
+    <testcase name="builds_immutable_trajectory_and_tolerances" status="run" result="completed" time="0" timestamp="2026-12-02T22:11:29" classname="moon_jtac_controller.GoalPreparationTest" />
+    <testcase name="rejects_timestamp_and_start_snapshot_errors" status="run" result="completed" time="0" timestamp="2026-12-02T22:11:29" classname="moon_jtac_controller.GoalPreparationTest" />
+    <testcase name="classifies_joint_and_tolerance_errors" status="run" result="completed" time="0" timestamp="2026-12-02T22:11:29" classname="moon_jtac_controller.GoalPreparationTest" />
+  </testsuite>
+  <testsuite name="GoalLedgerManagementTest" tests="11" failures="0" disabled="0" errors="0" time="0.076" timestamp="2026-12-02T22:11:29">
+    <testcase name="publish_pending_happens_once" status="run" result="completed" time="0" timestamp="2026-12-02T22:11:29" classname="moon_jtac_controller.GoalLedgerManagementTest" />
+    <testcase name="cancel_matches_only_current_identity" status="run" result="completed" time="0" timestamp="2026-12-02T22:11:29" classname="moon_jtac_controller.GoalLedgerManagementTest" />
+    <testcase name="acknowledge_requires_taken_result_and_is_idempotent" status="run" result="completed" time="0" timestamp="2026-12-02T22:11:29" classname="moon_jtac_controller.GoalLedgerManagementTest" />
+    <testcase name="result_delivery_does_not_hold_motion_output" status="run" result="completed" time="0" timestamp="2026-12-02T22:11:29" classname="moon_jtac_controller.GoalLedgerManagementTest" />
+    <testcase name="full_result_slots_reject_next_admission" status="run" result="completed" time="0" timestamp="2026-12-02T22:11:29" classname="moon_jtac_controller.GoalLedgerManagementTest" />
+    <testcase name="realtime_access_blocks_release_but_not_result_take" status="run" result="completed" time="0.075" timestamp="2026-12-02T22:11:29" classname="moon_jtac_controller.GoalLedgerManagementTest" />
+    <testcase name="stale_acknowledge_does_not_release_reused_slot" status="run" result="completed" time="0" timestamp="2026-12-02T22:11:30" classname="moon_jtac_controller.GoalLedgerManagementTest" />
+    <testcase name="retake_invalidates_previous_delivery_receipt" status="run" result="completed" time="0" timestamp="2026-12-02T22:11:30" classname="moon_jtac_controller.GoalLedgerManagementTest" />
+    <testcase name="reset_does_not_regenerate_confusable_receipts" status="run" result="completed" time="0" timestamp="2026-12-02T22:11:30" classname="moon_jtac_controller.GoalLedgerManagementTest" />
+    <testcase name="only_one_consumer_takes_result_with_receipt" status="run" result="completed" time="0.001" timestamp="2026-12-02T22:11:30" classname="moon_jtac_controller.GoalLedgerManagementTest" />
+    <testcase name="cancel_reservation_requires_matching_identity" status="run" result="completed" time="0" timestamp="2026-12-02T22:11:30" classname="moon_jtac_controller.GoalLedgerManagementTest" />
+  </testsuite>
+</testsuites>

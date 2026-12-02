@@ -403,7 +403,8 @@ protected:
 
   /// 通过公共执行库检查并写入本周期命令：命令历史差分、最终命令约束检查，
   /// 写入成功后才提交候选历史与最后命令快照。
-  bool write_checked_command(
+  /// 虚拟仅为测试侧观察每次尝试的完整检查结果；生产实现不分配、不改变行为。
+  virtual bool write_checked_command(
     const std::vector<double> & positions, const std::vector<double> & velocities,
     const std::vector<double> & accelerations, double dt, bool require_normal_tracking,
     admittance_controller::FaultDetail & detail);

@@ -52,6 +52,11 @@ echo "=== Cross-process deterministic comparison ==="
 python3 "$root/tools/compare_replay.py" \
   "$out/process1" "$out/process2" --require-all | tee "$out/compare.log"
 
+echo "=== Cross-process observation comparison (9.1 fields) ==="
+python3 "$root/tools/compare_replay.py" \
+  "$out/process1" "$out/process2" --require-all \
+  --record-file observe1.jsonl | tee "$out/compare_observe.log"
+
 echo "=== Scenario inventory ==="
 python3 - "$out" > "$out/summary.json" <<'PY'
 import json
