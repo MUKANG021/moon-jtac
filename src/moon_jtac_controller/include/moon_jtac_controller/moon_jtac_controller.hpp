@@ -256,6 +256,39 @@ protected:
   /// 本地命令接口，不推进轨迹/停止/导纳状态。
   virtual CommandSink & command_sink() noexcept;
 
+  /// 纯周期输入适配：核心按原检查位置请求 FT 元数据/力，封装只读接口。
+  class HostInputSource final : public CycleInputSource
+  {
+  public:
+    explicit HostInputSource(MoonJtacController & controller) noexcept
+    : controller_(controller) {}
+
+    bool read_joint_feedback(JointFeedbackView & /*view*/) override
+    {
+      // 关节反馈在周期入口单独读取，核心不通过本适配器重复读取。
+      return false;
+    }
+
+    bool read_ft_metadata(FtMetadataView & view) override
+    {
+      return controller_.read_ft_metadata(view);
+    }
+
+    bool read_wrench(WrenchView & view) override
+    {
+      return controller_.read_wrench(view);
+    }
+
+    bool read_transform(TransformView & /*view*/) override
+    {
+      // 变换由 AdmittanceInput 实现在原位置读取，核心不直接访问 TF。
+      return false;
+    }
+
+  private:
+    MoonJtacController & controller_;
+  };
+
   /// 实时采样入口。测试可覆盖以注入采样失败；生产实现只调用 TrajectorySampler，
   /// 不分配内存、不解析 ROS 轨迹。
   virtual bool sample_reference(
@@ -358,9 +391,10 @@ protected:
 
   /// 认领 FT 六维接口与 valid/age/sequence 元数据接口；失败时给出缺失名称。
   bool assign_ft_interfaces(std::string & error);
-  /// 封装读取硬件提供的 FT valid/age/sequence state 接口，再交给核心校验；
-  /// 未知或过期一律返回 false。不根据力数值是否变化判断新鲜度。
-  bool read_ft_freshness(admittance_controller::FaultDetail & detail);
+  /// 封装只读取 FT valid/age/sequence 元数据到纯视图；是否有效由核心判定。
+  bool read_ft_metadata(FtMetadataView & view);
+  /// 封装只读取原始六维力到纯视图；调用时点由核心的 FT 检查决定。
+  bool read_wrench(WrenchView & view);
 
   /// 用本周期的采样参考生成正常候选：
   /// - 导纳关闭：候选 = 名义参考；
@@ -518,6 +552,7 @@ protected:
 
   // 生产命令出口与最近一次出口结果；后者只用于诊断/测试观察。
   RosCommandSink ros_command_sink_;
+  HostInputSource host_input_source_{*this};
   uint64_t command_sink_calls_ = 0;
   WriteResult last_sink_result_{};
 

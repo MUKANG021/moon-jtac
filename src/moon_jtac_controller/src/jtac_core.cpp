@@ -15,6 +15,7 @@
 #include "moon_jtac_controller/jtac_core.hpp"
 
 #include <algorithm>
+#include <cstring>
 
 #include "admittance_controller/brake_feasibility.hpp"
 #include <cmath>
@@ -1047,6 +1048,259 @@ bool JtacCore::sample_reference(
     sampled && finite_all(reference_positions_) &&
     finite_all(reference_velocities_) && finite_all(reference_accelerations_);
   return sampled;
+}
+
+uint64_t JtacCore::command_hash(
+  const admittance_controller::JointCommandView & command)
+{
+  uint64_t hash = 1469598103934665603ULL;
+  const auto mix = [&hash](double value) {
+      uint64_t bits = 0;
+      static_assert(sizeof(bits) == sizeof(value), "double must be 64-bit");
+      std::memcpy(&bits, &value, sizeof(bits));
+      hash ^= bits;
+      hash *= 1099511628211ULL;
+    };
+  for (size_t i = 0; i < command.position.size; ++i)
+  {
+    mix(command.position.data[i]);
+  }
+  for (size_t i = 0; i < command.velocity.size; ++i)
+  {
+    mix(command.velocity.data[i]);
+  }
+  for (size_t i = 0; i < command.acceleration.size; ++i)
+  {
+    mix(command.acceleration.data[i]);
+  }
+  return hash;
+}
+
+bool JtacCore::prepare_normal_candidate(
+  double dt, CycleInputSource & input_source, ExecutionTrace & trace,
+  admittance_controller::FaultDetail & detail)
+{
+  detail = admittance_controller::FaultDetail{};
+  admittance_candidate_prepared_ = false;
+  const size_t joint_count = joint_names_.size();
+  trace.admittance_enabled = admittance_enabled_;
+  trace.admittance_candidate_prepared = false;
+  trace.reference_acceleration_valid = reference_acceleration_valid_;
+  trace.reference_acceleration_source =
+    static_cast<uint8_t>(reference_acceleration_source_);
+
+  if (
+    reference_positions_.size() != joint_count ||
+    reference_velocities_.size() != joint_count ||
+    reference_accelerations_.size() != joint_count ||
+    command_positions_.size() != joint_count ||
+    command_velocities_.size() != joint_count ||
+    command_accelerations_.size() != joint_count)
+  {
+    detail.reason = admittance_controller::StopReason::InvalidInput;
+    detail.status = admittance_controller::CheckStatus::InputError;
+    return false;
+  }
+  trace.reference_position0 = reference_positions_[0];
+  trace.reference_velocity0 = reference_velocities_[0];
+  trace.reference_acceleration0 = reference_accelerations_[0];
+  admittance_controller::JointCommandView reference_view;
+  reference_view.position = {
+    reference_positions_.data(), reference_positions_.size()};
+  reference_view.velocity = {
+    reference_velocities_.data(), reference_velocities_.size()};
+  reference_view.acceleration = {
+    reference_accelerations_.data(), reference_accelerations_.size()};
+  reference_view.position_available = true;
+  reference_view.velocity_available = true;
+  reference_view.acceleration_available = true;
+  trace.reference_hash = command_hash(reference_view);
+
+  if (!admittance_enabled_ || admittance_input_ == nullptr)
+  {
+    // 导纳关闭：正常候选直接由名义轨迹生成，后面仍走全部最终检查。
+    std::copy(
+      reference_positions_.begin(), reference_positions_.end(),
+      command_positions_.begin());
+    std::copy(
+      reference_velocities_.begin(), reference_velocities_.end(),
+      command_velocities_.begin());
+    std::copy(
+      reference_accelerations_.begin(), reference_accelerations_.end(),
+      command_accelerations_.begin());
+    trace.correction_position0 = 0.0;
+    trace.correction_velocity0 = 0.0;
+    trace.correction_acceleration0 = 0.0;
+    return true;
+  }
+
+  // FT 有效性是独立输入：必须在读取六维力之前判断。空 ft_sensor_name()
+  // 表示测试注入实现没有硬件 FT，不读取元数据。
+  if (!admittance_input_->ft_sensor_name().empty())
+  {
+    FtMetadataView metadata;
+    if (!input_source.read_ft_metadata(metadata))
+    {
+      detail.reason = admittance_controller::StopReason::FtInputInvalid;
+      detail.status = admittance_controller::CheckStatus::NotReady;
+      trace.check_joint = -1;
+      trace.reason = static_cast<int32_t>(detail.reason);
+      return false;
+    }
+    FtFreshnessSample sample;
+    sample.valid_present = metadata.valid_present;
+    sample.age_present = metadata.age_present;
+    sample.sequence_present = metadata.sequence_present;
+    sample.valid = metadata.valid;
+    sample.age = metadata.age_seconds;
+    sample.sequence = metadata.sequence;
+    sample.values_finite = metadata.values_finite;
+    sample.freshness = (
+      metadata.valid_present && metadata.age_present &&
+      metadata.sequence_present) ?
+      FreshnessEvidence::Hardware : FreshnessEvidence::Unknown;
+    sample.has_sequence =
+      metadata.sequence_present && metadata.values_finite;
+    if (sample.has_sequence && metadata.sequence >= 0.0)
+    {
+      sample.sequence_number = static_cast<uint64_t>(metadata.sequence);
+    }
+    if (!ingest_ft_freshness(sample, detail))
+    {
+      trace.check_joint = -1;
+      trace.check_component = detail.component;
+      trace.check_value = detail.value;
+      trace.check_limit = detail.limit;
+      trace.reason = static_cast<int32_t>(detail.reason);
+      return false;
+    }
+  }
+
+  if (
+    !reference_acceleration_valid_ || feedback_.size() != joint_count ||
+    admittance_candidate_.position.size() != joint_count ||
+    admittance_candidate_.velocity.size() != joint_count ||
+    admittance_candidate_.acceleration.size() != joint_count)
+  {
+    detail.reason = admittance_controller::StopReason::InvalidInput;
+    detail.status = admittance_controller::CheckStatus::InputError;
+    trace.check_joint = -1;
+    trace.check_component = -1;
+    trace.check_value = 0.0;
+    trace.check_limit = 0.0;
+    admittance_input_->discard_candidate();
+    return false;
+  }
+
+  WrenchView wrench;
+  if (!admittance_input_->ft_sensor_name().empty())
+  {
+    if (!input_source.read_wrench(wrench))
+    {
+      detail.reason = admittance_controller::StopReason::InvalidInput;
+      detail.status = admittance_controller::CheckStatus::InputError;
+      admittance_input_->discard_candidate();
+      return false;
+    }
+  }
+
+  const auto admittance_joints = static_cast<Eigen::Index>(joint_count);
+  admittance_cycle_input_.current_joint_positions =
+    Eigen::Map<const Eigen::VectorXd>(
+      feedback_.data(), admittance_joints);
+  admittance_cycle_input_.reference_joint_positions =
+    Eigen::Map<const Eigen::VectorXd>(
+      reference_positions_.data(), admittance_joints);
+  admittance_cycle_input_.reference_joint_velocities =
+    Eigen::Map<const Eigen::VectorXd>(
+      reference_velocities_.data(), admittance_joints);
+  admittance_cycle_input_.reference_joint_accelerations =
+    Eigen::Map<const Eigen::VectorXd>(
+      reference_accelerations_.data(), admittance_joints);
+  for (size_t i = 0; i < 6; ++i)
+  {
+    admittance_cycle_input_.measured_wrench[static_cast<Eigen::Index>(i)] =
+      wrench.raw[i];
+  }
+
+  auto reason = admittance_input_->prepare(
+    admittance_cycle_input_, dt, admittance_candidate_command_);
+  if (reason == admittance_controller::StopReason::None)
+  {
+    const auto & command = admittance_candidate_command_;
+    if (
+      command.positions.size() != admittance_joints ||
+      command.velocities.size() != admittance_joints ||
+      command.accelerations.size() != admittance_joints)
+    {
+      admittance_input_->discard_candidate();
+      reason = admittance_controller::StopReason::InvalidInput;
+    }
+    else
+    {
+      for (size_t i = 0; i < joint_count; ++i)
+      {
+        const auto idx = static_cast<Eigen::Index>(i);
+        admittance_candidate_.position[i] = command.positions[idx];
+        admittance_candidate_.velocity[i] = command.velocities[idx];
+        admittance_candidate_.acceleration[i] = command.accelerations[idx];
+      }
+      admittance_candidate_.position_available = true;
+      admittance_candidate_.velocity_available = true;
+      admittance_candidate_.acceleration_available = true;
+    }
+  }
+  // 本周期确实调用了真实导纳规则：保存原始/补偿后输入和变换状态。
+  admittance_input_->last_wrench_sample(wrench_sample_);
+  admittance_input_->last_transform(transform_sample_);
+  wrench_sample_fresh_ = true;
+  if (
+    reason == admittance_controller::StopReason::None &&
+    !check_force_exit(wrench_sample_, detail))
+  {
+    trace.check_joint = detail.joint;
+    trace.check_component = detail.component;
+    trace.check_value = detail.value;
+    trace.check_limit = detail.limit;
+    trace.reason = static_cast<int32_t>(detail.reason);
+    admittance_input_->discard_candidate();
+    return false;
+  }
+  if (reason != admittance_controller::StopReason::None)
+  {
+    detail = admittance_input_->last_fault_detail();
+    if (detail.reason == admittance_controller::StopReason::None)
+    {
+      detail.reason = reason;
+      detail.status = admittance_controller::check_status_for_reason(reason);
+    }
+    trace.check_joint = detail.joint;
+    trace.check_component = detail.component;
+    trace.check_value = detail.value;
+    trace.check_limit = detail.limit;
+    admittance_input_->discard_candidate();
+    return false;
+  }
+
+  std::copy(
+    admittance_candidate_.position.begin(), admittance_candidate_.position.end(),
+    command_positions_.begin());
+  std::copy(
+    admittance_candidate_.velocity.begin(), admittance_candidate_.velocity.end(),
+    command_velocities_.begin());
+  std::copy(
+    admittance_candidate_.acceleration.begin(),
+    admittance_candidate_.acceleration.end(), command_accelerations_.begin());
+
+  trace.correction_position0 =
+    command_positions_[0] - reference_positions_[0];
+  trace.correction_velocity0 =
+    command_velocities_[0] - reference_velocities_[0];
+  trace.correction_acceleration0 =
+    command_accelerations_[0] - reference_accelerations_[0];
+  admittance_candidate_prepared_ = true;
+  trace.admittance_candidate_prepared = true;
+  return true;
 }
 
 bool JtacCore::check_path_tolerance(

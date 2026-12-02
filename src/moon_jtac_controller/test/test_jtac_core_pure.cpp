@@ -28,6 +28,8 @@
 #include <utility>
 #include <vector>
 
+#include "admittance_runtime_test_support.hpp"
+#include "moon_jtac_controller/admittance_runtime_adapter.hpp"
 #include "moon_jtac_controller/jtac_core.hpp"
 #include "moon_jtac_controller/types/cycle_interface.hpp"
 #include "moon_jtac_controller/types/jtac_configuration.hpp"
@@ -115,6 +117,35 @@ public:
   bool reset_result = true;
   std::vector<double> last_hold;
   admittance_controller::FaultDetail detail;
+};
+
+class TestCycleInputSource final : public CycleInputSource
+{
+public:
+  bool read_joint_feedback(JointFeedbackView & /*view*/) override { return false; }
+
+  bool read_ft_metadata(FtMetadataView & view) override
+  {
+    view = FtMetadataView{};
+    view.valid_present = true;
+    view.age_present = true;
+    view.sequence_present = true;
+    view.valid = 1.0;
+    view.age_seconds = 0.0;
+    view.sequence = 7.0;
+    view.values_finite = true;
+    return true;
+  }
+
+  bool read_wrench(WrenchView & view) override
+  {
+    view = WrenchView{};
+    view.raw = {10.0, 0.0, 0.0, 0.0, 0.0, 0.0};
+    view.raw_valid = true;
+    return true;
+  }
+
+  bool read_transform(TransformView & /*view*/) override { return false; }
 };
 
 JtacConfiguration make_configuration(
@@ -1021,6 +1052,42 @@ TEST(CycleInterfaceTest, cycle_status_keeps_ok_distinct)
   EXPECT_FALSE(cycle_status_ok(CycleStatus::InternalStateMismatch));
   EXPECT_FALSE(cycle_status_ok(CycleStatus::InvalidBuffers));
   EXPECT_FALSE(cycle_status_ok(CycleStatus::CommandWriteFailed));
+}
+
+TEST(JtacCoreAdmittanceTest, normal_candidate_uses_real_runtime_adapter)
+{
+  jtac_test::SimpleKinematics kinematics;
+  JtacCore core;
+  core.set_admittance_input(std::make_unique<AdmittanceRuntimeAdapter>(
+    jtac_test::make_admittance_parameters(), kinematics, "ft", "ft", "base"));
+  ASSERT_TRUE(core.configure(make_configuration(true, false, 6, true)).ok());
+  ASSERT_TRUE(
+    core.activate(make_sample(
+      {0.0, 0.0, 0.0, 0.0, 0.0, 0.0},
+      {0.0, 0.0, 0.0, 0.0, 0.0, 0.0})).ok());
+
+  core.reference_positions_.assign(6, 0.0);
+  core.reference_velocities_.assign(6, 0.0);
+  core.reference_accelerations_.assign(6, 0.0);
+  core.reference_acceleration_source_ =
+    ReferenceAccelerationSource::Polynomial;
+  core.reference_acceleration_valid_ = true;
+
+  ExecutionTrace trace;
+  admittance_controller::FaultDetail detail;
+  TestCycleInputSource input_source;
+  ASSERT_TRUE(
+    core.prepare_normal_candidate(0.01, input_source, trace, detail));
+  EXPECT_TRUE(trace.admittance_candidate_prepared);
+  EXPECT_TRUE(core.admittance_candidate_prepared_);
+  EXPECT_TRUE(core.wrench_sample_fresh_);
+  EXPECT_TRUE(core.wrench_sample_.compensated_valid);
+  double max_correction = 0.0;
+  for (const double value : core.admittance_candidate_.position)
+  {
+    max_correction = std::max(max_correction, std::abs(value));
+  }
+  EXPECT_GT(max_correction, 0.0);
 }
 }  // namespace
 }  // namespace moon_jtac_controller

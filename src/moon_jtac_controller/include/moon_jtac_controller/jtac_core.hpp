@@ -38,6 +38,7 @@
 #include "moon_jtac_controller/trajectory_tolerances.hpp"
 #include "moon_jtac_controller/trajectory_validator.hpp"
 #include "moon_jtac_controller/triple_buffer.hpp"
+#include "moon_jtac_controller/types/cycle_interface.hpp"
 #include "moon_jtac_controller/types/jtac_configuration.hpp"
 
 namespace moon_jtac_controller
@@ -256,6 +257,14 @@ public:
   bool sample_reference(
     const PreparedTrajectory & trajectory, double time,
     size_t & segment_index, bool & at_trajectory_end);
+  /// 正常轨迹候选：尺寸检查、按需 FT 校验、可选导纳候选、故障/力诊断。
+  /// 导纳关闭时命令缓冲就是名义参考，不调用导纳运行层。
+  bool prepare_normal_candidate(
+    double dt, CycleInputSource & input_source, ExecutionTrace & trace,
+    admittance_controller::FaultDetail & detail);
+  /// 与 ROS 消息无关的 FNV-1a 命令摘要，用于逐周期对照。
+  static uint64_t command_hash(
+    const admittance_controller::JointCommandView & command);
 
   // ===== 保护与完成判断 =====
   /// 路径容差比较名义参考与实际反馈；速度不可用时不做速度检查。

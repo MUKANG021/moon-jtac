@@ -20,94 +20,11 @@
 #include <vector>
 
 #include "admittance_controller/admittance_runtime.hpp"
+#include "admittance_runtime_test_support.hpp"
 #include "moon_jtac_controller/admittance_runtime_adapter.hpp"
 
 namespace
 {
-using admittance_controller::KinematicsFrameId;
-using admittance_controller::KinematicsFrameSet;
-using admittance_controller::KinematicsModel;
-using admittance_controller::KinematicsModelIdentity;
-using admittance_controller::Vector6d;
-
-class SimpleKinematics final : public KinematicsModel
-{
-public:
-  SimpleKinematics()
-  {
-    frames_.ft = "ft";
-    frames_.tip = "tip";
-    frames_.control = "control";
-    frames_.cog = "cog";
-    frames_.world_base = "world";
-  }
-
-  bool ready() const override { return true; }
-  const KinematicsFrameSet & frames() const override { return frames_; }
-  const KinematicsModelIdentity & identity() const override { return identity_; }
-
-  bool calculate_frame(
-    KinematicsFrameId /*frame*/, const Eigen::VectorXd & /*joint_positions*/,
-    Eigen::Isometry3d & transform) override
-  {
-    transform = Eigen::Isometry3d::Identity();
-    return true;
-  }
-
-  bool cartesian_to_joint(
-    const Eigen::VectorXd & joint_positions, const Vector6d & cartesian_deltas,
-    Eigen::VectorXd & joint_deltas) override
-  {
-    if (joint_positions.size() < 6)
-    {
-      return false;
-    }
-    joint_deltas.setZero(joint_positions.size());
-    joint_deltas.head<6>() = 0.5 * cartesian_deltas;
-    return true;
-  }
-
-  bool joint_to_cartesian(
-    const Eigen::VectorXd & joint_positions, const Eigen::VectorXd & joint_deltas,
-    Vector6d & cartesian_deltas) override
-  {
-    if (joint_positions.size() < 6 || joint_deltas.size() != joint_positions.size())
-    {
-      return false;
-    }
-    cartesian_deltas = 2.0 * joint_deltas.head<6>();
-    return true;
-  }
-
-private:
-  KinematicsFrameSet frames_;
-  KinematicsModelIdentity identity_;
-};
-
-admittance_controller::AdmittanceRuntimeParameters make_parameters(
-  double position_offset_limit = 0.0)
-{
-  admittance_controller::AdmittanceRuntimeParameters parameters;
-  parameters.core.mass_inv << 0.2, 0.16, 0.14, 1.2, 1.1, 1.0;
-  parameters.core.damping << 11.0, 13.2, 15.4, 1.6, 1.8, 2.0;
-  parameters.core.stiffness << 214.1, 214.2, 214.3, 21.4, 21.5, 21.6;
-  parameters.core.selected_axes << 1.0, 1.0, 1.0, 1.0, 1.0, 1.0;
-  parameters.core.joint_damping = 5.0;
-  parameters.wrench.filter_coefficient = 1.0;
-  if (position_offset_limit > 0.0)
-  {
-    parameters.limits.position_offset_enabled = true;
-    parameters.limits.max_position_offset = position_offset_limit;
-  }
-  else
-  {
-    parameters.limits.position_offset_enabled = false;
-    parameters.limits.velocity_offset_enabled = false;
-    parameters.limits.acceleration_offset_enabled = false;
-  }
-  return parameters;
-}
-
 moon_jtac_controller::AdmittanceCycleInput make_input(double force_x = 10.0)
 {
   moon_jtac_controller::AdmittanceCycleInput input;
@@ -131,9 +48,9 @@ moon_jtac_controller::AdmittanceCandidateCommand make_candidate()
 
 TEST(AdmittanceRuntimeAdapterTest, prepare_and_commit_use_real_runtime)
 {
-  SimpleKinematics kinematics;
+  jtac_test::SimpleKinematics kinematics;
   moon_jtac_controller::AdmittanceRuntimeAdapter adapter(
-    make_parameters(), kinematics, "ft_sensor", "ft", "base");
+    jtac_test::make_admittance_parameters(), kinematics, "ft_sensor", "ft", "base");
   ASSERT_TRUE(adapter.configure(6));
 
   auto candidate = make_candidate();
@@ -163,10 +80,10 @@ TEST(AdmittanceRuntimeAdapterTest, prepare_and_commit_use_real_runtime)
 
 TEST(AdmittanceRuntimeAdapterTest, filter_success_survives_candidate_limit_failure)
 {
-  SimpleKinematics kinematics;
+  jtac_test::SimpleKinematics kinematics;
   // 位置修正限值极小：滤波成功，但候选限值检查失败。
   moon_jtac_controller::AdmittanceRuntimeAdapter adapter(
-    make_parameters(1e-12), kinematics);
+    jtac_test::make_admittance_parameters(1e-12), kinematics);
   ASSERT_TRUE(adapter.configure(6));
 
   auto candidate = make_candidate();

@@ -476,39 +476,47 @@ bool MoonJtacController::assign_ft_interfaces(std::string & error)
   return true;
 }
 
-bool MoonJtacController::read_ft_freshness(
-  admittance_controller::FaultDetail & detail)
+bool MoonJtacController::read_ft_metadata(FtMetadataView & view)
 {
   // 封装只读取硬件接口并标记来源；尺寸/有限性/新鲜度规则由核心判定。
-  FtFreshnessSample sample;
-  sample.valid_present = ft_valid_state_.has_value();
-  sample.age_present = ft_age_state_.has_value();
-  sample.sequence_present = ft_sequence_state_.has_value();
-  if (sample.valid_present)
+  view = FtMetadataView{};
+  view.valid_present = ft_valid_state_.has_value();
+  view.age_present = ft_age_state_.has_value();
+  view.sequence_present = ft_sequence_state_.has_value();
+  if (view.valid_present)
   {
-    sample.valid = ft_valid_state_->get().get_value();
+    view.valid = ft_valid_state_->get().get_value();
   }
-  if (sample.age_present)
+  if (view.age_present)
   {
-    sample.age = ft_age_state_->get().get_value();
+    view.age_seconds = ft_age_state_->get().get_value();
   }
-  if (sample.sequence_present)
+  if (view.sequence_present)
   {
-    sample.sequence = ft_sequence_state_->get().get_value();
+    view.sequence = ft_sequence_state_->get().get_value();
   }
-  sample.values_finite =
-    std::isfinite(sample.valid) && std::isfinite(sample.age) &&
-    std::isfinite(sample.sequence);
-  // 三个接口由硬件显式提供；缺失时来源保持 Unknown，不能伪造序列。
-  sample.freshness = (
-    sample.valid_present && sample.age_present && sample.sequence_present)
-    ? FreshnessEvidence::Hardware : FreshnessEvidence::Unknown;
-  sample.has_sequence = sample.sequence_present && sample.values_finite;
-  if (sample.has_sequence && sample.sequence >= 0.0)
+  view.values_finite =
+    std::isfinite(view.valid) && std::isfinite(view.age_seconds) &&
+    std::isfinite(view.sequence);
+  return true;
+}
+
+bool MoonJtacController::read_wrench(WrenchView & view)
+{
+  view = WrenchView{};
+  if (force_torque_sensor_ == nullptr)
   {
-    sample.sequence_number = static_cast<uint64_t>(sample.sequence);
+    return false;
   }
-  return core_.ingest_ft_freshness(sample, detail);
+  force_torque_sensor_->get_values_as_message(measured_wrench_);
+  view.raw = {
+    measured_wrench_.force.x, measured_wrench_.force.y,
+    measured_wrench_.force.z, measured_wrench_.torque.x,
+    measured_wrench_.torque.y, measured_wrench_.torque.z};
+  view.raw_valid = std::all_of(
+    view.raw.begin(), view.raw.end(),
+    [](double value) { return std::isfinite(value); });
+  return true;
 }
 
 std::unique_ptr<AdmittanceInput> MoonJtacController::create_admittance_input()
@@ -2201,209 +2209,30 @@ bool MoonJtacController::prepare_normal_candidate(
   const rclcpp::Duration & period, ExecutionTrace & trace,
   admittance_controller::FaultDetail & detail)
 {
-  detail = admittance_controller::FaultDetail{};
-  core_.admittance_candidate_prepared_ = false;
-  const size_t joint_count = joint_names_.size();
-  trace.admittance_enabled = core_.admittance_enabled_;
-  trace.admittance_candidate_prepared = false;
-  trace.reference_acceleration_valid = core_.reference_acceleration_valid_;
-  trace.reference_acceleration_source =
-    static_cast<uint8_t>(core_.reference_acceleration_source_);
-
+  const bool ok = core_.prepare_normal_candidate(
+    period.seconds(), host_input_source_, trace, detail);
+  // ROS 消息缓冲只镜像已生成候选，供观察/消息组装；控制读取核心缓冲。
   if (
-    core_.reference_positions_.size() != joint_count ||
-    core_.reference_velocities_.size() != joint_count ||
-    core_.reference_accelerations_.size() != joint_count ||
-    reference_point_.positions.size() != joint_count ||
-    reference_point_.velocities.size() != joint_count ||
-    reference_point_.accelerations.size() != joint_count ||
-    core_.command_positions_.size() != joint_count ||
-    core_.command_velocities_.size() != joint_count ||
-    core_.command_accelerations_.size() != joint_count)
+    ok && core_.admittance_candidate_prepared_ &&
+    candidate_point_.positions.size() == core_.admittance_candidate_.position.size() &&
+    candidate_point_.velocities.size() == core_.admittance_candidate_.velocity.size() &&
+    candidate_point_.accelerations.size() ==
+    core_.admittance_candidate_.acceleration.size())
   {
-    detail.reason = admittance_controller::StopReason::InvalidInput;
-    detail.status = admittance_controller::CheckStatus::InputError;
-    return false;
-  }
-  trace.reference_position0 = core_.reference_positions_[0];
-  trace.reference_velocity0 = core_.reference_velocities_[0];
-  trace.reference_acceleration0 = core_.reference_accelerations_[0];
-
-  // 参考点与本周期的 q/v/a 完全同源；摘要用于与最终命令逐周期对照。
-  std::copy(
-    core_.reference_positions_.begin(), core_.reference_positions_.end(),
-    reference_point_.positions.begin());
-  std::copy(
-    core_.reference_velocities_.begin(), core_.reference_velocities_.end(),
-    reference_point_.velocities.begin());
-  std::copy(
-    core_.reference_accelerations_.begin(), core_.reference_accelerations_.end(),
-    reference_point_.accelerations.begin());
-  trace.reference_hash = command_hash(reference_point_);
-
-  if (!core_.admittance_enabled_ || core_.admittance_input_ == nullptr)
-  {
-    // 导纳关闭：正常候选直接由名义轨迹生成，后面仍走全部最终检查。
     std::copy(
-      core_.reference_positions_.begin(), core_.reference_positions_.end(),
-      core_.command_positions_.begin());
+      core_.admittance_candidate_.position.begin(),
+      core_.admittance_candidate_.position.end(),
+      candidate_point_.positions.begin());
     std::copy(
-      core_.reference_velocities_.begin(), core_.reference_velocities_.end(),
-      core_.command_velocities_.begin());
+      core_.admittance_candidate_.velocity.begin(),
+      core_.admittance_candidate_.velocity.end(),
+      candidate_point_.velocities.begin());
     std::copy(
-      core_.reference_accelerations_.begin(), core_.reference_accelerations_.end(),
-      core_.command_accelerations_.begin());
-    trace.correction_position0 = 0.0;
-    trace.correction_velocity0 = 0.0;
-    trace.correction_acceleration0 = 0.0;
-    return true;
+      core_.admittance_candidate_.acceleration.begin(),
+      core_.admittance_candidate_.acceleration.end(),
+      candidate_point_.accelerations.begin());
   }
-
-  // FT 有效性是独立输入：必须在读取六维力之前判断。冻结通信但保留有限
-  // 旧值时，valid/age 会明确失效；不通过“数值是否变化”猜测。
-  // 空 ft_sensor.name 只用于单元测试注入的假实现，此时没有硬件 FT 输入。
-  if (force_torque_sensor_ != nullptr && !read_ft_freshness(detail))
-  {
-    trace.check_joint = -1;
-    trace.check_component = detail.component;
-    trace.check_value = detail.value;
-    trace.check_limit = detail.limit;
-    trace.reason = static_cast<int32_t>(detail.reason);
-    return false;
-  }
-
-  if (
-    !core_.reference_acceleration_valid_ ||
-    reference_point_.positions.size() != joint_count ||
-    reference_point_.velocities.size() != joint_count ||
-    reference_point_.accelerations.size() != joint_count ||
-    candidate_point_.positions.size() != joint_count ||
-    candidate_point_.velocities.size() != joint_count ||
-    candidate_point_.accelerations.size() != joint_count ||
-    current_state_point_.positions.size() != joint_count ||
-    core_.feedback_.size() != joint_count)
-  {
-    detail.reason = admittance_controller::StopReason::InvalidInput;
-    detail.status = admittance_controller::CheckStatus::InputError;
-    trace.check_joint = -1;
-    trace.check_component = -1;
-    trace.check_value = 0.0;
-    trace.check_limit = 0.0;
-    core_.admittance_input_->discard_candidate();
-    return false;
-  }
-
-  std::copy(
-    core_.feedback_.begin(), core_.feedback_.end(), current_state_point_.positions.begin());
-
-  if (force_torque_sensor_ != nullptr)
-  {
-    force_torque_sensor_->get_values_as_message(measured_wrench_);
-  }
-  else
-  {
-    // 测试注入路径：显式传入零力，而不是读取未认领的接口。
-    measured_wrench_ = geometry_msgs::msg::Wrench{};
-  }
-
-  // ROS 消息 -> 纯周期输入；配置期已按关节数预分配，这里只写元素。
-  const auto admittance_joints = static_cast<Eigen::Index>(joint_count);
-  core_.admittance_cycle_input_.current_joint_positions = Eigen::Map<const Eigen::VectorXd>(
-    current_state_point_.positions.data(), admittance_joints);
-  core_.admittance_cycle_input_.reference_joint_positions = Eigen::Map<const Eigen::VectorXd>(
-    reference_point_.positions.data(), admittance_joints);
-  core_.admittance_cycle_input_.reference_joint_velocities = Eigen::Map<const Eigen::VectorXd>(
-    reference_point_.velocities.data(), admittance_joints);
-  core_.admittance_cycle_input_.reference_joint_accelerations = Eigen::Map<const Eigen::VectorXd>(
-    reference_point_.accelerations.data(), admittance_joints);
-  core_.admittance_cycle_input_.measured_wrench <<
-    measured_wrench_.force.x, measured_wrench_.force.y, measured_wrench_.force.z,
-    measured_wrench_.torque.x, measured_wrench_.torque.y, measured_wrench_.torque.z;
-
-  auto reason = core_.admittance_input_->prepare(
-    core_.admittance_cycle_input_, period.seconds(), core_.admittance_candidate_command_);
-  if (reason == admittance_controller::StopReason::None)
-  {
-    const auto & command = core_.admittance_candidate_command_;
-    if (
-      command.positions.size() != admittance_joints ||
-      command.velocities.size() != admittance_joints ||
-      command.accelerations.size() != admittance_joints ||
-      core_.admittance_candidate_.position.size() != joint_count ||
-      core_.admittance_candidate_.velocity.size() != joint_count ||
-      core_.admittance_candidate_.acceleration.size() != joint_count)
-    {
-      core_.admittance_input_->discard_candidate();
-      reason = admittance_controller::StopReason::InvalidInput;
-    }
-    else
-    {
-      for (size_t i = 0; i < joint_count; ++i)
-      {
-        const auto idx = static_cast<Eigen::Index>(i);
-        // 核心保存候选数值；ROS 消息只作为观察/组装镜像。
-        core_.admittance_candidate_.position[i] = command.positions[idx];
-        core_.admittance_candidate_.velocity[i] = command.velocities[idx];
-        core_.admittance_candidate_.acceleration[i] = command.accelerations[idx];
-        candidate_point_.positions[i] = command.positions[idx];
-        candidate_point_.velocities[i] = command.velocities[idx];
-        candidate_point_.accelerations[i] = command.accelerations[idx];
-      }
-      core_.admittance_candidate_.position_available = true;
-      core_.admittance_candidate_.velocity_available = true;
-      core_.admittance_candidate_.acceleration_available = true;
-    }
-  }
-  // 本周期确实调用了真实导纳规则：保存原始/补偿后输入和变换状态。
-  core_.admittance_input_->last_wrench_sample(core_.wrench_sample_);
-  core_.admittance_input_->last_transform(core_.transform_sample_);
-  core_.wrench_sample_fresh_ = true;
-  if (reason == admittance_controller::StopReason::None &&
-    !core_.check_force_exit(core_.wrench_sample_, detail))
-  {
-    trace.check_joint = detail.joint;
-    trace.check_component = detail.component;
-    trace.check_value = detail.value;
-    trace.check_limit = detail.limit;
-    trace.reason = static_cast<int32_t>(detail.reason);
-    core_.admittance_input_->discard_candidate();
-    return false;
-  }
-  if (reason != admittance_controller::StopReason::None)
-  {
-    detail = core_.admittance_input_->last_fault_detail();
-    if (detail.reason == admittance_controller::StopReason::None)
-    {
-      detail.reason = reason;
-      detail.status = admittance_controller::check_status_for_reason(reason);
-    }
-    // 把导纳规则的故障位置带入非实时诊断 trace：否则只剩一个 InvalidInput，
-    // 无法区分是参数、变换、力输入还是核心数值失败。
-    trace.check_joint = detail.joint;
-    trace.check_component = detail.component;
-    trace.check_value = detail.value;
-    trace.check_limit = detail.limit;
-    core_.admittance_input_->discard_candidate();
-    return false;
-  }
-
-  std::copy(
-    candidate_point_.positions.begin(), candidate_point_.positions.end(),
-    core_.command_positions_.begin());
-  std::copy(
-    candidate_point_.velocities.begin(), candidate_point_.velocities.end(),
-    core_.command_velocities_.begin());
-  std::copy(
-    candidate_point_.accelerations.begin(), candidate_point_.accelerations.end(),
-    core_.command_accelerations_.begin());
-
-  trace.correction_position0 = core_.command_positions_[0] - core_.reference_positions_[0];
-  trace.correction_velocity0 = core_.command_velocities_[0] - core_.reference_velocities_[0];
-  trace.correction_acceleration0 =
-    core_.command_accelerations_[0] - core_.reference_accelerations_[0];
-  core_.admittance_candidate_prepared_ = true;
-  trace.admittance_candidate_prepared = true;
-  return true;
+  return ok;
 }
 
 bool MoonJtacController::prepare_endpoint_candidate(
