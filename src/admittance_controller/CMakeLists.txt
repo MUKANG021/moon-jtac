@@ -73,6 +73,7 @@ add_library(admittance_execution SHARED
   src/command_history.cpp
   src/brake_feasibility.cpp
   src/kinematics_contract.cpp
+  src/admittance_runtime.cpp
 )
 target_compile_features(admittance_execution PUBLIC cxx_std_17)
 target_include_directories(admittance_execution PUBLIC
@@ -80,6 +81,7 @@ target_include_directories(admittance_execution PUBLIC
   $<INSTALL_INTERFACE:include/admittance_controller>
 )
 target_link_libraries(admittance_execution PUBLIC
+  admittance_core
   admittance_stop
   Eigen3::Eigen
 )
@@ -217,6 +219,15 @@ if(BUILD_TESTING)
     admittance_core
     Eigen3::Eigen)
 
+  # 纯导纳运行模块：不初始化 rclcpp、不加载插件；对照独立组件管线并覆盖
+  # 候选生命周期、失败阶段和限值解析。
+  ament_add_gmock(test_admittance_runtime
+    test/test_admittance_runtime.cpp
+  )
+  target_link_libraries(test_admittance_runtime
+    admittance_execution
+    Eigen3::Eigen)
+
   # 适配器初始化契约：失败后不得 ready，计算入口必须拒绝调用。
   ament_add_gmock(test_kinematics_adapter
     test/test_kinematics_adapter.cpp
@@ -233,6 +244,15 @@ if(BUILD_TESTING)
     admittance_controller
     Eigen3::Eigen)
   ament_target_dependencies(test_kinematics_contract rclcpp)
+
+  # 真实 KDL 模型下的运行模块对照：独立组件管线 vs AdmittanceRuntime。
+  ament_add_gmock(test_admittance_runtime_ros
+    test/test_admittance_runtime_ros.cpp
+  )
+  target_link_libraries(test_admittance_runtime_ros
+    admittance_controller
+    Eigen3::Eigen)
+  ament_target_dependencies(test_admittance_runtime_ros rclcpp)
 endif()
 
 install(

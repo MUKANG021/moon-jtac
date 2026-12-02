@@ -531,6 +531,9 @@ protected:
   // AdmittanceInput::prepare() 的周期才写入。停止/保持周期不会发布旧力值。
   AdmittanceWrenchSample wrench_sample_;
   AdmittanceTransformSample transform_sample_;
+  // 纯导纳周期输入与候选，配置期分配，实时周期只写元素。
+  AdmittanceCycleInput admittance_cycle_input_;
+  AdmittanceCandidateCommand admittance_candidate_command_;
   bool wrench_sample_fresh_ = false;
   // 配置期固定的坐标系名称；实时周期只复制，不查找、不分配。
   std::string raw_wrench_frame_;

@@ -390,11 +390,11 @@ public:
   }
   const std::string & configured_world_frame() const
   {
-    return admittance_->parameters_.fixed_world_frame.frame.id;
+    return admittance_->parameters().fixed_world_frame.frame.id;
   }
   const std::string & configured_base_frame() const
   {
-    return admittance_->parameters_.kinematics.base;
+    return admittance_->parameters().kinematics.base;
   }
   const control_msgs::msg::JointTrajectoryControllerState & internal_log() const
   {

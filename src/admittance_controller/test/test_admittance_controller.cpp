@@ -222,74 +222,74 @@ TEST_F(AdmittanceControllerTest, all_parameters_set_configure_success)
 
   ASSERT_EQ(controller_->on_configure(rclcpp_lifecycle::State()), NODE_SUCCESS);
 
-  ASSERT_TRUE(!controller_->admittance_->parameters_.joints.empty());
-  ASSERT_TRUE(controller_->admittance_->parameters_.joints.size() == joint_names_.size());
+  ASSERT_TRUE(!controller_->admittance_->parameters().joints.empty());
+  ASSERT_TRUE(controller_->admittance_->parameters().joints.size() == joint_names_.size());
   ASSERT_TRUE(
     std::equal(
-      controller_->admittance_->parameters_.joints.begin(),
-      controller_->admittance_->parameters_.joints.end(), joint_names_.begin(),
+      controller_->admittance_->parameters().joints.begin(),
+      controller_->admittance_->parameters().joints.end(), joint_names_.begin(),
       joint_names_.end()));
 
-  ASSERT_TRUE(!controller_->admittance_->parameters_.command_interfaces.empty());
+  ASSERT_TRUE(!controller_->admittance_->parameters().command_interfaces.empty());
   ASSERT_TRUE(
-    controller_->admittance_->parameters_.command_interfaces.size() ==
+    controller_->admittance_->parameters().command_interfaces.size() ==
     command_interface_types_.size());
   ASSERT_TRUE(
     std::equal(
-      controller_->admittance_->parameters_.command_interfaces.begin(),
-      controller_->admittance_->parameters_.command_interfaces.end(),
+      controller_->admittance_->parameters().command_interfaces.begin(),
+      controller_->admittance_->parameters().command_interfaces.end(),
       command_interface_types_.begin(), command_interface_types_.end()));
 
-  ASSERT_TRUE(!controller_->admittance_->parameters_.state_interfaces.empty());
+  ASSERT_TRUE(!controller_->admittance_->parameters().state_interfaces.empty());
   ASSERT_TRUE(
-    controller_->admittance_->parameters_.state_interfaces.size() == state_interface_types_.size());
+    controller_->admittance_->parameters().state_interfaces.size() == state_interface_types_.size());
   ASSERT_TRUE(
     std::equal(
-      controller_->admittance_->parameters_.state_interfaces.begin(),
-      controller_->admittance_->parameters_.state_interfaces.end(), state_interface_types_.begin(),
+      controller_->admittance_->parameters().state_interfaces.begin(),
+      controller_->admittance_->parameters().state_interfaces.end(), state_interface_types_.begin(),
       state_interface_types_.end()));
 
-  ASSERT_EQ(controller_->admittance_->parameters_.ft_sensor.name, ft_sensor_name_);
-  ASSERT_EQ(controller_->admittance_->parameters_.kinematics.base, ik_base_frame_);
-  ASSERT_EQ(controller_->admittance_->parameters_.ft_sensor.frame.id, sensor_frame_);
+  ASSERT_EQ(controller_->admittance_->parameters().ft_sensor.name, ft_sensor_name_);
+  ASSERT_EQ(controller_->admittance_->parameters().kinematics.base, ik_base_frame_);
+  ASSERT_EQ(controller_->admittance_->parameters().ft_sensor.frame.id, sensor_frame_);
 
-  ASSERT_TRUE(!controller_->admittance_->parameters_.admittance.selected_axes.empty());
+  ASSERT_TRUE(!controller_->admittance_->parameters().admittance.selected_axes.empty());
   ASSERT_TRUE(
-    controller_->admittance_->parameters_.admittance.selected_axes.size() ==
+    controller_->admittance_->parameters().admittance.selected_axes.size() ==
     admittance_selected_axes_.size());
   ASSERT_TRUE(
     std::equal(
-      controller_->admittance_->parameters_.admittance.selected_axes.begin(),
-      controller_->admittance_->parameters_.admittance.selected_axes.end(),
+      controller_->admittance_->parameters().admittance.selected_axes.begin(),
+      controller_->admittance_->parameters().admittance.selected_axes.end(),
       admittance_selected_axes_.begin(), admittance_selected_axes_.end()));
 
-  ASSERT_TRUE(!controller_->admittance_->parameters_.admittance.mass.empty());
+  ASSERT_TRUE(!controller_->admittance_->parameters().admittance.mass.empty());
   ASSERT_TRUE(
-    controller_->admittance_->parameters_.admittance.mass.size() == admittance_mass_.size());
+    controller_->admittance_->parameters().admittance.mass.size() == admittance_mass_.size());
   ASSERT_TRUE(
     std::equal(
-      controller_->admittance_->parameters_.admittance.mass.begin(),
-      controller_->admittance_->parameters_.admittance.mass.end(), admittance_mass_.begin(),
+      controller_->admittance_->parameters().admittance.mass.begin(),
+      controller_->admittance_->parameters().admittance.mass.end(), admittance_mass_.begin(),
       admittance_mass_.end()));
 
-  ASSERT_TRUE(!controller_->admittance_->parameters_.admittance.damping_ratio.empty());
+  ASSERT_TRUE(!controller_->admittance_->parameters().admittance.damping_ratio.empty());
   ASSERT_TRUE(
-    controller_->admittance_->parameters_.admittance.damping_ratio.size() ==
+    controller_->admittance_->parameters().admittance.damping_ratio.size() ==
     admittance_damping_ratio_.size());
   ASSERT_TRUE(
     std::equal(
-      controller_->admittance_->parameters_.admittance.damping_ratio.begin(),
-      controller_->admittance_->parameters_.admittance.damping_ratio.end(),
+      controller_->admittance_->parameters().admittance.damping_ratio.begin(),
+      controller_->admittance_->parameters().admittance.damping_ratio.end(),
       admittance_damping_ratio_.begin(), admittance_damping_ratio_.end()));
 
-  ASSERT_TRUE(!controller_->admittance_->parameters_.admittance.stiffness.empty());
+  ASSERT_TRUE(!controller_->admittance_->parameters().admittance.stiffness.empty());
   ASSERT_TRUE(
-    controller_->admittance_->parameters_.admittance.stiffness.size() ==
+    controller_->admittance_->parameters().admittance.stiffness.size() ==
     admittance_stiffness_.size());
   ASSERT_TRUE(
     std::equal(
-      controller_->admittance_->parameters_.admittance.stiffness.begin(),
-      controller_->admittance_->parameters_.admittance.stiffness.end(),
+      controller_->admittance_->parameters().admittance.stiffness.begin(),
+      controller_->admittance_->parameters().admittance.stiffness.end(),
       admittance_stiffness_.begin(), admittance_stiffness_.end()));
 }
 
@@ -3860,11 +3860,11 @@ TEST_F(AdmittanceControllerTest, check_frame_ids_in_controller_state)
 
   // Ensure correct frame IDs
   ASSERT_EQ(
-    msg.ref_trans_base_ft.header.frame_id, controller_->admittance_->parameters_.kinematics.base);
+    msg.ref_trans_base_ft.header.frame_id, controller_->admittance_->parameters().kinematics.base);
   ASSERT_EQ(
-    msg.ref_trans_base_ft.child_frame_id, controller_->admittance_->parameters_.ft_sensor.frame.id);
+    msg.ref_trans_base_ft.child_frame_id, controller_->admittance_->parameters().ft_sensor.frame.id);
   ASSERT_EQ(
-    msg.admittance_position.header.frame_id, controller_->admittance_->parameters_.kinematics.base);
+    msg.admittance_position.header.frame_id, controller_->admittance_->parameters().kinematics.base);
   ASSERT_EQ(msg.admittance_position.child_frame_id, "admittance_offset");
 }
 

@@ -544,13 +544,22 @@ struct ControllerEvent
 | `trajectory_tolerances.hpp` | `ToleranceDefaults`、`TrajectoryToleranceSnapshot`、纯检查 | ROS `JointTolerance` 解释与 Action 覆盖转换 |
 | `command_history.hpp` | 纯命令点/视图、差分与检查 | `command_history_ros.hpp` 中的 `trajectory_msgs` 视图适配 |
 | `kinematics_adapter.hpp` | `kinematics_contract.hpp` 的纯 `KinematicsModel` 接口 | `RosKdlKinematicsModel`/KDL/pluginlib/参数/节点适配 |
-| `admittance_rule.hpp/.cpp` | 数值核心、力处理、运行封装 | ROS 参数、消息、TF、diagnostic 发布 |
+| `admittance_rule.hpp/.cpp` | `admittance_runtime.hpp/.cpp`：数值参数、滤波、变换检查、候选/提交、限值解析与命令叠加 | ROS 参数、消息、Node、pluginlib、TF 订阅与状态消息 |
 | `feedback_snapshot.hpp` / `execution_trace.hpp` | 定长 POD 与环形队列 | JSON 格式化、ROS 发布 |
 | `parameter_snapshot.hpp` | 版本、策略、纯分类 | 参数名/ROS 参数服务器监听 |
 | `goal_ledger.hpp` | token/槽位/RT 访问计数 | Action handle 表与发送状态 |
 
 拆分后的纯头文件不得包含 `control_msgs`、`trajectory_msgs`、`rclcpp` 或
 `controller_interface`；对应转换函数在第 2、4、10 步建立。
+
+**第 6 步落地实现**：`admittance_runtime.hpp/.cpp` 是唯一纯导纳运行模块，
+持有参数、`WrenchProcessor`、正式/候选积分、工作区、候选有效标记、周期/
+参数版本和诊断数值。`AdmittanceRule` 只保留 ROS 参数/消息适配和
+`RosKdlKinematicsModel` 生命周期，内部全部委托 `AdmittanceRuntime`。
+`AdmittanceInput`（JTAC）改为纯接口；`make_admittance_rule_input()` 的节点、
+参数、插件与外部变换订阅移至 `admittance_input_ros.hpp/.cpp` ROS 工厂。
+旧串联插件继续使用 `AdmittanceRule` 的原有调用形状，但不再直接读取公共
+参数成员，统一通过 `parameters()` 快照访问。
 
 ---
 
@@ -803,8 +812,8 @@ wrapper: take_ready → ROS result → ack_result → core release（等待 RT �
 |---|---|
 | B01 轨迹校验/重排/首点/末速度/插补/段内极值 | `TrajectoryRequest` 保留原始字段；核心 `preprocess_goal` 复用现有验证/插补 |
 | B02 首次 tau=0、不超过终点、写后提交 | `CommandSink::Accepted` 后才 `commit_trajectory_time` |
-| B03 导纳公式/方向/积分/候选接受 | `jtac_admittance` 单份实现；候选与正式状态分开 |
-| B04 力滤波独立提交、候选不提交 | 滤波状态与积分状态分别持有；最终拒绝只 `discard_candidate` |
+| B03 导纳公式/方向/积分/候选接受 | `AdmittanceRuntime` 单份实现；候选与正式状态分开 |
+| B04 力滤波独立提交、候选不提交 | `WrenchProcessor` 与积分状态分别持有；最终拒绝只 `discard_candidate` |
 | B05 命令差分/连续关节展开/优先级 | 命令历史只记录 `Accepted` 的命令；核心执行检查 |
 | B06 同周期停止回退、停止写失败 | `CommandSink` 每周期可多次调用；结果按原故障路径 |
 | B07 取消/保护退出/完成的多周期停止 | 核心状态机/停止流程；任务原因与停止失败分开 |

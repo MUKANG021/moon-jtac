@@ -117,9 +117,7 @@ namespace
 class FakeAdmittanceInput : public moon_jtac_controller::AdmittanceInput
 {
 public:
-  bool configure(
-    const std::shared_ptr<rclcpp_lifecycle::LifecycleNode> & /*node*/,
-    size_t /*num_joints*/) override
+  bool configure(size_t /*num_joints*/) override
   {
     ++configure_count;
     // 与 AdmittanceRule::configure 一致：重新配置清空运行期状态，但保留
@@ -154,16 +152,33 @@ public:
   }
 
   admittance_controller::StopReason prepare(
-    const trajectory_msgs::msg::JointTrajectoryPoint & current_joint_state,
-    const geometry_msgs::msg::Wrench & measured_wrench,
-    const trajectory_msgs::msg::JointTrajectoryPoint & reference_joint_state,
-    const rclcpp::Duration & /*period*/,
-    trajectory_msgs::msg::JointTrajectoryPoint & candidate) override
+    const moon_jtac_controller::AdmittanceCycleInput & input, double /*dt*/,
+    moon_jtac_controller::AdmittanceCandidateCommand & candidate) override
   {
     ++prepare_count;
-    last_current = current_joint_state;
-    last_wrench = measured_wrench;
-    last_reference = reference_joint_state;
+    const auto copy_to_point =
+      [](const Eigen::VectorXd & positions, const Eigen::VectorXd & velocities,
+         const Eigen::VectorXd & accelerations) {
+        trajectory_msgs::msg::JointTrajectoryPoint point;
+        point.positions.assign(positions.data(), positions.data() + positions.size());
+        point.velocities.assign(velocities.data(), velocities.data() + velocities.size());
+        point.accelerations.assign(
+          accelerations.data(), accelerations.data() + accelerations.size());
+        return point;
+      };
+    last_current = copy_to_point(
+      input.current_joint_positions, input.current_joint_positions,
+      input.current_joint_positions);
+    last_reference = copy_to_point(
+      input.reference_joint_positions, input.reference_joint_velocities,
+      input.reference_joint_accelerations);
+    last_wrench = geometry_msgs::msg::Wrench{};
+    last_wrench.force.x = input.measured_wrench[0];
+    last_wrench.force.y = input.measured_wrench[1];
+    last_wrench.force.z = input.measured_wrench[2];
+    last_wrench.torque.x = input.measured_wrench[3];
+    last_wrench.torque.y = input.measured_wrench[4];
+    last_wrench.torque.z = input.measured_wrench[5];
     if (!wrench_valid || !transform_valid)
     {
       // 真实 AdmittanceRule 在力输入或外部变换不可用时拒绝准备；测试注入
@@ -178,8 +193,19 @@ public:
       detail.status = admittance_controller::CheckStatus::InputError;
       return detail.reason;
     }
-    candidate = reference_joint_state;
-    if (!candidate.positions.empty())
+    if (
+      candidate.positions.size() != input.reference_joint_positions.size() ||
+      candidate.velocities.size() != input.reference_joint_velocities.size() ||
+      candidate.accelerations.size() != input.reference_joint_accelerations.size())
+    {
+      detail.reason = admittance_controller::StopReason::InvalidInput;
+      detail.status = admittance_controller::CheckStatus::InputError;
+      return detail.reason;
+    }
+    candidate.positions = input.reference_joint_positions;
+    candidate.velocities = input.reference_joint_velocities;
+    candidate.accelerations = input.reference_joint_accelerations;
+    if (candidate.positions.size() > 0)
     {
       candidate.positions[0] += correction_position;
       candidate.velocities[0] += correction_velocity;

@@ -14,6 +14,7 @@
 
 #include "moon_jtac_controller/moon_jtac_controller.hpp"
 
+#include "moon_jtac_controller/admittance_input_ros.hpp"
 #include "moon_jtac_controller/result_mapping.hpp"
 #include "moon_jtac_controller/ros_conversions.hpp"
 
@@ -2079,12 +2080,28 @@ controller_interface::CallbackReturn MoonJtacController::on_configure(
     if (admittance_input_ != nullptr)
     {
       // 运动学插件与导纳数值参数只在配置期加载/刷新，实时周期只做计算。
-      if (!admittance_input_->configure(get_node(), joint_names_.size()))
+      if (!admittance_input_->configure(joint_names_.size()))
       {
         RCLCPP_ERROR(get_node()->get_logger(), "导纳规则配置失败（运动学插件或参数）");
         return controller_interface::CallbackReturn::ERROR;
       }
       admittance_input_->update_parameters();
+      // 纯周期输入/候选缓冲只在配置期分配，实时周期只写元素。
+      const auto admittance_joints = static_cast<Eigen::Index>(joint_names_.size());
+      admittance_cycle_input_.current_joint_positions =
+        Eigen::VectorXd::Zero(admittance_joints);
+      admittance_cycle_input_.reference_joint_positions =
+        Eigen::VectorXd::Zero(admittance_joints);
+      admittance_cycle_input_.reference_joint_velocities =
+        Eigen::VectorXd::Zero(admittance_joints);
+      admittance_cycle_input_.reference_joint_accelerations =
+        Eigen::VectorXd::Zero(admittance_joints);
+      admittance_candidate_command_.positions =
+        Eigen::VectorXd::Zero(admittance_joints);
+      admittance_candidate_command_.velocities =
+        Eigen::VectorXd::Zero(admittance_joints);
+      admittance_candidate_command_.accelerations =
+        Eigen::VectorXd::Zero(admittance_joints);
       // 坐标系名称属于结构配置：只在非实时配置路径复制，实时快照只做定长拷贝。
       raw_wrench_frame_ = admittance_input_->raw_wrench_frame();
       compensated_wrench_frame_ = admittance_input_->compensated_wrench_frame();
@@ -2771,8 +2788,44 @@ bool MoonJtacController::prepare_normal_candidate(
     measured_wrench_ = geometry_msgs::msg::Wrench{};
   }
 
-  const auto reason = admittance_input_->prepare(
-    current_state_point_, measured_wrench_, reference_point_, period, candidate_point_);
+  // ROS 消息 -> 纯周期输入；配置期已按关节数预分配，这里只写元素。
+  const auto admittance_joints = static_cast<Eigen::Index>(joint_count);
+  admittance_cycle_input_.current_joint_positions = Eigen::Map<const Eigen::VectorXd>(
+    current_state_point_.positions.data(), admittance_joints);
+  admittance_cycle_input_.reference_joint_positions = Eigen::Map<const Eigen::VectorXd>(
+    reference_point_.positions.data(), admittance_joints);
+  admittance_cycle_input_.reference_joint_velocities = Eigen::Map<const Eigen::VectorXd>(
+    reference_point_.velocities.data(), admittance_joints);
+  admittance_cycle_input_.reference_joint_accelerations = Eigen::Map<const Eigen::VectorXd>(
+    reference_point_.accelerations.data(), admittance_joints);
+  admittance_cycle_input_.measured_wrench <<
+    measured_wrench_.force.x, measured_wrench_.force.y, measured_wrench_.force.z,
+    measured_wrench_.torque.x, measured_wrench_.torque.y, measured_wrench_.torque.z;
+
+  auto reason = admittance_input_->prepare(
+    admittance_cycle_input_, period.seconds(), admittance_candidate_command_);
+  if (reason == admittance_controller::StopReason::None)
+  {
+    const auto & command = admittance_candidate_command_;
+    if (
+      command.positions.size() != admittance_joints ||
+      command.velocities.size() != admittance_joints ||
+      command.accelerations.size() != admittance_joints)
+    {
+      admittance_input_->discard_candidate();
+      reason = admittance_controller::StopReason::InvalidInput;
+    }
+    else
+    {
+      for (size_t i = 0; i < joint_count; ++i)
+      {
+        const auto idx = static_cast<Eigen::Index>(i);
+        candidate_point_.positions[i] = command.positions[idx];
+        candidate_point_.velocities[i] = command.velocities[idx];
+        candidate_point_.accelerations[i] = command.accelerations[idx];
+      }
+    }
+  }
   // 本周期确实调用了真实导纳规则：保存原始/补偿后输入和变换状态。
   admittance_input_->last_wrench_sample(wrench_sample_);
   admittance_input_->last_transform(transform_sample_);

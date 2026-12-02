@@ -12,6 +12,7 @@ add_library(jtac_portable_execution STATIC
   "${admittance_source}/src/execution_state_machine.cpp"
   "${admittance_source}/src/command_history.cpp"
   "${admittance_source}/src/kinematics_contract.cpp"
+  "${admittance_source}/src/admittance_runtime.cpp"
   "${admittance_source}/src/brake_feasibility.cpp")
 foreach(target IN ITEMS jtac_portable_admittance jtac_portable_execution)
   target_compile_features(${target} PUBLIC cxx_std_17)
@@ -19,7 +20,9 @@ foreach(target IN ITEMS jtac_portable_admittance jtac_portable_execution)
   set_target_properties(${target} PROPERTIES POSITION_INDEPENDENT_CODE ON)
 endforeach()
 target_link_libraries(jtac_portable_admittance PUBLIC Eigen3::Eigen)
-target_link_libraries(jtac_portable_execution PUBLIC Eigen3::Eigen)
+target_link_libraries(jtac_portable_execution PUBLIC
+  jtac_portable_admittance
+  Eigen3::Eigen)
 
 # 纯轨迹子模块：校验、容差和采样；不包含 ROS 头或 ROS 链接依赖。
 add_library(jtac_portable_trajectory STATIC
@@ -47,10 +50,11 @@ target_compile_features(jtac_pure_types_compile_check PUBLIC cxx_std_17)
 target_include_directories(jtac_pure_types_compile_check PRIVATE
   "${admittance_source}/include"
   "${CMAKE_CURRENT_SOURCE_DIR}/../src/moon_jtac_controller/include")
+target_link_libraries(jtac_pure_types_compile_check PRIVATE Eigen3::Eigen)
 if(BUILD_TESTING)
   find_package(GTest REQUIRED)
   find_package(Threads REQUIRED)
-  foreach(name IN ITEMS admittance_core admittance_equivalence stop_generator execution_state_machine execution_common)
+  foreach(name IN ITEMS admittance_core admittance_equivalence admittance_runtime stop_generator execution_state_machine execution_common)
     add_executable(test_${name} "${admittance_source}/test/test_${name}.cpp")
     target_link_libraries(test_${name} PRIVATE
       jtac_portable_admittance jtac_portable_execution GTest::gtest_main Threads::Threads)

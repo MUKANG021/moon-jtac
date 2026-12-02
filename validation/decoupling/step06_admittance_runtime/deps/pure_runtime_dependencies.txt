@@ -1,0 +1,16 @@
+# 纯 AdmittanceRuntime 编译/链接依赖（standalone，无 ROS）
+
+## admittance_runtime.cpp 编译命令
+/usr/bin/c++  -I/home/swh/lanyue/jtac/standalone/../src/admittance_controller/include -isystem /usr/include/eigen3 -O3 -DNDEBUG -fPIC -o CMakeFiles/jtac_portable_execution.dir/home/swh/lanyue/jtac/src/admittance_controller/src/admittance_runtime.cpp.o -c /home/swh/lanyue/jtac/src/admittance_controller/src/admittance_runtime.cpp
+
+## test_admittance_runtime.cpp 编译命令
+/usr/bin/c++  -I/home/swh/lanyue/jtac/standalone/../src/admittance_controller/include -isystem /usr/include/eigen3 -O3 -DNDEBUG -DGTEST_HAS_PTHREAD=1 -o CMakeFiles/test_admittance_runtime.dir/home/swh/lanyue/jtac/src/admittance_controller/test/test_admittance_runtime.cpp.o -c /home/swh/lanyue/jtac/src/admittance_controller/test/test_admittance_runtime.cpp
+
+## 测试链接命令
+/usr/bin/c++ -O3 -DNDEBUG CMakeFiles/test_admittance_runtime.dir/home/swh/lanyue/jtac/src/admittance_controller/test/test_admittance_runtime.cpp.o -o test_admittance_runtime  libjtac_portable_admittance.a libjtac_portable_execution.a /usr/lib/x86_64-linux-gnu/libgtest_main.a libjtac_portable_admittance.a /usr/lib/x86_64-linux-gnu/libgtest.a 
+
+## 检查
+- 编译命令中没有 /opt/ros、rclcpp、controller_interface、pluginlib、tf2 或生成参数头路径。
+- 链接只包含 libjtac_portable_admittance.a、libjtac_portable_execution.a、gtest 与 pthread。
+- admittance_core.hpp/.cpp 与 wrench_processor.hpp/.cpp 未修改：
+  (空输出表示无差异)

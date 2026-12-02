@@ -106,7 +106,7 @@ controller_interface::CallbackReturn AdmittanceController::on_init()
   }
 
   // number of joints in controllers is fixed after initialization
-  num_joints_ = admittance_->parameters_.joints.size();
+  num_joints_ = admittance_->parameters().joints.size();
 
   // allocate dynamic memory
   last_reference_.positions.assign(num_joints_, 0.0);
@@ -217,7 +217,7 @@ controller_interface::CallbackReturn AdmittanceController::parse_joint_limits_fr
     return controller_interface::CallbackReturn::ERROR;
   }
 
-  const auto & controlled_joints = admittance_->parameters_.joints;
+  const auto & controlled_joints = admittance_->parameters().joints;
   joint_limits_.assign(num_joints_, JointCommandLimit{});
 
   // 受控关节自身不能重复，否则无法为每个关节给出唯一的限值来源。
@@ -363,7 +363,7 @@ controller_interface::CallbackReturn AdmittanceController::parse_joint_limits_fr
 
 controller_interface::CallbackReturn AdmittanceController::resolve_joint_limits()
 {
-  const auto & admittance_parameters = admittance_->parameters_.admittance;
+  const auto & admittance_parameters = admittance_->parameters().admittance;
   const size_t num_joints = num_joints_;
 
   // 数组长度必须与 joints 一致；非空数组中的每个上限必须是有限正数。
@@ -695,9 +695,9 @@ controller_interface::CallbackReturn AdmittanceController::resolve_joint_limits(
 
 controller_interface::CallbackReturn AdmittanceController::resolve_stop_parameters()
 {
-  const auto & stop = admittance_->parameters_.stop;
-  const auto & admittance_parameters = admittance_->parameters_.admittance;
-  const auto & control_period = admittance_->parameters_.control_period;
+  const auto & stop = admittance_->parameters().stop;
+  const auto & admittance_parameters = admittance_->parameters().admittance;
+  const auto & control_period = admittance_->parameters().control_period;
 
   // 任何显式提供的逐关节数组都必须与 joints 等长，即使停止尚未启用。
   const auto validate_array_length = [&](
@@ -910,7 +910,7 @@ controller_interface::CallbackReturn AdmittanceController::resolve_stop_paramete
       get_node()->get_logger(),
       "停止减速度 '%s': %g (来源=stop.stop_deceleration; 加速度上限=%s; "
       "单周期速度变化上限=%s; 位置余量=%g)",
-      admittance_->parameters_.joints[i].c_str(), stop_deceleration_[i],
+      admittance_->parameters().joints[i].c_str(), stop_deceleration_[i],
       acceleration_limit_enabled
         ? std::to_string(admittance_parameters.max_joint_acceleration[i]).c_str()
         : "disabled（停止减速度仍限制输出加速度）",
@@ -969,7 +969,7 @@ controller_interface::InterfaceConfiguration AdmittanceController::command_inter
   const
 {
   std::vector<std::string> command_interfaces_config_names;
-  for (const auto & interface : admittance_->parameters_.command_interfaces)
+  for (const auto & interface : admittance_->parameters().command_interfaces)
   {
     for (const auto & joint : command_joint_names_)
     {
@@ -987,10 +987,10 @@ controller_interface::InterfaceConfiguration AdmittanceController::state_interfa
   const
 {
   std::vector<std::string> state_interfaces_config_names;
-  for (size_t i = 0; i < admittance_->parameters_.state_interfaces.size(); ++i)
+  for (size_t i = 0; i < admittance_->parameters().state_interfaces.size(); ++i)
   {
-    const auto & interface = admittance_->parameters_.state_interfaces[i];
-    for (const auto & joint : admittance_->parameters_.joints)
+    const auto & interface = admittance_->parameters().state_interfaces[i];
+    for (const auto & joint : admittance_->parameters().joints)
     {
       auto full_name = joint + "/" + interface;
       state_interfaces_config_names.push_back(full_name);
@@ -1016,8 +1016,8 @@ AdmittanceController::on_export_reference_interfaces()
 
   std::vector<hardware_interface::CommandInterface> chainable_command_interfaces;
   const auto num_chainable_interfaces =
-    admittance_->parameters_.chainable_command_interfaces.size() *
-    admittance_->parameters_.joints.size();
+    admittance_->parameters().chainable_command_interfaces.size() *
+    admittance_->parameters().joints.size();
 
   // allocate dynamic memory
   chainable_command_interfaces.reserve(num_chainable_interfaces);
@@ -1028,9 +1028,9 @@ AdmittanceController::on_export_reference_interfaces()
 
   // assign reference interfaces
   auto index = 0ul;
-  for (const auto & interface : admittance_->parameters_.chainable_command_interfaces)
+  for (const auto & interface : admittance_->parameters().chainable_command_interfaces)
   {
-    for (const auto & joint : admittance_->parameters_.joints)
+    for (const auto & joint : admittance_->parameters().joints)
     {
       if (hardware_interface::HW_IF_POSITION == interface)
         position_reference_.emplace_back(reference_interfaces_[index]);
@@ -1070,10 +1070,10 @@ controller_interface::CallbackReturn AdmittanceController::on_configure(
   admittance_->discard_candidate();
   clear_fault_latch();
 
-  command_joint_names_ = admittance_->parameters_.command_joints;
+  command_joint_names_ = admittance_->parameters().command_joints;
   if (command_joint_names_.empty())
   {
-    command_joint_names_ = admittance_->parameters_.joints;
+    command_joint_names_ = admittance_->parameters().joints;
     RCLCPP_INFO(
       get_node()->get_logger(),
       "No specific joint names are used for command interfaces. Using 'joints' parameter.");
@@ -1087,17 +1087,17 @@ controller_interface::CallbackReturn AdmittanceController::on_configure(
   }
 
   // print and validate interface types
-  for (const auto & tmp : admittance_->parameters_.state_interfaces)
+  for (const auto & tmp : admittance_->parameters().state_interfaces)
   {
     RCLCPP_INFO(get_node()->get_logger(), "%s", ("state int types are: " + tmp + "\n").c_str());
   }
-  for (const auto & tmp : admittance_->parameters_.command_interfaces)
+  for (const auto & tmp : admittance_->parameters().command_interfaces)
   {
     RCLCPP_INFO(get_node()->get_logger(), "%s", ("command int types are: " + tmp + "\n").c_str());
   }
 
   // validate exported interfaces
-  for (const auto & tmp : admittance_->parameters_.chainable_command_interfaces)
+  for (const auto & tmp : admittance_->parameters().chainable_command_interfaces)
   {
     if (
       tmp == hardware_interface::HW_IF_POSITION || tmp == hardware_interface::HW_IF_VELOCITY ||
@@ -1127,7 +1127,7 @@ controller_interface::CallbackReturn AdmittanceController::on_configure(
   };
 
   joint_command_interface_.resize(allowed_interface_types_.size());
-  for (const auto & interface : admittance_->parameters_.command_interfaces)
+  for (const auto & interface : admittance_->parameters().command_interfaces)
   {
     auto it =
       std::find(allowed_interface_types_.begin(), allowed_interface_types_.end(), interface);
@@ -1140,18 +1140,18 @@ controller_interface::CallbackReturn AdmittanceController::on_configure(
   }
 
   has_position_command_interface_ = contains_interface_type(
-    admittance_->parameters_.command_interfaces, hardware_interface::HW_IF_POSITION);
+    admittance_->parameters().command_interfaces, hardware_interface::HW_IF_POSITION);
   has_velocity_command_interface_ = contains_interface_type(
-    admittance_->parameters_.command_interfaces, hardware_interface::HW_IF_VELOCITY);
+    admittance_->parameters().command_interfaces, hardware_interface::HW_IF_VELOCITY);
   has_acceleration_command_interface_ = contains_interface_type(
-    admittance_->parameters_.command_interfaces, hardware_interface::HW_IF_ACCELERATION);
+    admittance_->parameters().command_interfaces, hardware_interface::HW_IF_ACCELERATION);
   has_effort_command_interface_ = contains_interface_type(
-    admittance_->parameters_.command_interfaces, hardware_interface::HW_IF_EFFORT);
+    admittance_->parameters().command_interfaces, hardware_interface::HW_IF_EFFORT);
 
   // Check if only allowed interface types are used and initialize storage to avoid memory
   // allocation during activation
   joint_state_interface_.resize(allowed_interface_types_.size());
-  for (const auto & interface : admittance_->parameters_.state_interfaces)
+  for (const auto & interface : admittance_->parameters().state_interfaces)
   {
     auto it =
       std::find(allowed_interface_types_.begin(), allowed_interface_types_.end(), interface);
@@ -1164,11 +1164,11 @@ controller_interface::CallbackReturn AdmittanceController::on_configure(
   }
 
   has_position_state_interface_ = contains_interface_type(
-    admittance_->parameters_.state_interfaces, hardware_interface::HW_IF_POSITION);
+    admittance_->parameters().state_interfaces, hardware_interface::HW_IF_POSITION);
   has_velocity_state_interface_ = contains_interface_type(
-    admittance_->parameters_.state_interfaces, hardware_interface::HW_IF_VELOCITY);
+    admittance_->parameters().state_interfaces, hardware_interface::HW_IF_VELOCITY);
   has_acceleration_state_interface_ = contains_interface_type(
-    admittance_->parameters_.state_interfaces, hardware_interface::HW_IF_ACCELERATION);
+    admittance_->parameters().state_interfaces, hardware_interface::HW_IF_ACCELERATION);
 
   if (!has_position_state_interface_)
   {
@@ -1191,8 +1191,8 @@ controller_interface::CallbackReturn AdmittanceController::on_configure(
   };
   RCLCPP_INFO(
     get_node()->get_logger(), "Command interfaces are [%s] and and state interfaces are [%s].",
-    get_interface_list(admittance_->parameters_.command_interfaces).c_str(),
-    get_interface_list(admittance_->parameters_.state_interfaces).c_str());
+    get_interface_list(admittance_->parameters().command_interfaces).c_str(),
+    get_interface_list(admittance_->parameters().state_interfaces).c_str());
 
   // 外部基座变换订阅；回调在非实时线程写入 RealtimeBuffer。
   if (use_external_world_transform_)
@@ -1221,7 +1221,7 @@ controller_interface::CallbackReturn AdmittanceController::on_configure(
     geometry_msgs::msg::WrenchStamped>>(
     get_node()->create_publisher<geometry_msgs::msg::WrenchStamped>(
       "~/wrench_base_raw", rclcpp::SensorDataQoS()));
-  wrench_base_raw_publisher_->msg_.header.frame_id = admittance_->parameters_.kinematics.base;
+  wrench_base_raw_publisher_->msg_.header.frame_id = admittance_->parameters().kinematics.base;
 
   // Initialize state message
   state_publisher_->lock();
@@ -1233,7 +1233,7 @@ controller_interface::CallbackReturn AdmittanceController::on_configure(
     get_node()->create_publisher<control_msgs::msg::JointTrajectoryControllerState>(
       "~/joint_log", rclcpp::SensorDataQoS()));
   auto & log = joint_log_publisher_->msg_;
-  log.joint_names = admittance_->parameters_.joints;
+  log.joint_names = admittance_->parameters().joints;
   log.reference.positions.resize(num_joints_);
   log.reference.velocities.resize(num_joints_);
   if (has_position_command_interface_) log.output.positions.resize(num_joints_);
@@ -1247,7 +1247,7 @@ controller_interface::CallbackReturn AdmittanceController::on_configure(
     get_node()->create_publisher<control_msgs::msg::JointTrajectoryControllerState>(
       "~/joint_log_internal", rclcpp::SensorDataQoS()));
   auto & internal_log = joint_internal_publisher_->msg_;
-  internal_log.joint_names = admittance_->parameters_.joints;
+  internal_log.joint_names = admittance_->parameters().joints;
   internal_log.reference.positions.resize(num_joints_);
   internal_log.reference.velocities.resize(num_joints_);
   internal_log.output.positions.resize(num_joints_);
@@ -1503,7 +1503,7 @@ controller_interface::CallbackReturn AdmittanceController::on_configure(
 
   // Initialize FTS semantic semantic_component
   force_torque_sensor_ = std::make_unique<semantic_components::ForceTorqueSensor>(
-    admittance_->parameters_.ft_sensor.name);
+    admittance_->parameters().ft_sensor.name);
 
   // configure admittance rule
   if (admittance_->configure(get_node(), num_joints_) == controller_interface::return_type::ERROR)
@@ -1567,13 +1567,13 @@ controller_interface::CallbackReturn AdmittanceController::on_activate(
   }
 
   // order all joints in the storage
-  for (const auto & interface : admittance_->parameters_.state_interfaces)
+  for (const auto & interface : admittance_->parameters().state_interfaces)
   {
     auto it =
       std::find(allowed_interface_types_.begin(), allowed_interface_types_.end(), interface);
     auto index = static_cast<size_t>(std::distance(allowed_interface_types_.begin(), it));
     if (!controller_interface::get_ordered_interfaces(
-          state_interfaces_, admittance_->parameters_.joints, interface,
+          state_interfaces_, admittance_->parameters().joints, interface,
           joint_state_interface_[index]))
     {
       RCLCPP_ERROR(
@@ -1582,7 +1582,7 @@ controller_interface::CallbackReturn AdmittanceController::on_activate(
       return CallbackReturn::ERROR;
     }
   }
-  for (const auto & interface : admittance_->parameters_.command_interfaces)
+  for (const auto & interface : admittance_->parameters().command_interfaces)
   {
     auto it =
       std::find(allowed_interface_types_.begin(), allowed_interface_types_.end(), interface);
@@ -1682,7 +1682,7 @@ controller_interface::return_type AdmittanceController::update_reference_from_su
   if (joint_command_msg_.get())
   {
     applied_reference_message_ = latest_command;
-    for (const auto & interface : admittance_->parameters_.chainable_command_interfaces)
+    for (const auto & interface : admittance_->parameters().chainable_command_interfaces)
     {
       if (interface == hardware_interface::HW_IF_POSITION)
       {
@@ -2051,8 +2051,8 @@ void AdmittanceController::refresh_cycle_snapshot(double dt)
 bool AdmittanceController::control_period_valid(double dt, FaultDetail & detail) const
 {
   detail = FaultDetail{};
-  const double min_period = admittance_->parameters_.control_period.min;
-  const double max_period = admittance_->parameters_.control_period.max;
+  const double min_period = admittance_->parameters().control_period.min;
+  const double max_period = admittance_->parameters().control_period.max;
   double limit = 0.0;
   if (!std::isfinite(dt) || dt <= 0.0)
   {
@@ -3281,8 +3281,8 @@ controller_interface::return_type AdmittanceController::update_and_write_command
     {
       const auto & msg = **msg_ptr;
       if (
-        msg.header.frame_id != admittance_->parameters_.fixed_world_frame.frame.id ||
-        msg.child_frame_id != admittance_->parameters_.kinematics.base)
+        msg.header.frame_id != admittance_->parameters().fixed_world_frame.frame.id ||
+        msg.child_frame_id != admittance_->parameters().kinematics.base)
       {
         check_status = StopReason::InvalidInput;
         check_detail = FaultDetail{check_status};
@@ -3291,8 +3291,8 @@ controller_interface::return_type AdmittanceController::update_and_write_command
           RCLCPP_ERROR(
             get_node()->get_logger(),
             "基座变换方向错误：期望 %s ← %s，收到 %s ← %s",
-            admittance_->parameters_.fixed_world_frame.frame.id.c_str(),
-            admittance_->parameters_.kinematics.base.c_str(), msg.header.frame_id.c_str(),
+            admittance_->parameters().fixed_world_frame.frame.id.c_str(),
+            admittance_->parameters().kinematics.base.c_str(), msg.header.frame_id.c_str(),
             msg.child_frame_id.c_str());
           base_transform_error_logged_ = true;
         }
@@ -3329,7 +3329,7 @@ controller_interface::return_type AdmittanceController::update_and_write_command
   // 参考输入始终读取，供异常策略的保持命令使用。
   read_state_reference_interfaces(reference_);
   // 参数刷新从候选准备中解耦：每周期只在这里刷新一次，正常/停止/恢复共用同一快照。
-  if (admittance_->parameters_.enable_parameter_update_without_reactivation)
+  if (admittance_->parameters().enable_parameter_update_without_reactivation)
   {
     admittance_->apply_parameters_update();
   }
@@ -3980,7 +3980,7 @@ controller_interface::CallbackReturn AdmittanceController::on_deactivate(
   // reset to prevent stale references
   for (size_t i = 0; i < num_joints_; i++)
   {
-    for (const auto & interface : admittance_->parameters_.chainable_command_interfaces)
+    for (const auto & interface : admittance_->parameters().chainable_command_interfaces)
     {
       if (interface == hardware_interface::HW_IF_POSITION)
         position_reference_[i].get() = std::numeric_limits<double>::quiet_NaN();
@@ -4356,10 +4356,10 @@ FinalCommandCheckContext AdmittanceController::make_final_command_check_context(
     acceleration_reference_.size() == num_joints_;
   context.position_step_from_array = step_limit_from_array_;
   context.legacy_max_position_step =
-    admittance_->parameters_.admittance.max_joint_position_step;
+    admittance_->parameters().admittance.max_joint_position_step;
   context.velocity_step_from_array = velocity_step_limit_from_array_;
   context.legacy_max_velocity_step =
-    admittance_->parameters_.admittance.max_joint_velocity_step;
+    admittance_->parameters().admittance.max_joint_velocity_step;
   return context;
 }
 

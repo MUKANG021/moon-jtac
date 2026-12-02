@@ -15,7 +15,9 @@
 // 编译期边界检查：这些纯类型头只允许标准库，不得引入 ROS 头。
 // standalone 构建不提供 /opt/ros 头路径；若纯头意外包含 ROS，此目标直接编译失败。
 
+#include "admittance_controller/admittance_runtime.hpp"
 #include "admittance_controller/joint_command_types.hpp"
+#include "moon_jtac_controller/admittance_input.hpp"
 #include "moon_jtac_controller/types/trajectory_request.hpp"
 
 namespace
@@ -39,5 +41,10 @@ namespace
   request.points[0].positions_provided = true;
   request.points[0].time_from_start.nanoseconds = 0;
   request.path_tolerance.push_back({"joint_a", 0.0, -1.0, 0.0});
+
+  admittance_controller::AdmittanceRuntimeInput runtime_input;
+  runtime_input.input_sizes_valid = false;
+  moon_jtac_controller::AdmittanceCycleInput cycle_input;
+  cycle_input.measured_wrench.setZero();
 }
 }  // namespace
