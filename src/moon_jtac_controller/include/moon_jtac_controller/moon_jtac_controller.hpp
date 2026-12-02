@@ -37,6 +37,7 @@
 #include "hardware_interface/loaned_state_interface.hpp"
 #include "lifecycle_msgs/msg/state.hpp"
 #include "moon_jtac_controller/admittance_input.hpp"
+#include "moon_jtac_controller/command_sink.hpp"
 #include "moon_jtac_controller/configuration_record.hpp"
 #include "moon_jtac_controller/execution_trace.hpp"
 #include "moon_jtac_controller/feedback_snapshot.hpp"
@@ -73,6 +74,8 @@ class MoonJtacController : public controller_interface::ControllerInterface
 public:
   using FollowJointTrajectory = control_msgs::action::FollowJointTrajectory;
   using GoalHandle = rclcpp_action::ServerGoalHandle<FollowJointTrajectory>;
+
+  MoonJtacController();
 
   controller_interface::CallbackReturn on_init() override;
   controller_interface::InterfaceConfiguration command_interface_configuration() const override;
@@ -232,8 +235,28 @@ protected:
   /// 新鲜度校验。关节状态接口没有硬件序列证据，freshness 必须为 Unknown。
   void read_joint_feedback(
     int64_t receive_time_ns, JointFeedbackSample & sample) const;
-  /// 写入前先检查全部位置有限，避免部分关节已写入后才失败。
-  virtual bool write_joint_positions(const std::vector<double> & positions);
+  /// ROS 命令出口：先整体检查尺寸/有限性，再一次写入全部关节。返回本地
+  /// 接口是否完整接受；不表示机器人已经执行完成。测试可覆盖以注入失败。
+  virtual bool write_joint_positions(
+    admittance_controller::BorrowedSpan<const double> positions);
+
+  /// 生产 ROS 命令出口：把纯命令视图交给上面的接口写入原语。
+  class RosCommandSink final : public CommandSink
+  {
+  public:
+    explicit RosCommandSink(MoonJtacController & controller) noexcept
+    : controller_(controller) {}
+
+    WriteResult write(
+      const admittance_controller::JointCommandView & command) noexcept override;
+
+  private:
+    MoonJtacController & controller_;
+  };
+
+  /// 本周期使用的命令出口。测试可覆盖为预分配脚本出口；生产实现只写
+  /// 本地命令接口，不推进轨迹/停止/导纳状态。
+  virtual CommandSink & command_sink() noexcept;
 
   /// 实时采样入口。测试可覆盖以注入采样失败；生产实现只调用 TrajectorySampler，
   /// 不分配内存、不解析 ROS 轨迹。
@@ -496,6 +519,11 @@ protected:
     velocity_state_;
   std::vector<std::reference_wrapper<hardware_interface::LoanedCommandInterface>>
     position_command_;
+
+  // 生产命令出口与最近一次出口结果；后者只用于诊断/测试观察。
+  RosCommandSink ros_command_sink_;
+  uint64_t command_sink_calls_ = 0;
+  WriteResult last_sink_result_{};
 
   rclcpp_action::Server<FollowJointTrajectory>::SharedPtr action_server_;
   // 有界请求通道：单个待接管目标，按值传递，实时读取不会复制/释放 shared_ptr。

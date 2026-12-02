@@ -968,3 +968,18 @@ wrapper: take_ready → receipt → ROS result → acknowledge(receipt) → core
 持有，视图只在同步写入调用期间有效；ROS 命令出口不得保存视图。纯周期类型
 均为可平凡复制（trivially copyable）的定长/POD 数据，周期内不创建字符串、
 不调整容器大小。
+
+### 13.4 同步命令出口
+
+`command_sink.hpp` 定义纯 `CommandSink`：
+
+- `WriteOutcome` 区分 `Accepted`、`Rejected`、`Partial`、`Unknown`。
+  `Accepted` 只表示本地命令接口完整接受，不表示机器人已经执行完成；
+  `Partial`/`Unknown` 必须按失败处理，不能提交轨迹、停止或导纳状态。
+- `WriteResult` 携带结果类别、拒绝原因和关节/分量/误差/阈值；`write()`
+  同步返回、不抛异常，同一周期可多次调用。
+- 出口只在调用期间借用 `JointCommandView`，不得保存指针；只负责本地接口
+  写入，不推进轨迹、不提交停止阶段、不修改导纳积分。
+- ROS 实现 `RosCommandSink` 完成关节顺序映射和接口写入，沿用原
+  `write_joint_positions` 的尺寸/非有限整体校验；测试可用预分配脚本出口
+  按调用次序返回拒绝/接受，并记录每次实际调用。

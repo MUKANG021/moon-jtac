@@ -37,6 +37,7 @@
 #include "hardware_interface/loaned_command_interface.hpp"
 #include "hardware_interface/loaned_state_interface.hpp"
 #include "jtac_replay_recorder.hpp"
+#include "scripted_command_sink.hpp"
 #include "moon_jtac_controller/moon_jtac_controller.hpp"
 #include "moon_jtac_controller/ros_conversions.hpp"
 #include "pluginlib/class_loader.hpp"
@@ -300,6 +301,29 @@ class TestableMoonJtacController : public moon_jtac_controller::MoonJtacControll
 public:
   using PendingGoal = moon_jtac_controller::PendingGoal;
   using PendingCancel = moon_jtac_controller::PendingCancel;
+
+  void use_scripted_command_sink(bool enabled)
+  {
+    use_scripted_sink = enabled;
+    if (enabled)
+    {
+      scripted_sink_.set_fallback(MoonJtacController::command_sink());
+    }
+    else
+    {
+      scripted_sink_.clear();
+    }
+  }
+
+  jtac_test::ScriptedCommandSink & scripted_sink_for_test()
+  {
+    return scripted_sink_;
+  }
+
+  moon_jtac_controller::CommandSink & ros_command_sink_for_test()
+  {
+    return MoonJtacController::command_sink();
+  }
 
   bool use_fake_admittance = false;
   FakeAdmittanceInput * fake_admittance = nullptr;
@@ -1360,6 +1384,8 @@ public:
 public:
   bool fail_sampling = false;
   int fail_write_calls = 0;
+  bool use_scripted_sink = false;
+  jtac_test::ScriptedCommandSink scripted_sink_;
   bool replay_capture_ = false;
   std::array<jtac_replay::WriteAttempt, jtac_replay::kMaxWrites>
   replay_write_attempts_{};
@@ -1460,6 +1486,7 @@ protected:
     // 仍由生产实现完成检查/写入；这里不改变结果，也不分配内存。
     const size_t index = replay_capture_ ? replay_check_count_ : 0;
     const size_t writes_before = replay_write_count_;
+    const uint64_t sink_calls_before = command_sink_calls_;
     const bool accepted = moon_jtac_controller::MoonJtacController::write_checked_command(
       positions, velocities, accelerations, dt, require_normal_tracking, detail);
     if (replay_capture_ && index < replay_check_attempts_.size())
@@ -1476,6 +1503,14 @@ protected:
         accelerations.begin(), attempt.joint_count,
         attempt.accelerations.begin());
       attempt.accepted = accepted;
+      attempt.sink_called = command_sink_calls_ > sink_calls_before;
+      if (attempt.sink_called)
+      {
+        attempt.sink_outcome =
+          static_cast<uint8_t>(last_sink_result_.outcome);
+        attempt.sink_reason =
+          static_cast<int32_t>(last_sink_result_.reason);
+      }
       attempt.interface_called = replay_write_count_ > writes_before;
       attempt.interface_accepted =
         attempt.interface_called &&
@@ -1499,7 +1534,15 @@ protected:
     return accepted;
   }
 
-  bool write_joint_positions(const std::vector<double> & positions) override
+  moon_jtac_controller::CommandSink & command_sink() noexcept override
+  {
+    return use_scripted_sink ?
+           static_cast<moon_jtac_controller::CommandSink &>(scripted_sink_) :
+           MoonJtacController::command_sink();
+  }
+
+  bool write_joint_positions(
+    admittance_controller::BorrowedSpan<const double> positions) override
   {
     // 先记录写点处两个相关槽位的实时访问计数，再尝试实际写入。
     write_point_guard_observation_.valid = true;
@@ -1525,9 +1568,9 @@ protected:
       {
         auto & attempt = replay_write_attempts_[replay_write_count_++];
         attempt.joint_count =
-          std::min(positions.size(), jtac_replay::kMaxJoints);
+          std::min(positions.size, jtac_replay::kMaxJoints);
         std::copy_n(
-          positions.begin(), attempt.joint_count, attempt.positions.begin());
+          positions.data, attempt.joint_count, attempt.positions.begin());
         attempt.ok = false;
       }
       return false;
@@ -1537,9 +1580,9 @@ protected:
     if (replay_capture_ && replay_write_count_ < replay_write_attempts_.size())
     {
       auto & attempt = replay_write_attempts_[replay_write_count_++];
-      attempt.joint_count = std::min(positions.size(), jtac_replay::kMaxJoints);
+      attempt.joint_count = std::min(positions.size, jtac_replay::kMaxJoints);
       std::copy_n(
-        positions.begin(), attempt.joint_count, attempt.positions.begin());
+        positions.data, attempt.joint_count, attempt.positions.begin());
       attempt.ok = ok;
     }
     return ok;
@@ -1822,6 +1865,153 @@ TEST(MoonJtacControllerTest, cycle_interface_values_do_not_allocate)
   static_cast<void>(wrench);
   static_cast<void>(transform);
   static_cast<void>(output);
+}
+
+TEST(MoonJtacControllerTest, command_sink_rejects_wrong_size_and_non_finite)
+{
+  MoonControllerRig rig;
+  ASSERT_TRUE(rig.setup());
+  auto & sink = rig.controller.ros_command_sink_for_test();
+  const double before0 = rig.command_values[0];
+  const double before1 = rig.command_values[1];
+
+  const double wrong_size[1] = {0.5};
+  admittance_controller::JointCommandView command;
+  command.position = {wrong_size, 1};
+  command.position_available = true;
+  auto result = sink.write(command);
+  EXPECT_FALSE(result.accepted());
+  EXPECT_EQ(result.reason, admittance_controller::StopReason::InvalidInput);
+  EXPECT_DOUBLE_EQ(rig.command_values[0], before0);
+  EXPECT_DOUBLE_EQ(rig.command_values[1], before1);
+
+  const double non_finite[2] = {
+    std::numeric_limits<double>::quiet_NaN(), 0.2};
+  command.position = {non_finite, 2};
+  result = sink.write(command);
+  EXPECT_FALSE(result.accepted());
+  EXPECT_EQ(result.reason, admittance_controller::StopReason::WriteFailure);
+  // 先整体校验再写入：第一关节不能用合法值造成部分更新。
+  EXPECT_DOUBLE_EQ(rig.command_values[0], before0);
+  EXPECT_DOUBLE_EQ(rig.command_values[1], before1);
+}
+
+namespace
+{
+size_t replay_check_attempts(
+  TestableMoonJtacController & controller,
+  jtac_replay::CheckAttempt (&attempts)[jtac_replay::kMaxChecks])
+{
+  return controller.replay_check_attempts_for_test(
+    attempts, jtac_replay::kMaxChecks);
+}
+}  // namespace
+
+TEST(MoonJtacControllerTest, scripted_command_sink_reject_then_accept)
+{
+  MoonControllerRig rig;
+  ASSERT_TRUE(rig.setup());
+  ASSERT_TRUE(rig.controller.inject_running_goal());
+  rig.controller.use_scripted_command_sink(true);
+  const moon_jtac_controller::WriteOutcome outcomes[] = {
+    moon_jtac_controller::WriteOutcome::Rejected,
+    moon_jtac_controller::WriteOutcome::Accepted};
+  rig.controller.scripted_sink_for_test().set_outcomes(outcomes, 2);
+  rig.controller.begin_replay_capture();
+
+  const auto period = rclcpp::Duration::from_seconds(0.01);
+  ASSERT_EQ(
+    rig.controller.update(rclcpp::Time(0), period),
+    controller_interface::return_type::OK);
+
+  const auto & sink = rig.controller.scripted_sink_for_test();
+  ASSERT_EQ(sink.call_count(), 2u);
+  EXPECT_EQ(sink.call(0).scripted, moon_jtac_controller::WriteOutcome::Rejected);
+  EXPECT_EQ(sink.call(1).scripted, moon_jtac_controller::WriteOutcome::Accepted);
+  EXPECT_FALSE(sink.call(0).result.accepted());
+  EXPECT_TRUE(sink.call(1).result.accepted());
+
+  jtac_replay::CheckAttempt checks[jtac_replay::kMaxChecks];
+  const size_t check_count = replay_check_attempts(rig.controller, checks);
+  ASSERT_EQ(check_count, 2u);
+  EXPECT_TRUE(checks[0].sink_called);
+  EXPECT_FALSE(checks[0].accepted);
+  EXPECT_FALSE(checks[0].interface_called);
+  EXPECT_TRUE(checks[1].sink_called);
+  EXPECT_TRUE(checks[1].accepted);
+  EXPECT_TRUE(checks[1].interface_called);
+}
+
+TEST(MoonJtacControllerTest, scripted_command_sink_reject_reject_accept)
+{
+  MoonControllerRig rig;
+  ASSERT_TRUE(rig.setup());
+  ASSERT_TRUE(rig.controller.inject_running_goal());
+  rig.controller.use_scripted_command_sink(true);
+  const moon_jtac_controller::WriteOutcome outcomes[] = {
+    moon_jtac_controller::WriteOutcome::Rejected,
+    moon_jtac_controller::WriteOutcome::Rejected,
+    moon_jtac_controller::WriteOutcome::Accepted};
+  rig.controller.scripted_sink_for_test().set_outcomes(outcomes, 3);
+  rig.controller.begin_replay_capture();
+
+  const auto period = rclcpp::Duration::from_seconds(0.01);
+  ASSERT_EQ(
+    rig.controller.update(rclcpp::Time(0), period),
+    controller_interface::return_type::OK);
+
+  const auto & sink = rig.controller.scripted_sink_for_test();
+  ASSERT_EQ(sink.call_count(), 3u);
+  EXPECT_FALSE(sink.call(0).result.accepted());
+  EXPECT_FALSE(sink.call(1).result.accepted());
+  EXPECT_TRUE(sink.call(2).result.accepted());
+  EXPECT_EQ(
+    rig.controller.state(), admittance_controller::ExecutionState::Fault);
+  EXPECT_EQ(rig.controller.ready_result_count(), 1u);
+
+  jtac_replay::CheckAttempt checks[jtac_replay::kMaxChecks];
+  const size_t check_count = replay_check_attempts(rig.controller, checks);
+  ASSERT_EQ(check_count, 3u);
+  EXPECT_FALSE(checks[0].accepted);
+  EXPECT_FALSE(checks[1].accepted);
+  EXPECT_TRUE(checks[2].accepted);
+  EXPECT_TRUE(checks[2].sink_called);
+}
+
+TEST(MoonJtacControllerTest, scripted_command_sink_rejects_all_attempts)
+{
+  MoonControllerRig rig;
+  ASSERT_TRUE(rig.setup());
+  ASSERT_TRUE(rig.controller.inject_running_goal());
+  rig.controller.use_scripted_command_sink(true);
+  const moon_jtac_controller::WriteOutcome outcomes[] = {
+    moon_jtac_controller::WriteOutcome::Rejected,
+    moon_jtac_controller::WriteOutcome::Rejected,
+    moon_jtac_controller::WriteOutcome::Rejected};
+  rig.controller.scripted_sink_for_test().set_outcomes(outcomes, 3);
+  rig.controller.begin_replay_capture();
+
+  const auto period = rclcpp::Duration::from_seconds(0.01);
+  EXPECT_EQ(
+    rig.controller.update(rclcpp::Time(0), period),
+    controller_interface::return_type::ERROR);
+
+  const auto & sink = rig.controller.scripted_sink_for_test();
+  ASSERT_EQ(sink.call_count(), 3u);
+  for (size_t i = 0; i < sink.call_count(); ++i)
+  {
+    EXPECT_FALSE(sink.call(i).result.accepted());
+  }
+
+  jtac_replay::CheckAttempt checks[jtac_replay::kMaxChecks];
+  const size_t check_count = replay_check_attempts(rig.controller, checks);
+  ASSERT_EQ(check_count, 3u);
+  for (size_t i = 0; i < check_count; ++i)
+  {
+    EXPECT_TRUE(checks[i].sink_called);
+    EXPECT_FALSE(checks[i].accepted);
+  }
+  EXPECT_EQ(rig.controller.ready_result_count(), 1u);
 }
 
 TEST(MoonJtacControllerTest, activate_holds_without_goal_and_exports_no_references)
@@ -6511,7 +6701,20 @@ TEST(BaselineReplay, candidate_limit)
     {
       return false;
     }
-    return session.run_until_result(300, true);
+    if (!session.run_until_result(300, true)) {
+      return false;
+    }
+    // 最终检查拒绝时命令出口不应被调用；与硬件/脚本出口拒绝区分。
+    bool saw_final_check_reject = false;
+    for (const auto & cycle : capture.cycles) {
+      for (size_t i = 0; i < cycle.check_count; ++i) {
+        if (!cycle.checks[i].accepted && !cycle.checks[i].sink_called) {
+          saw_final_check_reject = true;
+        }
+      }
+    }
+    EXPECT_TRUE(saw_final_check_reject);
+    return true;
   }));
 }
 

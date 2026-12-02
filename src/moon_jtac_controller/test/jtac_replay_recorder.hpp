@@ -89,6 +89,9 @@ struct CheckAttempt
   std::array<double, kMaxJoints> velocities{};
   std::array<double, kMaxJoints> accelerations{};
   bool accepted = false;       // write_checked_command 整体成功
+  bool sink_called = false;    // 纯检查通过后是否实际调用命令出口
+  uint8_t sink_outcome = 0;    // WriteOutcome；只在 sink_called 时有意义
+  int32_t sink_reason = 0;     // WriteResult::reason
   bool interface_called = false;
   bool interface_accepted = false;
   int32_t reason = 0;
@@ -563,6 +566,9 @@ inline void serialize_check_attempt(std::ostream & os, const CheckAttempt & chec
   os << ",\"accelerations\":";
   json_array(os, check.accelerations.data(), check.joint_count);
   os << ",\"accepted\":" << (check.accepted ? "true" : "false")
+     << ",\"sink_called\":" << (check.sink_called ? "true" : "false")
+     << ",\"sink_outcome\":" << static_cast<int>(check.sink_outcome)
+     << ",\"sink_reason\":" << check.sink_reason
      << ",\"interface_called\":"
      << (check.interface_called ? "true" : "false")
      << ",\"interface_accepted\":"

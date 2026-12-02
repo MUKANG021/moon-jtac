@@ -39,6 +39,16 @@
 
 namespace moon_jtac_controller
 {
+MoonJtacController::MoonJtacController()
+: ros_command_sink_(*this)
+{
+}
+
+CommandSink & MoonJtacController::command_sink() noexcept
+{
+  return ros_command_sink_;
+}
+
 controller_interface::return_type MoonJtacController::return_type_for(
   CycleStatus status) noexcept
 {
@@ -2044,26 +2054,55 @@ void MoonJtacController::read_joint_feedback(
   sample.freshness = FreshnessEvidence::Unknown;
 }
 
-bool MoonJtacController::write_joint_positions(const std::vector<double> & positions)
+bool MoonJtacController::write_joint_positions(
+  admittance_controller::BorrowedSpan<const double> positions)
 {
-  if (positions.size() != joint_names_.size() || position_command_.size() != joint_names_.size())
+  if (
+    positions.data == nullptr || positions.size != joint_names_.size() ||
+    position_command_.size() != joint_names_.size() ||
+    core_.last_written_positions_.size() != positions.size)
   {
     return false;
   }
   // 先整体校验，再写接口：非有限值或尺寸错误不能造成部分关节已更新。
-  for (const double position : positions)
+  for (size_t i = 0; i < positions.size; ++i)
   {
-    if (!std::isfinite(position))
+    if (!std::isfinite(positions.data[i]))
     {
       return false;
     }
   }
   for (size_t i = 0; i < joint_names_.size(); ++i)
   {
-    position_command_[i].get().set_value(positions[i]);
+    position_command_[i].get().set_value(positions.data[i]);
   }
-  core_.last_written_positions_ = positions;
+  std::copy(
+    positions.data, positions.data + positions.size,
+    core_.last_written_positions_.begin());
   return true;
+}
+
+moon_jtac_controller::WriteResult MoonJtacController::RosCommandSink::write(
+  const admittance_controller::JointCommandView & command) noexcept
+{
+  WriteResult result;
+  if (
+    !command.position_available || command.position.data == nullptr ||
+    command.position.size != controller_.joint_names_.size())
+  {
+    result.outcome = WriteOutcome::Rejected;
+    result.reason = admittance_controller::StopReason::InvalidInput;
+    return result;
+  }
+  if (!controller_.write_joint_positions(command.position))
+  {
+    result.outcome = WriteOutcome::Rejected;
+    result.reason = admittance_controller::StopReason::WriteFailure;
+    return result;
+  }
+  result.outcome = WriteOutcome::Accepted;
+  result.reason = admittance_controller::StopReason::None;
+  return result;
 }
 
 bool MoonJtacController::sample_reference(
@@ -2152,10 +2191,19 @@ bool MoonJtacController::write_checked_command(
     return false;
   }
 
-  if (!write_joint_positions(output_command_.positions))
+  ++command_sink_calls_;
+  last_sink_result_ =
+    command_sink().write(admittance_controller::view(output_command_));
+  if (!last_sink_result_.accepted())
   {
+    // 保持原有外部失败原因 WriteFailure；更细的派发原因保存在
+    // last_sink_result_，供诊断/测试区分最终检查拒绝与硬件出口拒绝。
     detail.reason = admittance_controller::StopReason::WriteFailure;
     detail.status = admittance_controller::CheckStatus::ExecutionError;
+    detail.joint = last_sink_result_.joint;
+    detail.component = last_sink_result_.component;
+    detail.value = last_sink_result_.value;
+    detail.limit = last_sink_result_.limit;
     return false;
   }
   // 写入成功后才提交候选历史与最后命令快照。

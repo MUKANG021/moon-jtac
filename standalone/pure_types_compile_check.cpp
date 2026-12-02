@@ -18,6 +18,7 @@
 #include "admittance_controller/admittance_runtime.hpp"
 #include "admittance_controller/joint_command_types.hpp"
 #include "moon_jtac_controller/admittance_input.hpp"
+#include "moon_jtac_controller/command_sink.hpp"
 #include "moon_jtac_controller/goal_ledger.hpp"
 #include "moon_jtac_controller/goal_management.hpp"
 #include "moon_jtac_controller/jtac_core.hpp"
@@ -60,6 +61,10 @@ namespace
   moon_jtac_controller::CycleOutput cycle_output;
   cycle_output.command = command_view;
   const auto status = moon_jtac_controller::CycleStatus::Ok;
+  moon_jtac_controller::CommandSink * command_sink = nullptr;
+  moon_jtac_controller::WriteResult write_result;
+  static_cast<void>(command_sink);
+  static_cast<void>(write_result);
   static_cast<void>(pending_goal);
   static_cast<void>(pending_cancel);
   static_cast<void>(feedback_view);
