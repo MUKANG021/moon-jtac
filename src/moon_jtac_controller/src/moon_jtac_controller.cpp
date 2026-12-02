@@ -3333,7 +3333,6 @@ controller_interface::return_type MoonJtacController::update(
     cancel != nullptr && cancel->request_sequence != 0 &&
     cancel->request_sequence != core_.last_consumed_cancel_;
 
-  auto state = core_.state_machine_.state();
   // 本周期诊断身份：优先当前活动目标；等待启动的目标也记录为 Pending。
   GoalContext * goal_context =
     core_.goal_ledger_.context(core_.current_goal_slot_);
@@ -3406,295 +3405,44 @@ controller_interface::return_type MoonJtacController::update(
     return return_type_for(write_status);
   }
 
-  if (!scratch.write_ok)
+  // 写入成功后的提交与结案统一由核心执行；结果快照经钩子补齐字符串并发布。
+  const CycleResultHook result_hook{
+    [](void * user, size_t slot, const GoalContext & context, bool final,
+      bool candidate_valid, bool candidate_committed,
+      const ExecutionTrace & event_trace, DiagnosticEventKind kind) {
+      static_cast<MoonJtacController *>(user)->capture_feedback_snapshot(
+        slot, context, final, candidate_valid, candidate_committed,
+        &event_trace, kind);
+    },
+    this};
+  const CycleCompletion completion = core_.complete_cycle(
+    dt, trace, scratch, result_hook);
+  if (exit_requested_.load(std::memory_order_acquire))
   {
-    // 停止命令也未能写入：不提交运动状态，但必须给出“停止未确认”的故障结果，
-    // 不能静默丢弃，也不能伪装成正常取消完成。原始任务原因与停止失败分开保存。
-    const size_t failing_slot = core_.current_goal_slot_;
-    if (failing_slot != GoalLedger::kInvalidSlot)
+    if (completion.exit_state == CycleExitState::Stopped)
     {
-      finish_goal_with_stop_failure(scratch.pending_reason, scratch.detail.reason, scratch.detail);
+      // 目标终态已决定且停止反馈已确认；结果发送完成后非实时侧再发布
+      // exit_status=stopped，避免入口在目标终态之前卸载控制器。
+      exit_phase_.store(static_cast<uint8_t>(ExitPhase::Stopped));
+      exit_stop_confirmed_.store(true, std::memory_order_release);
     }
-    trace.write_ok = false;
-    trace.kind = TraceKind::Anomaly;
-    trace.reason = static_cast<int32_t>(scratch.pending_reason);
-    trace.stop_failure_reason = static_cast<int32_t>(scratch.detail.reason);
-    trace.stop_failure_joint = scratch.detail.joint;
-    trace.stop_failure_value = scratch.detail.value;
-    trace.stop_failure_limit = scratch.detail.limit;
-    trace.output_source = static_cast<uint8_t>(scratch.source);
-    trace.execution_state = static_cast<int32_t>(core_.state_machine_.state());
-    if (goal_context != nullptr)
+    else if (completion.exit_state == CycleExitState::Fault)
     {
-      trace.goal_phase = static_cast<int32_t>(goal_context->phase);
+      exit_phase_.store(static_cast<uint8_t>(ExitPhase::Fault));
+      exit_stop_confirmed_.store(false, std::memory_order_release);
     }
+  }
+
+
+  if (completion.status != CycleStatus::Ok)
+  {
+    // 失败返回路径保持原有 trace 字段集合：不额外填充成功周期才有的值。
     trace.command_sequence = written_command_sequence_;
     trace.command_hash = written_command_hash_;
     trace.command_position0 = written_command_position0_;
-    if (goal_context != nullptr && failing_slot != GoalLedger::kInvalidSlot)
-    {
-      capture_feedback_snapshot(
-        failing_slot, *goal_context, true, false, false, &trace,
-        DiagnosticEventKind::Result);
-    }
-    // 实时线程只提交诊断事件；非实时侧消费 trace 后再输出日志。
     trace_buffer_.push(trace);
-    return return_type_for(CycleStatus::CommandWriteFailed);
+    return return_type_for(completion.status);
   }
-  trace.write_ok = true;
-
-  // 6) 写入成功后才提交所选来源的状态；然后才产生结果事件。
-  if (scratch.source == OutputSource::Trajectory && !scratch.endpoint_reach)
-  {
-    // 正常路径成功：末端等待周期只提交导纳候选，不推进 tau。
-    if (scratch.commit_trajectory_progress)
-    {
-      goal_context->commit_trajectory_time(scratch.progress_time, scratch.progress_segment);
-      trace.committed = true;
-      trace.committed_after = scratch.progress_time;
-      trace.segment_index = scratch.progress_segment;
-      if (trace.first_sample)
-      {
-        trace.kind = TraceKind::FirstCommit;
-      }
-    }
-    const bool had_admittance_candidate = core_.admittance_candidate_prepared_;
-    bool candidate_committed = false;
-    if (core_.admittance_candidate_prepared_ && core_.admittance_input_ != nullptr)
-    {
-      candidate_committed = core_.admittance_input_->commit_candidate();
-      core_.admittance_candidate_prepared_ = false;
-    }
-    capture_feedback_snapshot(
-      core_.current_goal_slot_, *goal_context, false, had_admittance_candidate,
-      candidate_committed, &trace);
-  }
-  else if (scratch.source == OutputSource::Trajectory && scratch.endpoint_reach)
-  {
-    // tau 到达 T：提交末点进度并把名义终点固定下来，进入末端等待。
-    // 此时不产生成功结果；成功必须等实际反馈到位并停止确认之后。
-    goal_context->commit_trajectory_time(scratch.progress_time, scratch.progress_segment);
-    const bool had_admittance_candidate = core_.admittance_candidate_prepared_;
-    bool candidate_committed = false;
-    if (core_.admittance_candidate_prepared_ && core_.admittance_input_ != nullptr)
-    {
-      candidate_committed = core_.admittance_input_->commit_candidate();
-      core_.admittance_candidate_prepared_ = false;
-    }
-    if (
-      core_.reference_positions_.size() == joint_count &&
-      core_.reference_velocities_.size() == joint_count &&
-      core_.endpoint_positions_.size() == joint_count &&
-      core_.endpoint_velocities_.size() == joint_count)
-    {
-      std::copy(
-        core_.reference_positions_.begin(), core_.reference_positions_.end(),
-        core_.endpoint_positions_.begin());
-      std::copy(
-        core_.reference_velocities_.begin(), core_.reference_velocities_.end(),
-        core_.endpoint_velocities_.begin());
-    }
-    goal_context->mark_endpoint_wait();
-    trace.committed = true;
-    trace.committed_after = scratch.progress_time;
-    trace.segment_index = scratch.progress_segment;
-    trace.kind = TraceKind::End;
-    capture_feedback_snapshot(
-      core_.current_goal_slot_, *goal_context, false, had_admittance_candidate,
-      candidate_committed, &trace);
-  }
-  else if (scratch.source == OutputSource::Stopping)
-  {
-    // 停止可以跨多个周期：退出类别随 StopRuntime 保存，不能依赖请求周期的局部值。
-    // 停止命令已成功写入并提交了停止状态；这里推进停止阶段并尝试反馈确认。
-    admittance_controller::TransitionConditions stop_conditions;
-    stop_conditions.stop_capable = true;
-    stop_conditions.reference_synced = true;
-    stop_conditions.blocking_fault = false;
-    core_.state_machine_.handle(
-      admittance_controller::ExecutionEvent::StopCommandReady, stop_conditions);
-    if (core_.stop_runtime_.command_complete)
-    {
-      core_.state_machine_.handle(
-        admittance_controller::ExecutionEvent::StopProfileComplete,
-        stop_conditions);
-    }
-
-    admittance_controller::FaultDetail confirm_detail;
-    const bool confirmed = core_.stop_runtime_.command_complete
-      ? core_.confirm_stop_feedback(dt, confirm_detail)
-      : false;
-    if (confirmed)
-    {
-      // 停止成功：按触发停止的任务结果结案。正常完成还要用实际反馈再核对
-      // 一次目标与收尾条件，避免“停止成功但没到位”被报告为成功。
-      GoalOutcome final_outcome = core_.stop_runtime_.outcome;
-      admittance_controller::StopReason final_reason = core_.stop_runtime_.task_reason;
-      admittance_controller::FaultDetail final_detail =
-        core_.stop_runtime_.task_detail;
-      bool final_detail_valid = core_.stop_runtime_.task_detail_valid;
-      if (final_outcome == GoalOutcome::Succeeded && goal_context != nullptr)
-      {
-        admittance_controller::FaultDetail post_goal_detail;
-        admittance_controller::FaultDetail post_completion_detail;
-        const bool goal_ok = standard_goal_satisfied(
-          *goal_context, trace, post_goal_detail);
-        const bool completion_ok = goal_ok
-          ? completion_conditions_satisfied(
-              *goal_context, trace, post_completion_detail)
-          : false;
-        if (!goal_ok || !completion_ok)
-        {
-          final_detail = goal_ok ? post_completion_detail : post_goal_detail;
-          final_detail_valid = true;
-          final_outcome = GoalOutcome::Aborted;
-          final_reason = final_detail.reason;
-          scratch.stop_trace_kind = TraceKind::Abort;
-          trace.check_joint = final_detail.joint;
-          trace.check_component = static_cast<int32_t>(final_detail.constraint);
-          trace.check_value = final_detail.value;
-          trace.check_limit = final_detail.limit;
-        }
-      }
-      if (!core_.establish_hold_baseline() && final_outcome == GoalOutcome::Succeeded)
-      {
-        final_outcome = GoalOutcome::Aborted;
-        final_reason = admittance_controller::StopReason::ExecutionNotReady;
-        final_detail = admittance_controller::FaultDetail{};
-        final_detail.reason = final_reason;
-        final_detail_valid = false;
-        scratch.stop_trace_kind = TraceKind::Abort;
-      }
-
-      // 先决定结果，再采集 final 事件：这样快照同时携带原始原因与停止失败
-      // 原因，而状态机仍处于 Stopping，stop_phase 不会丢掉停止阶段。
-      const size_t finishing_slot = core_.current_goal_slot_;
-      if (finishing_slot != GoalLedger::kInvalidSlot)
-      {
-        core_.finish_goal(
-          final_outcome, final_reason,
-          final_detail_valid ? &final_detail : nullptr);
-      }
-      if (goal_context != nullptr && finishing_slot != GoalLedger::kInvalidSlot)
-      {
-        capture_feedback_snapshot(
-          finishing_slot, *goal_context, true, false, false, &trace,
-          DiagnosticEventKind::Result);
-      }
-      stop_conditions.stop_confirmed = true;
-      core_.state_machine_.handle(
-        admittance_controller::ExecutionEvent::StopConfirmed, stop_conditions);
-      state = core_.state_machine_.state();
-      core_.stop_runtime_.active = false;
-      if (exit_requested_.load(std::memory_order_acquire))
-      {
-        // 目标终态已决定且停止反馈已确认；结果发送完成后非实时侧再发布
-        // exit_status=stopped，避免入口在目标终态之前卸载控制器。
-        exit_phase_.store(static_cast<uint8_t>(ExitPhase::Stopped));
-        exit_stop_confirmed_.store(true, std::memory_order_release);
-      }
-      trace.kind = scratch.stop_trace_kind;
-      trace.reason = static_cast<int32_t>(final_reason);
-    }
-    else
-    {
-      // 反馈尚未确认：继续输出停止终点保持命令并累计整个停止过程的时间。
-      // 超时表示停止未被确认，必须进入 Fault 并给出“停止未确认”结果。
-      if (scratch.stop_requested)
-      {
-        trace.kind = scratch.stop_trace_kind;
-        trace.reason = static_cast<int32_t>(core_.stop_runtime_.task_reason);
-      }
-      core_.stop_runtime_.elapsed += dt;
-      if (core_.stop_runtime_.elapsed > core_.stop_timeout_)
-      {
-        admittance_controller::FaultDetail timeout_detail = confirm_detail;
-        if (timeout_detail.reason == admittance_controller::StopReason::None)
-        {
-          timeout_detail.reason =
-            admittance_controller::StopReason::StopConfirmationTimeout;
-          timeout_detail.status = admittance_controller::CheckStatus::NotReady;
-          timeout_detail.value = core_.stop_runtime_.elapsed;
-          timeout_detail.limit = core_.stop_timeout_;
-        }
-        const auto task_reason = core_.stop_runtime_.task_reason;
-        const size_t failing_slot = core_.current_goal_slot_;
-        if (goal_context != nullptr)
-        {
-          // 先过渡到 Fault，再决定结果并采集 final 事件，stop_phase 记录 fault。
-          admittance_controller::TransitionConditions fault_conditions;
-          fault_conditions.stop_capable = false;
-          fault_conditions.reference_synced = false;
-          fault_conditions.blocking_fault = true;
-          core_.state_machine_.handle(
-            admittance_controller::ExecutionEvent::StopFailed, fault_conditions);
-          state = core_.state_machine_.state();
-        }
-        core_.stop_runtime_.active = false;
-        if (failing_slot != GoalLedger::kInvalidSlot)
-        {
-          finish_goal_with_stop_failure(
-            task_reason, timeout_detail.reason, timeout_detail);
-        }
-        if (goal_context != nullptr && failing_slot != GoalLedger::kInvalidSlot)
-        {
-          capture_feedback_snapshot(
-            failing_slot, *goal_context, true, false, false, &trace,
-            DiagnosticEventKind::Result);
-        }
-        trace.kind = TraceKind::Timeout;
-        trace.reason = static_cast<int32_t>(task_reason);
-        trace.stop_failure_reason = static_cast<int32_t>(timeout_detail.reason);
-      }
-    }
-  }
-  else if (scratch.source == OutputSource::Fault)
-  {
-    // 故障策略为保持；状态已经是 Fault，保持命令写入成功后才产生结果。
-    const size_t failing_slot = core_.current_goal_slot_;
-    bool result_decided_here = false;
-    if (failing_slot != GoalLedger::kInvalidSlot)
-    {
-      if (scratch.pending_stop_failure)
-      {
-        // 停止不可用/生成失败/写入失败：任务原因与停止失败分开保存。
-        finish_goal_with_stop_failure(
-          scratch.pending_reason, scratch.pending_stop_failure_reason,
-          scratch.pending_stop_failure_detail);
-        result_decided_here = true;
-      }
-      else if (scratch.finish_after_write)
-      {
-        core_.finish_goal(
-          scratch.pending_outcome, scratch.pending_reason,
-          scratch.pending_detail_valid ? &scratch.pending_detail : nullptr);
-        result_decided_here = true;
-      }
-    }
-    if (result_decided_here)
-    {
-      trace.kind = scratch.stop_trace_kind;
-      trace.reason = static_cast<int32_t>(scratch.pending_reason);
-      if (scratch.pending_stop_failure)
-      {
-        trace.stop_failure_reason =
-          static_cast<int32_t>(scratch.pending_stop_failure_reason);
-        trace.stop_failure_joint = scratch.pending_stop_failure_detail.joint;
-        trace.stop_failure_value = scratch.pending_stop_failure_detail.value;
-        trace.stop_failure_limit = scratch.pending_stop_failure_detail.limit;
-      }
-    }
-    if (goal_context != nullptr && failing_slot != GoalLedger::kInvalidSlot)
-    {
-      // 结果原因已经写入上下文后再采集 final 事件，避免只看到状态而看不到
-      // “为什么停止/为什么故障”。
-      capture_feedback_snapshot(
-        failing_slot, *goal_context, true, false, false, &trace,
-        result_decided_here ? DiagnosticEventKind::Result
-        : DiagnosticEventKind::Final);
-    }
-  }
-  // Hold：只写保持命令；不提交轨迹、导纳或目标结果。
 
   trace.execution_state = static_cast<int32_t>(core_.state_machine_.state());
   trace.output_source = static_cast<uint8_t>(scratch.source);
@@ -3716,7 +3464,7 @@ controller_interface::return_type MoonJtacController::update(
       ? core_.last_commanded_.acceleration[0]
       : 0.0;
   trace_buffer_.push(trace);
-  return return_type_for(CycleStatus::Ok);
+  return return_type_for(completion.status);
 }
 
 }  // namespace moon_jtac_controller

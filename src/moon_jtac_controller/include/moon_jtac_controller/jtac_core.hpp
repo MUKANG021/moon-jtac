@@ -244,6 +244,31 @@ struct CycleEventHook
   void * user = nullptr;
 };
 
+/// 宿主反馈快照回调。结案路径在核心决定结果后同步调用，由宿主补齐字符串
+/// 并发布；不得分配或保留视图。
+struct CycleResultHook
+{
+  void (*capture_feedback)(
+    void * user, size_t slot, const GoalContext & context, bool final,
+    bool admittance_candidate_valid, bool admittance_candidate_committed,
+    const ExecutionTrace & trace, DiagnosticEventKind event_kind) = nullptr;
+  void * user = nullptr;
+};
+
+/// 写后提交完成后需要宿主同步的退出状态。
+enum class CycleExitState : uint8_t
+{
+  None = 0,
+  Stopped,
+  Fault,
+};
+
+struct CycleCompletion
+{
+  CycleStatus status = CycleStatus::Ok;
+  CycleExitState exit_state = CycleExitState::None;
+};
+
 /**
  * @brief 一个控制周期的局部决策结果。
  *
@@ -366,6 +391,12 @@ public:
   CycleStatus execute_write_attempts(
     double dt, ExecutionTrace & trace, CycleScratch & scratch,
     CycleWriteHook write_hook, CycleEventHook event_hook = {});
+  /// 写入成功后的提交与结案：轨迹时间/导纳积分提交、末端等待切换、
+  /// 停止阶段与确认推进、结果事件与最终快照、各失败返回路径。
+  /// 命令已经接受时，后续内部提交失败不抹掉实际写入；软件故障另行记录。
+  CycleCompletion complete_cycle(
+    double dt, ExecutionTrace & trace, CycleScratch & scratch,
+    CycleResultHook result_hook);
   /// 末端等待允许时限；只读目标容差快照，不参与积分。
   EndpointWaitLimit endpoint_wait_limit(const GoalContext & context) const;
   /// 从同一 tau 采样 q/v/a 到核心参考缓冲，并设置加速度来源与有效性。

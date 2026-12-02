@@ -1161,3 +1161,19 @@ wrapper: take_ready → receipt → ROS result → acknowledge(receipt) → core
   `CycleEventHook` 在停止候选推进之前同步发出，保持原事件内容与时点。
 - 本方法只执行尝试与回退，不改变轨迹时间、导纳积分、末端等待或结果结案；
   这些提交与结案仍按写入成功后的固定顺序执行。
+
+### 13.16 写后提交、停止阶段推进与结案
+
+- `JtacCore::complete_cycle()` 在写入已被接受后执行唯一的提交/结案路径：
+  轨迹时间提交、导纳候选提交、末端等待切换、停止阶段（`StopCommandReady`/
+  `StopProfileComplete`/`StopConfirmed`）与反馈确认推进、目标结案以及 final
+  快照回调。
+- 命令已经接受时，后续内部提交失败不能抹掉这次实际输出：正式命令历史与
+  最后写入位置保留接受结果；停止候选提交失败按 `StopNotAvailable` 记录并
+  进入 Fault，实际停止命令仍是后续故障保持的衔接点。
+- 最终快照由宿主 `CycleResultHook` 在核心决定结果后同步补齐字符串并发布；
+  核心仍负责数值、身份、原因与提交标记。
+- 退出请求的对外状态（`Stopped`/`Fault`）由核心返回 `CycleExitState`，
+  控制器只按 `exit_requested_` 同步；结案与状态推进没有第二份实现。
+- 终端写入失败返回 `CommandWriteFailed`，目标按“停止未确认”结案，
+  不虚构成功写入；成功路径在写入被接受后才提交 tau/积分并产生结果事件。

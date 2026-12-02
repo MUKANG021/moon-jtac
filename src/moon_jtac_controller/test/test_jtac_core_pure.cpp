@@ -74,7 +74,7 @@ public:
     return StopReason::None;
   }
 
-  bool commit_candidate() override { return true; }
+  bool commit_candidate() override { ++commit_calls; return true; }
   void discard_candidate() override {}
 
   const admittance_controller::FaultDetail & last_fault_detail() const override
@@ -107,6 +107,7 @@ public:
   int configure_calls = 0;
   int update_parameters_calls = 0;
   int reset_calls = 0;
+  int commit_calls = 0;
   size_t configured_joints = 0;
   uint64_t version = 7;
   bool configure_result = true;
@@ -442,6 +443,34 @@ struct ScriptedWriteAttempts
   CycleWriteHook hook()
   {
     return CycleWriteHook{&ScriptedWriteAttempts::thunk, this};
+  }
+};
+
+/// 记录结果快照回调的次数与参数。
+struct SnapshotCaptureCounter
+{
+  int calls = 0;
+  bool final = false;
+  bool candidate_valid = false;
+  bool candidate_committed = false;
+  DiagnosticEventKind kind = DiagnosticEventKind::None;
+
+  static void thunk(
+    void * user, size_t /*slot*/, const GoalContext & /*context*/, bool is_final,
+    bool valid, bool committed, const ExecutionTrace & /*trace*/,
+    DiagnosticEventKind event_kind)
+  {
+    auto * self = static_cast<SnapshotCaptureCounter *>(user);
+    ++self->calls;
+    self->final = is_final;
+    self->candidate_valid = valid;
+    self->candidate_committed = committed;
+    self->kind = event_kind;
+  }
+
+  CycleResultHook hook()
+  {
+    return CycleResultHook{&SnapshotCaptureCounter::thunk, this};
   }
 };
 
@@ -2365,6 +2394,244 @@ TEST(JtacCoreWriteAttemptTest, ft_failure_before_candidate_never_writes_normal_c
   // 只有停止命令被尝试；正常候选未生成，不能写入不存在的命令。
   EXPECT_EQ(writes.calls, 1u);
   EXPECT_FALSE(trace.candidate_write_attempted);
+}
+
+
+
+TEST(JtacCoreCommitTest, normal_accept_commits_tau_and_admittance_once)
+{
+  JtacCore core;
+  auto admittance = std::make_unique<FakeAdmittanceInput>();
+  FakeAdmittanceInput * fake = admittance.get();
+  core.set_admittance_input(std::move(admittance));
+  ASSERT_TRUE(core.configure(make_configuration(true, true)).ok());
+  ASSERT_TRUE(core.activate(make_sample({0.0, 0.0}, {0.0, 0.0})).ok());
+  admittance_controller::TransitionConditions conditions;
+  conditions.reference_synced = true;
+  conditions.blocking_fault = false;
+  core.state_machine_.handle(
+    admittance_controller::ExecutionEvent::StartRequested, conditions);
+  const auto goal = start_running_goal(core);
+  core.admittance_candidate_prepared_ = true;
+
+  CycleScratch scratch;
+  scratch.source = OutputSource::Trajectory;
+  scratch.commit_trajectory_progress = true;
+  scratch.progress_time = 0.5;
+  scratch.progress_segment = 1;
+  scratch.write_ok = true;
+  ExecutionTrace trace;
+  trace.first_sample = true;
+  SnapshotCaptureCounter capture;
+  const auto completion =
+    core.complete_cycle(0.01, trace, scratch, capture.hook());
+
+  EXPECT_EQ(completion.status, CycleStatus::Ok);
+  EXPECT_EQ(completion.exit_state, CycleExitState::None);
+  EXPECT_DOUBLE_EQ(goal.context->trajectory_time, 0.5);
+  EXPECT_EQ(goal.context->segment_index, 1u);
+  EXPECT_EQ(trace.kind, TraceKind::FirstCommit);
+  EXPECT_TRUE(trace.committed);
+  EXPECT_EQ(fake->commit_calls, 1);
+  EXPECT_FALSE(core.admittance_candidate_prepared_);
+  EXPECT_EQ(capture.calls, 1);
+  EXPECT_FALSE(capture.final);
+  EXPECT_TRUE(capture.candidate_valid);
+  EXPECT_TRUE(capture.candidate_committed);
+  EXPECT_EQ(capture.kind, DiagnosticEventKind::None);
+}
+
+TEST(JtacCoreCommitTest, stop_cycle_does_not_commit_trajectory_or_admittance)
+{
+  JtacCore core;
+  prepare_running_core(core, {0.1, 0.2}, {0.3, -0.2});
+  const auto goal = start_running_goal(core);
+  admittance_controller::FaultDetail detail;
+  ASSERT_TRUE(core.start_controlled_stop(
+    GoalOutcome::Cancelled, StopReason::Cancel, nullptr, detail));
+
+  CycleScratch scratch;
+  scratch.source = OutputSource::Stopping;
+  ScriptedWriteAttempts writes{&core, {true}, {}, -1};
+  ExecutionTrace trace;
+  ASSERT_EQ(
+    core.execute_write_attempts(0.01, trace, scratch, writes.hook()),
+    CycleStatus::Ok);
+  SnapshotCaptureCounter capture;
+  const auto completion =
+    core.complete_cycle(0.01, trace, scratch, capture.hook());
+
+  EXPECT_EQ(completion.status, CycleStatus::Ok);
+  EXPECT_EQ(completion.exit_state, CycleExitState::None);
+  EXPECT_DOUBLE_EQ(goal.context->trajectory_time, 0.0);
+  EXPECT_EQ(goal.context->segment_index, 0u);
+  EXPECT_FALSE(trace.committed);
+  EXPECT_EQ(
+    core.state_machine_.state(), admittance_controller::ExecutionState::Stopping);
+  EXPECT_EQ(
+    core.state_machine_.phase(), admittance_controller::StopPhase::Generated);
+  EXPECT_EQ(capture.calls, 0);
+}
+
+TEST(JtacCoreCommitTest, confirmed_stop_decides_success_once_and_captures_result)
+{
+  JtacCore core;
+  prepare_running_core(core, {0.4, -0.3});
+  const auto goal = start_running_goal(core);
+  goal.context->tolerances.goal.resize(core.joint_names_.size());
+  goal.context->tolerances.completion.resize(core.joint_names_.size());
+  core.feedback_ = {0.4, -0.3};
+  core.actual_velocities_ = {0.0, 0.0};
+  core.velocity_source_ = VelocitySource::Hardware;
+  core.last_written_positions_ = {0.4, -0.3};
+  core.stop_settle_duration_ = 0.0;
+
+  admittance_controller::FaultDetail detail;
+  ASSERT_TRUE(core.start_controlled_stop(
+    GoalOutcome::Succeeded, StopReason::None, nullptr, detail));
+  CycleScratch scratch;
+  scratch.source = OutputSource::Stopping;
+  ScriptedWriteAttempts writes{&core, {true}, {}, -1};
+  ExecutionTrace trace;
+  ASSERT_EQ(
+    core.execute_write_attempts(0.01, trace, scratch, writes.hook()),
+    CycleStatus::Ok);
+
+  SnapshotCaptureCounter capture;
+  const auto completion =
+    core.complete_cycle(0.01, trace, scratch, capture.hook());
+  EXPECT_EQ(completion.status, CycleStatus::Ok);
+  EXPECT_EQ(completion.exit_state, CycleExitState::Stopped);
+  EXPECT_EQ(
+    core.state_machine_.state(), admittance_controller::ExecutionState::Hold);
+  EXPECT_EQ(
+    core.state_machine_.phase(), admittance_controller::StopPhase::Confirmed);
+  auto * context = core.goal_ledger_.context(goal.slot);
+  ASSERT_NE(context, nullptr);
+  EXPECT_EQ(context->outcome, GoalOutcome::Succeeded);
+  EXPECT_EQ(context->original_reason, StopReason::None);
+  EXPECT_TRUE(core.goal_ledger_.is_ready(goal.slot));
+  EXPECT_FALSE(core.goal_ledger_.has_active_goal());
+  EXPECT_FALSE(core.stop_runtime_.active);
+  EXPECT_EQ(capture.calls, 1);
+  EXPECT_TRUE(capture.final);
+  EXPECT_EQ(capture.kind, DiagnosticEventKind::Result);
+}
+
+TEST(JtacCoreCommitTest, hold_baseline_failure_downgrades_success)
+{
+  JtacCore core;
+  auto admittance = std::make_unique<FakeAdmittanceInput>();
+  FakeAdmittanceInput * fake = admittance.get();
+  core.set_admittance_input(std::move(admittance));
+  ASSERT_TRUE(core.configure(make_configuration(true, true)).ok());
+  ASSERT_TRUE(core.activate(make_sample({0.4, -0.3}, {0.0, 0.0})).ok());
+  admittance_controller::TransitionConditions conditions;
+  conditions.reference_synced = true;
+  conditions.blocking_fault = false;
+  core.state_machine_.handle(
+    admittance_controller::ExecutionEvent::StartRequested, conditions);
+  const auto goal = start_running_goal(core);
+  goal.context->tolerances.goal.resize(core.joint_names_.size());
+  goal.context->tolerances.completion.resize(core.joint_names_.size());
+  core.feedback_ = {0.4, -0.3};
+  core.actual_velocities_ = {0.0, 0.0};
+  core.velocity_source_ = VelocitySource::Hardware;
+  core.last_written_positions_ = {0.4, -0.3};
+  core.stop_settle_duration_ = 0.0;
+
+  admittance_controller::FaultDetail detail;
+  ASSERT_TRUE(core.start_controlled_stop(
+    GoalOutcome::Succeeded, StopReason::None, nullptr, detail));
+  CycleScratch scratch;
+  scratch.source = OutputSource::Stopping;
+  ScriptedWriteAttempts writes{&core, {true}, {}, -1};
+  ExecutionTrace trace;
+  ASSERT_EQ(
+    core.execute_write_attempts(0.01, trace, scratch, writes.hook()),
+    CycleStatus::Ok);
+
+  // 建立保持基准失败：不能继续报告成功。
+  fake->reset_result = false;
+  SnapshotCaptureCounter capture;
+  const auto completion =
+    core.complete_cycle(0.01, trace, scratch, capture.hook());
+  EXPECT_EQ(completion.exit_state, CycleExitState::Stopped);
+  auto * context = core.goal_ledger_.context(goal.slot);
+  ASSERT_NE(context, nullptr);
+  EXPECT_EQ(context->outcome, GoalOutcome::Aborted);
+  EXPECT_EQ(context->original_reason, StopReason::ExecutionNotReady);
+  EXPECT_EQ(capture.calls, 1);
+}
+
+TEST(JtacCoreCommitTest, stop_timeout_reports_stop_failure_not_cancel)
+{
+  JtacCore core;
+  prepare_running_core(core, {0.1, 0.2}, {0.3, -0.2});
+  const auto goal = start_running_goal(core);
+  core.stop_timeout_ = 0.0;
+
+  admittance_controller::FaultDetail detail;
+  ASSERT_TRUE(core.start_controlled_stop(
+    GoalOutcome::Cancelled, StopReason::Cancel, nullptr, detail));
+  CycleScratch scratch;
+  scratch.source = OutputSource::Stopping;
+  ScriptedWriteAttempts writes{&core, {true}, {}, -1};
+  ExecutionTrace trace;
+  ASSERT_EQ(
+    core.execute_write_attempts(0.01, trace, scratch, writes.hook()),
+    CycleStatus::Ok);
+
+  SnapshotCaptureCounter capture;
+  const auto completion =
+    core.complete_cycle(0.01, trace, scratch, capture.hook());
+  EXPECT_EQ(completion.status, CycleStatus::Ok);
+  EXPECT_EQ(completion.exit_state, CycleExitState::Fault);
+  auto * context = core.goal_ledger_.context(goal.slot);
+  ASSERT_NE(context, nullptr);
+  // 停止未确认：不能把取消报告为正常完成。
+  EXPECT_EQ(context->outcome, GoalOutcome::Aborted);
+  EXPECT_EQ(context->original_reason, StopReason::Cancel);
+  EXPECT_EQ(context->stop_failure_reason, StopReason::StopConfirmationTimeout);
+  EXPECT_TRUE(context->stop_unconfirmed);
+  EXPECT_EQ(capture.calls, 1);
+  EXPECT_TRUE(capture.final);
+  EXPECT_EQ(capture.kind, DiagnosticEventKind::Result);
+}
+
+TEST(JtacCoreCommitTest, commit_failure_result_keeps_accepted_write)
+{
+  JtacCore core;
+  prepare_running_core(core, {0.1, 0.2}, {0.3, -0.2});
+  const auto goal = start_running_goal(core);
+  core.last_written_positions_ = {0.1, 0.2};
+  core.command_positions_ = {0.5, 0.6};
+
+  CycleScratch scratch;
+  scratch.source = OutputSource::Trajectory;
+  scratch.require_normal_tracking = true;
+  ScriptedWriteAttempts writes{
+    &core, {false, true, true},
+    {admittance_controller::StopReason::NumericalFailure}, 1};
+  ExecutionTrace trace;
+  ASSERT_EQ(
+    core.execute_write_attempts(0.01, trace, scratch, writes.hook()),
+    CycleStatus::Ok);
+  const auto accepted_stop = core.last_written_positions_;
+
+  SnapshotCaptureCounter capture;
+  const auto completion =
+    core.complete_cycle(0.01, trace, scratch, capture.hook());
+  EXPECT_EQ(completion.status, CycleStatus::Ok);
+  EXPECT_EQ(completion.exit_state, CycleExitState::Fault);
+  auto * context = core.goal_ledger_.context(goal.slot);
+  ASSERT_NE(context, nullptr);
+  EXPECT_EQ(context->outcome, GoalOutcome::Aborted);
+  EXPECT_TRUE(context->stop_unconfirmed);
+  // 已接受的停止写入不能被后续提交失败抹掉。
+  EXPECT_EQ(core.last_written_positions_, accepted_stop);
+  EXPECT_EQ(capture.calls, 1);
+  EXPECT_EQ(capture.kind, DiagnosticEventKind::Result);
 }
 
 }  // namespace moon_jtac_controller

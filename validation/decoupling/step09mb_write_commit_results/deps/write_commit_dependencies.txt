@@ -1,0 +1,10 @@
+# 9.13b 写后提交与结案的依赖说明
+
+- `JtacCore::complete_cycle()` 只使用核心目标上下文、轨迹/导纳候选、停止
+  运行状态、状态机与反馈缓冲；不直接发布 ROS 消息。
+- final/结果快照经非捕获 `CycleResultHook` 同步交给宿主，由宿主补齐配置/
+  frame 字符串并发布；数值、身份、原因与提交标记仍由核心生成。
+- 退出请求状态通过 `CycleCompletion::exit_state` 返回，ROS 仅同步
+  `exit_phase_`/`exit_stop_confirmed_`。
+- 命令序号/摘要诊断字段仍由 ROS 在写入后填写；失败返回路径保持原字段集合。
+- 未新增 CMake 目标、ROS 消息类型、第三方库或实时分配。
