@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites tests="2" failures="0" disabled="0" errors="0" time="0.028" timestamp="2026-12-03T02:20:58" name="AllTests">
+  <testsuite name="KinematicsContractTest" tests="2" failures="0" disabled="0" errors="0" time="0.028" timestamp="2026-12-03T02:20:58">
+    <testcase name="six_axis_matches_reference_adapter" status="run" result="completed" time="0.019" timestamp="2026-12-03T02:20:58" classname="admittance_controller.KinematicsContractTest" />
+    <testcase name="seven_axis_matches_reference_adapter" status="run" result="completed" time="0.009" timestamp="2026-12-03T02:20:58" classname="admittance_controller.KinematicsContractTest" />
+  </testsuite>
+</testsuites>

@@ -223,9 +223,6 @@ protected:
   void publish_diagnostic_status_locked();
   void publish_traces_locked();
 
-  /// 控制周期合法性：必须有限且大于 0；可选上下界由参数给出。
-  /// 不合法时本周期不推进任何时间，避免时钟跳变造成负积分或静默跳段。
-  bool control_period_valid(double dt) const;
   static uint64_t command_hash(const trajectory_msgs::msg::JointTrajectoryPoint & command);
 
   /// 封装读取：只取值和来源标记，不决定能否执行。核心负责尺寸/有限性/
@@ -377,21 +374,9 @@ protected:
   /// 封装只读取原始六维力到纯视图；调用时点由核心的 FT 检查决定。
   bool read_wrench(WrenchView & view);
 
-  /// 用本周期的采样参考生成正常候选：
-  /// - 导纳关闭：候选 = 名义参考；
-  /// - 导纳开启：调用 AdmittanceInput::prepare()，候选 = 参考 + 修正。
-  /// 不写命令、不提交积分；失败时给出明确原因。成功时若为导纳候选，
-  /// admittance_candidate_prepared_ 置位，等待最终写入后提交或丢弃。
-  bool prepare_normal_candidate(
-    const rclcpp::Duration & period, ExecutionTrace & trace,
-    admittance_controller::FaultDetail & detail);
-
-  /// 末端等待：名义终点固定为 tau=T 的采样位置，不再调用 TrajectorySampler。
-  /// 参考速度/加速度显式为零，来源记为 HoldConstant；导纳修正仍参与本周期
-  /// 正常候选与最终检查。
-  bool prepare_endpoint_candidate(
-    const rclcpp::Duration & period, ExecutionTrace & trace,
-    admittance_controller::FaultDetail & detail);
+  /// 把核心已生成的导纳候选镜像到 ROS 消息缓冲，供观察/消息组装；
+  /// 控制路径始终读取核心缓冲。候选未生成时不做任何事。
+  void mirror_admittance_candidate();
 
   /// 四类检查分别对应独立输入、阈值和失败原因：
   /// - path：实际反馈 vs 本周期名义参考；
@@ -412,16 +397,6 @@ protected:
   bool completion_conditions_satisfied(
     const GoalContext & context, ExecutionTrace & trace,
     admittance_controller::FaultDetail & detail);
-
-  /// 目标结束后允许继续等待的时限。Action 时间容差与控制器级完成超时
-  /// 分别命名、分别记录；触发时取较小的正值，并返回对应原因。
-  struct EndpointWaitLimit
-  {
-    double seconds = 0.0;
-    admittance_controller::StopReason reason =
-      admittance_controller::StopReason::None;
-  };
-  EndpointWaitLimit endpoint_wait_limit(const GoalContext & context) const;
 
   /// 通过公共执行库检查并写入本周期命令：命令历史差分、最终命令约束检查，
   /// 写入成功后才提交候选历史与最后命令快照。

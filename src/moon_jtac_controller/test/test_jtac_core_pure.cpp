@@ -306,6 +306,88 @@ PendingGoalSetup admit_pending_goal(
   return setup;
 }
 
+/// 在当前处于 Running 的核心上登记一个活动目标；调用方需自行准备相内容差。
+struct RunningGoalSetup
+{
+  size_t slot = GoalLedger::kInvalidSlot;
+  GoalContext * context = nullptr;
+  PendingCancel cancel;
+};
+
+RunningGoalSetup start_running_goal(
+  JtacCore & core, GoalPhase phase = GoalPhase::Executing)
+{
+  GoalContext context;
+  context.goal_id = 21;
+  context.execution_generation = 21;
+  context.trajectory_slot = 5;
+  context.phase = GoalPhase::Pending;
+  context.prepared_execution_state =
+    static_cast<int32_t>(admittance_controller::ExecutionState::Hold);
+  core.capture_parameter_versions(context);
+
+  RunningGoalSetup setup;
+  setup.slot = core.goal_ledger_.admit(context);
+  EXPECT_NE(setup.slot, GoalLedger::kInvalidSlot);
+  EXPECT_TRUE(core.goal_ledger_.start(setup.slot));
+  setup.context = core.goal_ledger_.context(setup.slot);
+  EXPECT_NE(setup.context, nullptr);
+  setup.context->phase = phase;
+  core.current_goal_slot_ = setup.slot;
+  core.current_trajectory_slot_ = context.trajectory_slot;
+  core.goal_active_.store(true);
+  setup.cancel = PendingCancel{setup.slot, 21, 21, 1};
+  return setup;
+}
+
+/// 测试采样钩子：把参考缓冲写成给定值，绕过真实轨迹准备。
+struct ConstantReferenceHookUser
+{
+  JtacCore * core = nullptr;
+  double position = 0.0;
+};
+
+CycleSamplingHook constant_reference_hook(ConstantReferenceHookUser & user)
+{
+  return CycleSamplingHook{
+    [](void * raw, const PreparedTrajectory &, double, size_t & segment,
+      bool & at_trajectory_end) {
+      auto * state = static_cast<ConstantReferenceHookUser *>(raw);
+      std::fill(
+        state->core->reference_positions_.begin(),
+        state->core->reference_positions_.end(), state->position);
+      std::fill(
+        state->core->reference_velocities_.begin(),
+        state->core->reference_velocities_.end(), 0.0);
+      std::fill(
+        state->core->reference_accelerations_.begin(),
+        state->core->reference_accelerations_.end(), 0.0);
+      state->core->reference_acceleration_valid_ = true;
+      state->core->reference_acceleration_source_ =
+        ReferenceAccelerationSource::Polynomial;
+      segment = 0;
+      at_trajectory_end = false;
+      return true;
+    },
+    &user};
+}
+
+void enable_position_tolerances(
+  JtacCore & core, GoalContext & context, double position, double following)
+{
+  context.tolerances.path.resize(core.joint_names_.size());
+  context.tolerances.following.resize(core.joint_names_.size());
+  for (size_t joint = 0; joint < core.joint_names_.size(); ++joint)
+  {
+    context.tolerances.path[joint].position.enabled = true;
+    context.tolerances.path[joint].position.value = position;
+    context.tolerances.path[joint].position.source = ToleranceSource::Action;
+    context.tolerances.following[joint].position.enabled = true;
+    context.tolerances.following[joint].position.value = following;
+    context.tolerances.following[joint].position.source = ToleranceSource::Action;
+  }
+}
+
 TEST(JtacCoreLifecycleTest, configure_activate_hold_deactivate_cleanup)
 {
   JtacCore core;
@@ -1898,6 +1980,132 @@ TEST(JtacCoreCycleEntryTest, feedback_failure_decides_without_generating_stop_co
   // 状态机不被这次结案推进（仍在运行/停止前状态）。
   EXPECT_EQ(
     core.state_machine_.state(), admittance_controller::ExecutionState::Running);
+}
+
+TEST(JtacCoreDecisionTest, cancel_wins_over_parameter_version_change)
+{
+  JtacCore core;
+  prepare_running_core(core, {0.1, 0.2}, {0.0, 0.0});
+  const auto goal = start_running_goal(core);
+  // 同时存在取消与参数版本变化：取消先处理，第一原因必须是 Cancel。
+  core.parameter_version_.fetch_add(1, std::memory_order_acq_rel);
+
+  TestCycleInputSource input;
+  ExecutionTrace trace;
+  CycleScratch scratch;
+  ASSERT_EQ(
+    core.select_cycle_output(
+      0.01, true, &goal.cancel, input, trace, scratch),
+    CycleStatus::Ok);
+  EXPECT_TRUE(scratch.stop_requested);
+  EXPECT_EQ(scratch.pending_outcome, GoalOutcome::Cancelled);
+  EXPECT_EQ(scratch.pending_reason, StopReason::Cancel);
+  EXPECT_EQ(core.stop_runtime_.task_reason, StopReason::Cancel);
+  EXPECT_EQ(
+    core.state_machine_.state(), admittance_controller::ExecutionState::Stopping);
+}
+
+TEST(JtacCoreDecisionTest, path_violation_wins_over_following_when_both_fail)
+{
+  JtacCore core;
+  prepare_running_core(core, {0.0, 0.0});
+  const auto goal = start_running_goal(core);
+  enable_position_tolerances(core, *goal.context, 0.01, 0.01);
+  // 反馈同时偏离名义参考与最后写入命令：两者都超限，路径原因优先。
+  core.feedback_ = {1.0, 1.0};
+  core.actual_velocities_ = {0.0, 0.0};
+  core.velocity_source_ = VelocitySource::Hardware;
+  core.last_written_positions_ = {0.0, 0.0};
+
+  ConstantReferenceHookUser hook_user{&core, 0.0};
+  const auto hook = constant_reference_hook(hook_user);
+  TestCycleInputSource input;
+  ExecutionTrace trace;
+  CycleScratch scratch;
+  ASSERT_EQ(
+    core.select_cycle_output(
+      0.01, false, nullptr, input, trace, scratch, hook),
+    CycleStatus::Ok);
+  EXPECT_TRUE(scratch.stop_requested);
+  EXPECT_EQ(scratch.pending_reason, StopReason::PathToleranceViolation);
+  EXPECT_EQ(scratch.detail.reason, StopReason::PathToleranceViolation);
+  EXPECT_EQ(core.stop_runtime_.task_reason, StopReason::PathToleranceViolation);
+  EXPECT_NE(trace.path_check, 0);
+  EXPECT_NE(trace.following_check, 0);
+  EXPECT_EQ(
+    core.state_machine_.state(), admittance_controller::ExecutionState::Stopping);
+}
+
+TEST(JtacCoreDecisionTest, cancel_wins_over_endpoint_wait_timeout)
+{
+  // 无取消：末端等待超限产生 GoalTimeToleranceViolation。
+  {
+    JtacCore core;
+    prepare_running_core(core, {0.0, 0.0});
+    const auto goal = start_running_goal(core, GoalPhase::EndpointWait);
+    // 路径/跟随容差缓冲存在但未启用；目标容差故意不满足。
+    goal.context->tolerances.path.resize(core.joint_names_.size());
+    goal.context->tolerances.following.resize(core.joint_names_.size());
+    goal.context->tolerances.goal.resize(core.joint_names_.size());
+    for (size_t joint = 0; joint < core.joint_names_.size(); ++joint)
+    {
+      goal.context->tolerances.goal[joint].position.enabled = true;
+      goal.context->tolerances.goal[joint].position.value = 0.001;
+      goal.context->tolerances.goal[joint].position.source =
+        ToleranceSource::Action;
+    }
+    goal.context->tolerances.action_goal_time_tolerance = 0.01;
+    goal.context->wait_elapsed = 1.0;
+    core.feedback_ = {0.5, 0.5};
+    core.actual_velocities_ = {0.0, 0.0};
+    core.velocity_source_ = VelocitySource::Hardware;
+
+    TestCycleInputSource input;
+    ExecutionTrace trace;
+    CycleScratch scratch;
+    ASSERT_EQ(
+      core.select_cycle_output(
+        0.01, false, nullptr, input, trace, scratch),
+      CycleStatus::Ok);
+    EXPECT_EQ(scratch.pending_reason, StopReason::GoalTimeToleranceViolation);
+  }
+
+  // 同一周期同时取消：取消先处理，超时原因不能抢先。
+  {
+    JtacCore core;
+    prepare_running_core(core, {0.0, 0.0});
+    const auto goal = start_running_goal(core, GoalPhase::EndpointWait);
+    // 路径/跟随容差缓冲存在但未启用；目标容差故意不满足。
+    goal.context->tolerances.path.resize(core.joint_names_.size());
+    goal.context->tolerances.following.resize(core.joint_names_.size());
+    goal.context->tolerances.goal.resize(core.joint_names_.size());
+    for (size_t joint = 0; joint < core.joint_names_.size(); ++joint)
+    {
+      goal.context->tolerances.goal[joint].position.enabled = true;
+      goal.context->tolerances.goal[joint].position.value = 0.001;
+      goal.context->tolerances.goal[joint].position.source =
+        ToleranceSource::Action;
+    }
+    goal.context->tolerances.action_goal_time_tolerance = 0.01;
+    goal.context->wait_elapsed = 1.0;
+    core.feedback_ = {0.5, 0.5};
+    core.actual_velocities_ = {0.0, 0.0};
+    core.velocity_source_ = VelocitySource::Hardware;
+
+    TestCycleInputSource input;
+    ExecutionTrace trace;
+    CycleScratch scratch;
+    ASSERT_EQ(
+      core.select_cycle_output(
+        0.01, true, &goal.cancel, input, trace, scratch),
+      CycleStatus::Ok);
+    EXPECT_TRUE(scratch.stop_requested);
+    EXPECT_EQ(scratch.pending_reason, StopReason::Cancel);
+    EXPECT_EQ(core.stop_runtime_.task_reason, StopReason::Cancel);
+    // 进入停止后等待时钟由 mark_waiting_stop_result 清零；超时原因未覆盖取消。
+    EXPECT_EQ(
+      goal.context->phase, GoalPhase::WaitingStopResult);
+  }
 }
 }  // namespace
 }  // namespace moon_jtac_controller

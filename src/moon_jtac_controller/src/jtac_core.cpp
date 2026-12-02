@@ -1904,6 +1904,374 @@ void JtacCore::process_pending_requests(
   }
 }
 
+EndpointWaitLimit JtacCore::endpoint_wait_limit(const GoalContext & context) const
+{
+  EndpointWaitLimit limit;
+  const double action_limit = context.tolerances.action_goal_time_tolerance;
+  const double completion_limit = context.tolerances.completion_timeout;
+  if (action_limit > 0.0 && (completion_limit <= 0.0 || action_limit <= completion_limit))
+  {
+    limit.seconds = action_limit;
+    limit.reason =
+      admittance_controller::StopReason::GoalTimeToleranceViolation;
+  }
+  else if (completion_limit > 0.0)
+  {
+    limit.seconds = completion_limit;
+    limit.reason =
+      admittance_controller::StopReason::GoalCompletionTimeout;
+  }
+  return limit;
+}
+
+CycleStatus JtacCore::select_cycle_output(
+  double dt, bool cancel_available, const PendingCancel * cancel,
+  CycleInputSource & input_source, ExecutionTrace & trace,
+  CycleScratch & scratch, CycleSamplingHook sampling_hook)
+{
+  const size_t joint_count = joint_names_.size();
+  const ParameterVersions cycle_parameter_versions = current_parameter_versions();
+  GoalContext * goal_context = goal_ledger_.context(current_goal_slot_);
+  auto state = state_machine_.state();
+  scratch = CycleScratch{};
+
+  // 所有退出路径（取消、路径/跟随超限、数值失败、参数变化、正常完成）都必须经过
+  // 同一套多周期停止。第一个原因决定任务结果；已经处于 Stopping 时不覆盖它。
+  // 停止能力不可用时状态机进入 Fault，结果只能按“停止未确认”结案。
+  const auto request_stop = [&](
+    GoalOutcome outcome, admittance_controller::StopReason task_reason,
+    const admittance_controller::FaultDetail * task_detail, TraceKind kind) {
+      admittance_controller::FaultDetail failure_detail;
+      if (!start_controlled_stop(outcome, task_reason, task_detail, failure_detail))
+      {
+        scratch.pending_outcome = GoalOutcome::Aborted;
+        scratch.pending_reason = task_reason;
+        scratch.pending_stop_failure = true;
+        scratch.pending_stop_failure_reason = failure_detail.reason;
+        scratch.pending_stop_failure_detail = failure_detail;
+        scratch.stop_trace_kind = kind;
+        trace.stop_failure_reason = static_cast<int32_t>(failure_detail.reason);
+        scratch.stop_requested = true;
+        state = state_machine_.state();
+        return;
+      }
+      scratch.stop_requested = true;
+      scratch.pending_outcome = outcome;
+      scratch.pending_reason = task_reason;
+      scratch.stop_trace_kind = kind;
+      stop_runtime_.trace_kind = kind;
+      state = state_machine_.state();
+    };
+
+  // 1) 取消请求按目标身份匹配。旧目标的取消只消费，不影响当前新目标。
+  bool cancel_matched_active = false;
+  if (cancel_available)
+  {
+    if (
+      goal_context != nullptr && cancel->slot == current_goal_slot_ &&
+      cancel->goal_id == goal_context->goal_id &&
+      cancel->execution_generation == goal_context->execution_generation)
+    {
+      cancel_matched_active = true;
+    }
+    last_consumed_cancel_ = cancel->request_sequence;
+    cancel_available = false;
+  }
+
+  // 2) 等待监测、冻结与取消/超时。取消请求优先于完成等待超时。
+  if (goal_context != nullptr)
+  {
+    if (state != admittance_controller::ExecutionState::Running)
+    {
+      goal_context->freeze_trajectory();
+      trace.frozen = true;
+    }
+    if (
+      goal_context->phase == GoalPhase::EndpointWait ||
+      goal_context->phase == GoalPhase::WaitingStopResult)
+    {
+      goal_context->advance_wait(dt);
+      trace.wait_elapsed = goal_context->wait_elapsed;
+    }
+    if (cancel_matched_active)
+    {
+      if (state == admittance_controller::ExecutionState::Running)
+      {
+        // 取消不是“写一次保持位置”：进入与超限/失败相同的多周期停止闭环，
+        // 反馈确认停止前不产生正常取消结果。
+        request_stop(
+          GoalOutcome::Cancelled, admittance_controller::StopReason::Cancel,
+          nullptr, TraceKind::Cancel);
+      }
+      else if (state == admittance_controller::ExecutionState::Stopping)
+      {
+        // 已经在停止：第一次停止原因优先，后续取消不覆盖任务结果。
+        if (stop_runtime_.outcome == GoalOutcome::None)
+        {
+          stop_runtime_.outcome = GoalOutcome::Cancelled;
+          stop_runtime_.task_reason = admittance_controller::StopReason::Cancel;
+        }
+      }
+    }
+  }
+
+  // 3) 参数版本变化：只在没有取消/停止请求时触发新的停止。
+  if (!scratch.stop_requested && goal_context != nullptr)
+  {
+    if (goal_context->trajectory_slot != current_trajectory_slot_)
+    {
+      trace.kind = TraceKind::Anomaly;
+      trace.reason = static_cast<int32_t>(
+        admittance_controller::StopReason::ExecutionNotReady);
+      return CycleStatus::InternalStateMismatch;
+    }
+    const ParameterVersions goal_versions{
+      goal_context->parameter_version,
+      goal_context->admittance_parameter_version,
+      goal_context->stop_parameter_version};
+    if (
+      state == admittance_controller::ExecutionState::Running &&
+      goal_context->phase == GoalPhase::Executing &&
+      !parameter_versions_match(goal_versions, cycle_parameter_versions))
+    {
+      // 参数应用只允许发生在目标接收前；执行中出现版本变化说明有路径绕过了
+      // 参数边界，必须停止而不是继续混用新旧配置。
+      request_stop(
+        GoalOutcome::Aborted,
+        admittance_controller::StopReason::ParameterChanged, nullptr,
+        TraceKind::Abort);
+    }
+  }
+
+  // 3) 按 ExecutionState 选择唯一来源。
+  if (
+    !scratch.stop_requested && state == admittance_controller::ExecutionState::Running &&
+    goal_context != nullptr && goal_context->phase == GoalPhase::Executing &&
+    !goal_context->trajectory_frozen)
+  {
+    // Running：从同一 tau 采样 q_ref/v_ref/a_ref，再生成正常/导纳候选。
+    const double candidate_time = goal_context->candidate_trajectory_time(dt);
+    scratch.first_sample = !goal_context->trajectory_started;
+    bool at_trajectory_end = false;
+    size_t segment_index = 0;
+    if (sampling_hook.sample_reference != nullptr)
+    {
+      // 宿主注入的测试采样入口：与内部采样器语义相同，只写参考缓冲。
+      static_cast<void>(sampling_hook.sample_reference(
+        sampling_hook.user, goal_context->trajectory, candidate_time,
+        segment_index, at_trajectory_end));
+    }
+    else
+    {
+      sample_reference(
+        goal_context->trajectory, candidate_time, segment_index,
+        at_trajectory_end);
+    }
+    trace.sampled = true;
+    trace.nominal_source = 1;
+    trace.sampled_time = candidate_time;
+    trace.first_sample = scratch.first_sample;
+    trace.segment_index = segment_index;
+    trace.admittance_enabled = admittance_enabled_;
+    trace.reference_acceleration_valid = reference_acceleration_valid_;
+    trace.reference_acceleration_source =
+      static_cast<uint8_t>(reference_acceleration_source_);
+    if (reference_positions_.size() == joint_count)
+    {
+      trace.reference_position0 = reference_positions_[0];
+      trace.reference_velocity0 = reference_velocities_[0];
+      trace.reference_acceleration0 = reference_accelerations_[0];
+    }
+
+    if (!reference_acceleration_valid_)
+    {
+      request_stop(
+        GoalOutcome::Aborted,
+        admittance_controller::StopReason::NumericalFailure, nullptr,
+        TraceKind::Abort);
+    }
+    else
+    {
+      // 路径容差与实际反馈比较，对象是本周期名义参考，不是导纳后的候选。
+      // 跟随保护比较已写命令，两者都在生成正常候选之前检查。
+      admittance_controller::FaultDetail path_detail;
+      admittance_controller::FaultDetail following_detail;
+      const bool path_ok = check_path_tolerance(
+        *goal_context, reference_positions_, reference_velocities_, trace,
+        path_detail);
+      const bool following_ok = check_following_protection(
+        *goal_context, trace, following_detail);
+      if (!path_ok || !following_ok)
+      {
+        scratch.detail = path_ok ? following_detail : path_detail;
+        request_stop(
+          GoalOutcome::Aborted, scratch.detail.reason, &scratch.detail,
+          TraceKind::Abort);
+        trace.check_joint = scratch.detail.joint;
+        trace.check_component = static_cast<int32_t>(scratch.detail.constraint);
+        trace.check_value = scratch.detail.value;
+        trace.check_limit = scratch.detail.limit;
+        trace.reason = static_cast<int32_t>(scratch.detail.reason);
+      }
+      else if (!prepare_normal_candidate(dt, input_source, trace, scratch.detail))
+      {
+        request_stop(
+          GoalOutcome::Aborted, scratch.detail.reason, &scratch.detail,
+          TraceKind::Abort);
+      }
+      else
+      {
+        scratch.progress_time = candidate_time;
+        scratch.progress_segment = segment_index;
+        scratch.source = OutputSource::Trajectory;
+        scratch.require_normal_tracking = true;
+        scratch.commit_trajectory_progress = true;
+        scratch.endpoint_reach = at_trajectory_end;
+      }
+    }
+  }
+  else if (
+    !scratch.stop_requested && state == admittance_controller::ExecutionState::Running &&
+    goal_context != nullptr && goal_context->phase == GoalPhase::EndpointWait &&
+    !goal_context->trajectory_frozen)
+  {
+    // 末端等待：tau 固定在 T，不外推轨迹；名义终点固定，导纳修正仍参与
+    // 正常候选和最终检查。名义终点仍继续执行路径容差检查；目标容差与
+    // 项目收尾条件分别检查，只有全部满足才请求停止。
+    if (
+      endpoint_positions_.size() != joint_count ||
+      endpoint_velocities_.size() != joint_count ||
+      zero_velocity_.size() != joint_count)
+    {
+      trace.kind = TraceKind::Anomaly;
+      trace.reason = static_cast<int32_t>(
+        admittance_controller::StopReason::InvalidInput);
+      return CycleStatus::InvalidBuffers;
+    }
+    trace.sampled = false;
+    trace.nominal_source = 2;
+    trace.sampled_time = goal_context->trajectory_time;
+    trace.segment_index = goal_context->segment_index;
+
+    admittance_controller::FaultDetail path_detail;
+    admittance_controller::FaultDetail following_detail;
+    admittance_controller::FaultDetail goal_detail;
+    admittance_controller::FaultDetail completion_detail;
+    const bool path_ok = check_path_tolerance(
+      *goal_context, endpoint_positions_, zero_velocity_, trace, path_detail);
+    bool following_ok = false;
+    if (path_ok)
+    {
+      following_ok = check_following_protection(
+        *goal_context, trace, following_detail);
+    }
+
+    if (!path_ok || !following_ok)
+    {
+      scratch.detail = path_ok ? following_detail : path_detail;
+      request_stop(
+        GoalOutcome::Aborted, scratch.detail.reason, &scratch.detail,
+        TraceKind::Abort);
+      scratch.pending_detail = scratch.detail;
+      scratch.pending_detail_valid = true;
+      trace.check_joint = scratch.detail.joint;
+      trace.check_component = static_cast<int32_t>(scratch.detail.constraint);
+      trace.check_value = scratch.detail.value;
+      trace.check_limit = scratch.detail.limit;
+      trace.reason = static_cast<int32_t>(scratch.detail.reason);
+    }
+    else
+    {
+      const bool goal_ok = standard_goal_satisfied(
+        *goal_context, trace, goal_detail);
+      const bool completion_ok = completion_conditions_satisfied(
+        *goal_context, trace, completion_detail);
+      if (goal_ok && completion_ok)
+      {
+        // 正常完成同样必须经过停止闭环：停止曲线完成且反馈确认后才返回成功。
+        request_stop(
+          GoalOutcome::Succeeded,
+          admittance_controller::StopReason::None, nullptr,
+          TraceKind::Complete);
+      }
+      else
+      {
+        // 未到位或尚未静止：在允许时限内继续末端控制。目标时间容差与
+        // 控制器级完成超时分别记录，不能混成一个计时器。
+        const auto wait_limit = endpoint_wait_limit(*goal_context);
+        if (
+          wait_limit.seconds > 0.0 &&
+          goal_context->wait_elapsed > wait_limit.seconds)
+        {
+          scratch.detail = goal_ok ? completion_detail : goal_detail;
+          const auto task_reason = goal_ok
+            ? admittance_controller::StopReason::CompletionConditionNotSatisfied
+            : wait_limit.reason;
+          request_stop(
+            GoalOutcome::Aborted, task_reason, &scratch.detail,
+            TraceKind::Timeout);
+          scratch.pending_detail = scratch.detail;
+          scratch.pending_detail_valid = true;
+          trace.check_joint = scratch.detail.joint;
+          trace.check_component = static_cast<int32_t>(scratch.detail.constraint);
+          trace.check_value = scratch.detail.value;
+          trace.check_limit = scratch.detail.limit;
+          trace.reason = static_cast<int32_t>(task_reason);
+        }
+        else if (!prepare_endpoint_candidate(dt, input_source, trace, scratch.detail))
+        {
+          request_stop(
+            GoalOutcome::Aborted, scratch.detail.reason, &scratch.detail,
+            TraceKind::Abort);
+          scratch.pending_detail = scratch.detail;
+          scratch.pending_detail_valid = true;
+        }
+        else
+        {
+          scratch.progress_time = goal_context->trajectory_time;
+          scratch.progress_segment = goal_context->segment_index;
+          scratch.source = OutputSource::Trajectory;
+          scratch.require_normal_tracking = true;
+          scratch.commit_trajectory_progress = false;
+          scratch.endpoint_reach = false;
+        }
+      }
+    }
+  }
+
+  // 没有正常轨迹来源时，按执行状态选择停止/保持/故障策略。
+  if (scratch.source == OutputSource::None)
+  {
+    if (state == admittance_controller::ExecutionState::Fault)
+    {
+      // 故障状态优先于取消请求：取消不能把故障伪装成正常取消完成。
+      scratch.source = OutputSource::Fault;
+      if (goal_context != nullptr)
+      {
+        scratch.finish_after_write = true;
+        if (!scratch.pending_stop_failure)
+        {
+          scratch.pending_outcome = GoalOutcome::Aborted;
+          scratch.pending_reason =
+            admittance_controller::StopReason::ExecutionNotReady;
+          scratch.stop_trace_kind = TraceKind::Abort;
+        }
+      }
+    }
+    else if (state == admittance_controller::ExecutionState::Stopping)
+    {
+      // 停止可以跨多个控制周期：没有新请求时仍必须继续生成减速/保持命令，
+      // 不能退回 Hold，也不能把状态事件当作已经停止。
+      scratch.source = OutputSource::Stopping;
+    }
+    else
+    {
+      scratch.source = OutputSource::Hold;
+    }
+  }
+  return CycleStatus::Ok;
+}
+
 admittance_controller::StopReason JtacCore::start_snapshot_matches(
   const GoalContext & context) const
 {

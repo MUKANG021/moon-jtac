@@ -197,6 +197,61 @@ struct StopRuntime
   TraceKind trace_kind = TraceKind::Abort;
 };
 
+/// 末端等待允许时限：Action 目标时间容差与控制器完成超时取较早者。
+struct EndpointWaitLimit
+{
+  double seconds = 0.0;  // 0 表示没有启用的等待上限
+  admittance_controller::StopReason reason =
+    admittance_controller::StopReason::None;
+};
+
+/**
+ * @brief 宿主采样钩子。
+ *
+ * 默认为空，核心使用内部唯一一份 `TrajectorySampler`。宿主（控制器）可提供
+ * 一个非捕获函数指针，以便测试注入采样失败；函数必须同步、noexcept 语义并
+ * 只写核心参考缓冲，不得分配或保留视图。
+ */
+struct CycleSamplingHook
+{
+  bool (*sample_reference)(
+    void * user, const PreparedTrajectory & trajectory, double time,
+    size_t & segment_index, bool & at_trajectory_end) = nullptr;
+  void * user = nullptr;
+};
+
+/**
+ * @brief 一个控制周期的局部决策结果。
+ *
+ * 只是原 `update()` 局部变量的集中表示，每周期由核心覆盖写入；不是第二套
+ * 状态机。正式执行状态、目标账本和停止运行状态仍只由核心状态机/账本持有。
+ */
+struct CycleScratch
+{
+  OutputSource source = OutputSource::None;
+  bool stop_requested = false;
+  bool finish_after_write = false;
+  // 本周期轨迹候选是否已到达 tau=T；到达只进入末端等待，不产生成功。
+  bool endpoint_reach = false;
+  // 正常轨迹来源是否提交 tau 进度；末端等待周期只提交导纳候选。
+  bool commit_trajectory_progress = false;
+  bool require_normal_tracking = false;
+  GoalOutcome pending_outcome = GoalOutcome::None;
+  admittance_controller::StopReason pending_reason =
+    admittance_controller::StopReason::None;
+  admittance_controller::FaultDetail pending_detail;
+  bool pending_detail_valid = false;
+  bool pending_stop_failure = false;
+  admittance_controller::StopReason pending_stop_failure_reason =
+    admittance_controller::StopReason::None;
+  admittance_controller::FaultDetail pending_stop_failure_detail;
+  TraceKind stop_trace_kind = TraceKind::Abort;
+  double progress_time = 0.0;
+  size_t progress_segment = 0;
+  bool first_sample = false;
+  admittance_controller::FaultDetail detail;
+};
+
 /**
  * @brief 与 ROS 无关的 JTAC 核心：配置、生命周期、输入管理与运行状态。
  *
@@ -271,6 +326,16 @@ public:
   void process_pending_requests(
     const PendingGoal * pending, const PendingCancel * cancel,
     bool exit_requested, double now_seconds, ExecutionTrace & trace);
+  /// 周期决策：取消处理 → 参数版本检查 → 轨迹/终点等待判断 → 路径与跟随
+  /// 保护 → 候选准备 → 输出来源确定。严格保留 `update()` 的原顺序与第一
+  /// 原因优先级；结果写入 CycleScratch，正式状态仍由核心自身持有。
+  /// 返回 `InternalStateMismatch` / `InvalidBuffers` 时调用方直接返回。
+  CycleStatus select_cycle_output(
+    double dt, bool cancel_available, const PendingCancel * cancel,
+    CycleInputSource & input_source, ExecutionTrace & trace,
+    CycleScratch & scratch, CycleSamplingHook sampling_hook = {});
+  /// 末端等待允许时限；只读目标容差快照，不参与积分。
+  EndpointWaitLimit endpoint_wait_limit(const GoalContext & context) const;
   /// 从同一 tau 采样 q/v/a 到核心参考缓冲，并设置加速度来源与有效性。
   /// 采样算法仍是唯一一份 TrajectorySampler；不分配、不发布。
   bool sample_reference(
