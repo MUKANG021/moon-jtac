@@ -1177,3 +1177,24 @@ wrapper: take_ready → receipt → ROS result → acknowledge(receipt) → core
   控制器只按 `exit_requested_` 同步；结案与状态推进没有第二份实现。
 - 终端写入失败返回 `CommandWriteFailed`，目标按“停止未确认”结案，
   不虚构成功写入；成功路径在写入被接受后才提交 tau/积分并产生结果事件。
+
+### 13.17 组装后的核心周期入口与 ROS 切换
+
+- 唯一周期入口：
+  `JtacCore::update(const CycleClock & clock, const CycleInput & input,
+  CommandSink & output) -> CycleStatus`。核心按固定顺序连接：
+  周期入口/输入校验 → pending 请求处理 → 输出来源决策 → 写入尝试与回退 →
+  写后提交与结案；每一步只有核心这一份实现。
+- `CycleInput` 是宿主借用的本周期输入：已读取的关节反馈、已发布的纯
+  `PendingGoal`/`PendingCancel` 快照、退出请求、按需输入适配器
+  `CycleInputSource`、`ExecutionTrace` 输出槽，以及采样/写入/事件/结果
+  钩子。所有指针只在本次调用期间有效；核心不保存视图。
+- 按需输入仍通过 `CycleInputSource` 在原 FT/力/变换检查点读取；**不得**在
+  核心内部或适配器里预先组装大输入包，也不得让核心隐式访问 ROS。
+- 宿主未提供 `CycleInput::write_hook` 时，核心通过 `CommandSink` 直接完成
+  “最终检查 → 同步写入 → 提交”；提供钩子时钩子拥有同一语义，核心在成功
+  返回后记录实际写入的诊断身份。
+- 控制器 `update()` 只承担：转换时钟、读取反馈、读取交接请求快照、登记
+  槽位访问、提供输入/适配器与钩子、调用一次核心、映射 `CycleStatus`、
+  同步退出状态并记录整个 ROS 入口耗时。ROS 不再选择输出来源、不再直接
+  修改正式命令历史或停止进度、不再有第二套输入估计/滤波/轨迹推进。

@@ -29,6 +29,7 @@
 #include "admittance_controller/fault_types.hpp"
 #include "admittance_controller/stop_generator.hpp"
 #include "moon_jtac_controller/admittance_input.hpp"
+#include "moon_jtac_controller/command_sink.hpp"
 #include "moon_jtac_controller/execution_trace.hpp"
 #include "moon_jtac_controller/feedback_snapshot.hpp"
 #include "moon_jtac_controller/goal_context.hpp"
@@ -38,6 +39,7 @@
 #include "moon_jtac_controller/trajectory_tolerances.hpp"
 #include "moon_jtac_controller/trajectory_validator.hpp"
 #include "moon_jtac_controller/triple_buffer.hpp"
+#include "moon_jtac_controller/types/cycle_clock.hpp"
 #include "moon_jtac_controller/types/cycle_interface.hpp"
 #include "moon_jtac_controller/types/jtac_configuration.hpp"
 
@@ -71,7 +73,7 @@ struct JointFeedbackSample
 
 /// 宿主读取的一帧 FT 有效性元数据。valid/age/sequence 三个接口是
 /// 硬件提供的显式证据；任一接口缺失都必须由核心拒绝，不能按数值猜测。
-struct FtFreshnessSample
+struct FtFreshnessEvidence
 {
   bool valid_present = false;
   bool age_present = false;
@@ -270,6 +272,32 @@ struct CycleCompletion
 };
 
 /**
+ * @brief 一个控制周期的宿主输入。
+ *
+ * 所有指针只在本次 `update()` 调用期间有效，核心不保存视图。关节反馈由宿主
+ * 在周期入口读取；FT/力/变换仍通过 `CycleInputSource` 在原检查点按需读取，
+ * 不得预先组装成输入包。`pending_goal`/`pending_cancel` 是已发布的纯请求
+ * 快照，交接设施（RealtimeBuffer）仍由宿主持有。
+ */
+struct CycleInput
+{
+  const JointFeedbackSample * joint_feedback = nullptr;
+  const PendingGoal * pending_goal = nullptr;
+  const PendingCancel * pending_cancel = nullptr;
+  bool exit_requested = false;
+  /// 按需输入适配器；启用导纳时必须提供。
+  CycleInputSource * input_source = nullptr;
+  /// 本周期诊断输出；宿主在调用后推入自己的队列。
+  ExecutionTrace * trace = nullptr;
+  /// 宿主采样入口；为空时使用核心内部采样器。
+  CycleSamplingHook sampling_hook{};
+  /// 宿主命令出口钩子；为空时核心直接使用 `update()` 的 `CommandSink`。
+  CycleWriteHook write_hook{};
+  CycleEventHook event_hook{};
+  CycleResultHook result_hook{};
+};
+
+/**
  * @brief 一个控制周期的局部决策结果。
  *
  * 只是原 `update()` 局部变量的集中表示，每周期由核心覆盖写入；不是第二套
@@ -308,9 +336,9 @@ struct CycleScratch
  * 第 8 步把纯配置、轨迹组件、状态机、目标账本、导纳运行对象、停止上下文
  * 和预分配数值缓冲集中到这里。ROS 插件只负责接口认领、Action/消息转换、
  * 参数监听器与发布。第 9 步把周期入口与待执行请求、采样、容差/保护判断、
- * 命令出口、停止闭环、目标结案和 Hold/Fault 转换迁入核心；
- * `MoonJtacController::update()` 仍作为周期调度器，但每个已迁移环节只有核心
- * 这一份实现，不再保留第二份积分/滤波/目标/停止状态。
+ * 命令出口、停止闭环、目标结案和 Hold/Fault 转换迁入核心；第 9.14 步组装
+ * `JtacCore::update()` 作为唯一周期入口。ROS `update()` 只做时钟/输入适配、
+ * 调用核心与状态映射，不再保留第二份积分/滤波/目标/停止状态。
  *
  * 状态字段在第 9 步前保持公开，供迁移中的 ROS 周期代码和现有测试直接读写；
  * 生命周期与输入管理入口本身仍由核心做状态和数值校验。
@@ -350,7 +378,7 @@ public:
   /// 校验硬件 FT 有效性元数据；缺失、非有限、valid 非 1、age 越界或
   /// 未知 sequence 都返回 false 并给出 FaultDetail。
   bool ingest_ft_freshness(
-    const FtFreshnessSample & sample,
+    const FtFreshnessEvidence & sample,
     admittance_controller::FaultDetail & detail);
   /// 只比较补偿后、滤波后的 base 系控制输入；未启用时直接通过。
   bool check_force_exit(
@@ -360,6 +388,17 @@ public:
   bool control_period_valid(double dt) const;
 
   // ===== 周期入口与待执行请求 =====
+  /// 唯一周期入口：按固定顺序连接入口、决策、写入尝试与写后提交。
+  /// 宿主只提供时钟、输入/适配器、交接请求快照与命令出口；核心不访问 ROS。
+  /// 返回状态即宿主映射结果，任何异常返回都不会被核心改写为成功。
+  CycleStatus update(
+    const CycleClock & clock, const CycleInput & input, CommandSink & output);
+  /// 无宿主写钩子时：最终检查 → 同步命令出口 → 成功后提交正式历史。
+  bool write_via_sink(
+    double dt, bool require_normal_tracking, CommandSink & output,
+    admittance_controller::FaultDetail & detail);
+  /// 最近一次 update() 的退出状态，供宿主同步退出请求的对外状态。
+  CycleExitState cycle_exit_state() const { return cycle_exit_state_; }
   /// 周期入口第 1 段：记录采样时间、清诊断新鲜度、填写周期身份并校验周期。
   /// 返回 InvalidPeriod 时 trace 已带 PeriodAnomaly，调用方不得再读输入。
   /// 本方法只读当前目标上下文；调用方必须已登记当前槽位的实时访问。
@@ -669,6 +708,13 @@ public:
   GoalFeedbackSnapshot latest_feedback_snapshot_{};
 
   int64_t current_cycle_time_ns_ = 0;
+
+  // 实际写入命令的诊断身份与退出状态；只在成功提交后更新。
+  uint64_t next_command_sequence_ = 1;
+  uint64_t written_command_sequence_ = 0;
+  uint64_t written_command_hash_ = 0;
+  double written_command_position0_ = 0.0;
+  CycleExitState cycle_exit_state_ = CycleExitState::None;
 
   // 输入契约证据：只记录宿主实际提供的来源，不用于伪造新鲜度。
   FreshnessEvidence feedback_evidence_ = FreshnessEvidence::Unknown;

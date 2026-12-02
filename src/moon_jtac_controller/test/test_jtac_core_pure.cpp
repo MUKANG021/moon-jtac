@@ -250,6 +250,24 @@ GoalContext make_context(
   return context;
 }
 
+
+/// 同步命令出口：记录调用与最近一次命令位置。
+class CountingCommandSink final : public CommandSink
+{
+public:
+  WriteResult write(
+    const admittance_controller::JointCommandView & command) noexcept override
+  {
+    ++calls;
+    positions.assign(command.position.data, command.position.data + command.position.size);
+    return result;
+  }
+
+  int calls = 0;
+  WriteResult result;
+  std::vector<double> positions;
+};
+
 /// 建立“已配置停止参数、命令历史就绪、状态机处于 Running”的核心，
 /// 模拟一次正常执行中的周期。
 void prepare_running_core(
@@ -648,7 +666,7 @@ TEST(JtacCoreInputTest, ft_freshness_requires_hardware_evidence)
   JtacCore core;
   ASSERT_TRUE(core.configure(make_configuration()).ok());
 
-  FtFreshnessSample sample;
+  FtFreshnessEvidence sample;
   sample.valid_present = true;
   sample.age_present = true;
   sample.sequence_present = true;
@@ -662,30 +680,30 @@ TEST(JtacCoreInputTest, ft_freshness_requires_hardware_evidence)
   EXPECT_TRUE(core.ft_freshness_valid_);
   EXPECT_TRUE(core.ft_freshness_fresh_);
 
-  FtFreshnessSample missing = sample;
+  FtFreshnessEvidence missing = sample;
   missing.sequence_present = false;
   missing.freshness = FreshnessEvidence::Unknown;
   EXPECT_FALSE(core.ingest_ft_freshness(missing, detail));
   EXPECT_EQ(detail.reason, StopReason::FtInputInvalid);
 
-  FtFreshnessSample invalid = sample;
+  FtFreshnessEvidence invalid = sample;
   invalid.valid = 0.0;
   EXPECT_FALSE(core.ingest_ft_freshness(invalid, detail));
   EXPECT_DOUBLE_EQ(detail.limit, 1.0);
 
-  FtFreshnessSample unknown_age = sample;
+  FtFreshnessEvidence unknown_age = sample;
   unknown_age.age = -1.0;
   EXPECT_FALSE(core.ingest_ft_freshness(unknown_age, detail));
 
-  FtFreshnessSample stale = sample;
+  FtFreshnessEvidence stale = sample;
   stale.age = core.ft_freshness_max_age_ + 0.1;
   EXPECT_FALSE(core.ingest_ft_freshness(stale, detail));
 
-  FtFreshnessSample unknown_sequence = sample;
+  FtFreshnessEvidence unknown_sequence = sample;
   unknown_sequence.sequence = -1.0;
   EXPECT_FALSE(core.ingest_ft_freshness(unknown_sequence, detail));
 
-  FtFreshnessSample non_finite = sample;
+  FtFreshnessEvidence non_finite = sample;
   non_finite.values_finite = false;
   EXPECT_FALSE(core.ingest_ft_freshness(non_finite, detail));
 }
@@ -695,7 +713,7 @@ TEST(JtacCoreInputTest, ft_freshness_checks_actual_values_not_only_host_flag)
   JtacCore core;
   ASSERT_TRUE(core.configure(make_configuration()).ok());
 
-  FtFreshnessSample good;
+  FtFreshnessEvidence good;
   good.valid_present = true;
   good.age_present = true;
   good.sequence_present = true;
@@ -705,7 +723,7 @@ TEST(JtacCoreInputTest, ft_freshness_checks_actual_values_not_only_host_flag)
   good.sequence = 5.0;
   good.freshness = FreshnessEvidence::Hardware;
 
-  const auto expect_rejected = [&core](const FtFreshnessSample & sample) {
+  const auto expect_rejected = [&core](const FtFreshnessEvidence & sample) {
       admittance_controller::FaultDetail detail;
       EXPECT_FALSE(core.ingest_ft_freshness(sample, detail));
       EXPECT_EQ(detail.reason, StopReason::FtInputInvalid);
@@ -720,7 +738,7 @@ TEST(JtacCoreInputTest, ft_freshness_checks_actual_values_not_only_host_flag)
   for (const double value : non_finite_values)
   {
     // 宿主标志为 true 时，核心仍必须检查实际数值。
-    FtFreshnessSample sample = good;
+    FtFreshnessEvidence sample = good;
     sample.valid = value;
     EXPECT_TRUE(sample.values_finite);
     expect_rejected(sample);
@@ -735,23 +753,23 @@ TEST(JtacCoreInputTest, ft_freshness_checks_actual_values_not_only_host_flag)
   }
 
   // 数值合法但宿主明确声明无效时继续拒绝。
-  FtFreshnessSample flag_false = good;
+  FtFreshnessEvidence flag_false = good;
   flag_false.values_finite = false;
   expect_rejected(flag_false);
 
   // 原有年龄边界语义：0 与最大年龄接受，严格大于拒绝。
   admittance_controller::FaultDetail detail;
-  FtFreshnessSample zero_age = good;
+  FtFreshnessEvidence zero_age = good;
   zero_age.age = 0.0;
   EXPECT_TRUE(core.ingest_ft_freshness(zero_age, detail));
   EXPECT_TRUE(core.ft_freshness_valid_);
 
-  FtFreshnessSample at_limit = good;
+  FtFreshnessEvidence at_limit = good;
   at_limit.age = core.ft_freshness_max_age_;
   EXPECT_TRUE(core.ingest_ft_freshness(at_limit, detail));
   EXPECT_TRUE(core.ft_freshness_valid_);
 
-  FtFreshnessSample past_limit = good;
+  FtFreshnessEvidence past_limit = good;
   past_limit.age = std::nextafter(
     core.ft_freshness_max_age_, std::numeric_limits<double>::infinity());
   EXPECT_FALSE(core.ingest_ft_freshness(past_limit, detail));
@@ -1555,7 +1573,7 @@ TEST(JtacCoreConfigurationTest, input_ingestion_requires_configured_buffers)
   EXPECT_TRUE(core.feedback_.empty());
   EXPECT_EQ(core.velocity_source_, VelocitySource::Unavailable);
 
-  FtFreshnessSample ft;
+  FtFreshnessEvidence ft;
   ft.valid_present = true;
   ft.age_present = true;
   ft.sequence_present = true;
@@ -2632,6 +2650,123 @@ TEST(JtacCoreCommitTest, commit_failure_result_keeps_accepted_write)
   EXPECT_EQ(core.last_written_positions_, accepted_stop);
   EXPECT_EQ(capture.calls, 1);
   EXPECT_EQ(capture.kind, DiagnosticEventKind::Result);
+}
+
+
+
+TEST(JtacCoreUpdateTest, hold_cycle_calls_sink_once_and_fills_trace)
+{
+  JtacCore core;
+  ASSERT_TRUE(core.configure(make_configuration()).ok());
+  ASSERT_TRUE(core.activate(make_sample({0.1, 0.2}, {0.0, 0.0})).ok());
+
+  CycleClock clock;
+  clock.dt_seconds = 0.01;
+  clock.cycle_index = 7;
+  clock.scheduled_now_ns = 123;
+  CycleInput input;
+  JointFeedbackSample feedback = make_sample({0.1, 0.2}, {0.0, 0.0});
+  TestCycleInputSource source;
+  input.joint_feedback = &feedback;
+  input.input_source = &source;
+  ExecutionTrace trace;
+  input.trace = &trace;
+  CountingCommandSink sink;
+  sink.result.outcome = WriteOutcome::Accepted;
+
+  EXPECT_EQ(core.update(clock, input, sink), CycleStatus::Ok);
+  EXPECT_EQ(sink.calls, 1);
+  EXPECT_EQ(sink.positions, (std::vector<double>{0.1, 0.2}));
+  EXPECT_EQ(trace.cycle, 7u);
+  EXPECT_TRUE(trace.write_ok);
+  EXPECT_EQ(trace.execution_state, static_cast<int32_t>(
+    admittance_controller::ExecutionState::Hold));
+  EXPECT_EQ(trace.output_source, static_cast<uint8_t>(OutputSource::Hold));
+  EXPECT_EQ(core.written_command_sequence_, 1u);
+  EXPECT_EQ(core.cycle_exit_state(), CycleExitState::None);
+}
+
+TEST(JtacCoreUpdateTest, invalid_period_never_writes_and_does_not_advance)
+{
+  JtacCore core;
+  ASSERT_TRUE(core.configure(make_configuration()).ok());
+  ASSERT_TRUE(core.activate(make_sample({0.1, 0.2}, {0.0, 0.0})).ok());
+  const uint64_t state_sequence = core.state_machine_.sequence();
+  const uint64_t history_sequence = core.command_history_.sequence;
+
+  CycleClock clock;
+  clock.dt_seconds = 0.0;
+  CycleInput input;
+  JointFeedbackSample feedback = make_sample({0.1, 0.2});
+  TestCycleInputSource source;
+  input.joint_feedback = &feedback;
+  input.input_source = &source;
+  ExecutionTrace trace;
+  input.trace = &trace;
+  CountingCommandSink sink;
+
+  EXPECT_EQ(core.update(clock, input, sink), CycleStatus::InvalidPeriod);
+  EXPECT_EQ(sink.calls, 0);
+  EXPECT_EQ(trace.kind, TraceKind::PeriodAnomaly);
+  EXPECT_EQ(core.state_machine_.sequence(), state_sequence);
+  EXPECT_EQ(core.command_history_.sequence, history_sequence);
+  EXPECT_EQ(core.written_command_sequence_, 0u);
+}
+
+TEST(JtacCoreUpdateTest, stopping_cycle_advances_once_per_core_entry)
+{
+  JtacCore core;
+  prepare_running_core(core, {0.1, 0.2});  // 零速度历史
+  const auto goal = start_running_goal(core);
+  admittance_controller::FaultDetail detail;
+  ASSERT_TRUE(core.start_controlled_stop(
+    GoalOutcome::Cancelled, StopReason::Cancel, nullptr, detail));
+
+  CycleClock clock;
+  clock.dt_seconds = 0.01;
+  clock.cycle_index = 3;
+  CycleInput input;
+  JointFeedbackSample feedback = make_sample({0.1, 0.2}, {0.0, 0.0});
+  TestCycleInputSource source;
+  input.joint_feedback = &feedback;
+  input.input_source = &source;
+  ExecutionTrace trace;
+  input.trace = &trace;
+  CountingCommandSink sink;
+  sink.result.outcome = WriteOutcome::Accepted;
+
+  EXPECT_EQ(core.update(clock, input, sink), CycleStatus::Ok);
+  EXPECT_EQ(sink.calls, 1);
+  // 一次核心入口只推进一个 dt，不重复推进停止时间。
+  EXPECT_NEAR(core.stop_runtime_.elapsed, 0.01, 1e-12);
+  EXPECT_EQ(trace.output_source, static_cast<uint8_t>(OutputSource::Stopping));
+  // 零初速度：停止曲线在起点完成，写入成功后同时推进到 Confirming。
+  EXPECT_EQ(
+    core.state_machine_.phase(), admittance_controller::StopPhase::Confirming);
+}
+
+TEST(JtacCoreUpdateTest, feedback_failure_maps_to_error_without_write)
+{
+  JtacCore core;
+  ASSERT_TRUE(core.configure(make_configuration()).ok());
+  ASSERT_TRUE(core.activate(make_sample({0.1, 0.2}, {0.0, 0.0})).ok());
+
+  CycleClock clock;
+  clock.dt_seconds = 0.01;
+  CycleInput input;
+  JointFeedbackSample feedback = make_sample({0.1, 0.2});
+  feedback.positions[0] = std::numeric_limits<double>::quiet_NaN();
+  TestCycleInputSource source;
+  input.joint_feedback = &feedback;
+  input.input_source = &source;
+  ExecutionTrace trace;
+  input.trace = &trace;
+  CountingCommandSink sink;
+
+  EXPECT_EQ(core.update(clock, input, sink), CycleStatus::FeedbackUnavailable);
+  EXPECT_EQ(sink.calls, 0);
+  EXPECT_EQ(trace.kind, TraceKind::Anomaly);
+  EXPECT_EQ(core.cycle_exit_state(), CycleExitState::None);
 }
 
 }  // namespace moon_jtac_controller

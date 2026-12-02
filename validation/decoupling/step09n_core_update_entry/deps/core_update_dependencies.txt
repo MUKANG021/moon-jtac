@@ -1,0 +1,13 @@
+# 9.14 组装后的核心周期入口的依赖说明
+
+- `JtacCore::update()` 只使用核心状态、`CycleClock`、`CycleInput` 与
+  `CommandSink`；不包含 ROS 头文件，也不直接访问 ROS 接口/时间。
+- `CycleInput` 中的反馈样本、请求快照、输入适配器、trace 与钩子都是调用期
+  借用；核心不保存任何视图或指针。
+- 按需输入仍通过 `CycleInputSource` 在原检查点读取；没有大输入包，也没有
+  核心内部隐式 ROS 访问。
+- ROS 层保留时钟转换、接口读取、`RealtimeBuffer`、退出标志、trace 队列、
+  反馈/话题发布与 `UpdateTimingGuard`；不再持有周期决策/提交逻辑。
+- `CycleClock` 与核心原 `FtFreshnessSample` 的命名冲突通过把核心结构改名为
+  `FtFreshnessEvidence` 解决，不改行为。
+- 未新增 CMake 目标、ROS 消息类型或第三方库。

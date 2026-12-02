@@ -375,8 +375,9 @@ protected:
   bool read_wrench(WrenchView & view);
 
   /// 把核心已生成的导纳候选镜像到 ROS 消息缓冲，供观察/消息组装；
-  /// 控制路径始终读取核心缓冲。候选未生成时不做任何事。
-  void mirror_admittance_candidate();
+  /// 控制路径始终读取核心缓冲。`candidate_prepared` 来自本周期 trace，
+  /// 因为写后提交会清空核心的就绪标志。
+  void mirror_admittance_candidate(bool candidate_prepared);
 
   /// 四类检查分别对应独立输入、阈值和失败原因：
   /// - path：实际反馈 vs 本周期名义参考；
@@ -494,10 +495,6 @@ protected:
   uint64_t cycle_compute_max_ns_ = 0;
   uint64_t cycle_overrun_count_ = 0;
   uint64_t measured_cycle_count_ = 0;
-  uint64_t next_command_sequence_ = 1;
-  uint64_t written_command_sequence_ = 0;
-  uint64_t written_command_hash_ = 0;
-  double written_command_position0_ = 0.0;
 
   std::vector<std::reference_wrapper<hardware_interface::LoanedStateInterface>>
     position_state_;

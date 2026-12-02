@@ -1682,10 +1682,6 @@ controller_interface::CallbackReturn MoonJtacController::on_configure(
   cycle_sequence_ = 0;
   reset_cycle_timing();
   last_reported_trace_drops_ = 0;
-  next_command_sequence_ = 1;
-  written_command_sequence_ = 0;
-  written_command_hash_ = 0;
-  written_command_position0_ = 0.0;
   return controller_interface::CallbackReturn::SUCCESS;
 }
 
@@ -1783,10 +1779,6 @@ controller_interface::CallbackReturn MoonJtacController::on_activate(
   cycle_sequence_ = 0;
   reset_cycle_timing();
   last_reported_trace_drops_ = 0;
-  next_command_sequence_ = 1;
-  written_command_sequence_ = 0;
-  written_command_hash_ = 0;
-  written_command_position0_ = 0.0;
   return controller_interface::CallbackReturn::SUCCESS;
 }
 
@@ -1917,10 +1909,6 @@ void MoonJtacController::release_motion_ros_resources()
   cycle_sequence_ = 0;
   reset_cycle_timing();
   last_reported_trace_drops_ = 0;
-  next_command_sequence_ = 1;
-  written_command_sequence_ = 0;
-  written_command_hash_ = 0;
-  written_command_position0_ = 0.0;
   output_command_ = trajectory_msgs::msg::JointTrajectoryPoint{};
   last_commanded_ = trajectory_msgs::msg::JointTrajectoryPoint{};
   reference_point_ = trajectory_msgs::msg::JointTrajectoryPoint{};
@@ -2142,39 +2130,13 @@ bool MoonJtacController::write_checked_command(
     detail.status = admittance_controller::CheckStatus::ExecutionError;
     return false;
   }
-  // 记录“实际写入”的命令身份，供非实时诊断日志对照；更新时点仍在成功提交后。
-  written_command_sequence_ = next_command_sequence_++;
-  written_command_position0_ = core_.last_commanded_.position.empty()
-    ? 0.0 : core_.last_commanded_.position.front();
-  // ROS 消息缓冲只镜像已接受命令，不参与控制检查。
-  if (
-    output_command_.positions.size() == joint_count &&
-    output_command_.velocities.size() == joint_count &&
-    output_command_.accelerations.size() == joint_count)
-  {
-    std::copy(
-      core_.last_commanded_.position.begin(),
-      core_.last_commanded_.position.end(),
-      output_command_.positions.begin());
-    std::copy(
-      core_.last_commanded_.velocity.begin(),
-      core_.last_commanded_.velocity.end(),
-      output_command_.velocities.begin());
-    std::copy(
-      core_.last_commanded_.acceleration.begin(),
-      core_.last_commanded_.acceleration.end(),
-      output_command_.accelerations.begin());
-    last_commanded_ = output_command_;
-  }
-  written_command_hash_ = command_hash(output_command_);
   return true;
 }
 
-
-void MoonJtacController::mirror_admittance_candidate()
+void MoonJtacController::mirror_admittance_candidate(bool candidate_prepared)
 {
   if (
-    !core_.admittance_candidate_prepared_ ||
+    !candidate_prepared ||
     candidate_point_.positions.size() != core_.admittance_candidate_.position.size() ||
     candidate_point_.velocities.size() != core_.admittance_candidate_.velocity.size() ||
     candidate_point_.accelerations.size() !=
@@ -2438,8 +2400,8 @@ void MoonJtacController::capture_feedback_snapshot(
   input.cycle_compute_max_ns = cycle_compute_max_ns_;
   input.cycle_overrun_count = cycle_overrun_count_;
   input.measured_cycle_count = measured_cycle_count_;
-  input.written_command_sequence = written_command_sequence_;
-  input.written_command_hash = written_command_hash_;
+  input.written_command_sequence = core_.written_command_sequence_;
+  input.written_command_hash = core_.written_command_hash_;
 
   GoalFeedbackSnapshot snapshot;
   if (!core_.fill_feedback_snapshot(snapshot, input))
@@ -3286,109 +3248,57 @@ controller_interface::return_type MoonJtacController::update(
     return return_type_for(CycleStatus::NotConfigured);
   }
 
-  // 周期耗时统计覆盖本函数所有返回路径；dt 仍是控制计算唯一使用的时间。
+  // 整个 ROS 入口的耗时统计；控制计算唯一使用周期 dt。
   const double dt = period.seconds();
   UpdateTimingGuard timing_guard(*this, dt);
 
-  // 本周期可能访问当前目标及待接管目标的上下文；两者都在读取前登记，
-  // 非实时回收必须等待本周期结束才能清空/复用对应槽位。
-  // 所有返回路径都由 RAII 退出登记，登记范围覆盖整个 update()。
+  // 槽位访问登记覆盖整个 ROS 入口；核心周期函数在登记范围内运行。
   RtSlotGuard rt_slot_guard(core_.goal_ledger_);
   rt_slot_guard.enter(core_.current_goal_slot_);
 
-  ExecutionTrace trace;
-  trace.cycle = ++cycle_sequence_;
-
-  // 周期入口：采样时间/身份/周期校验 -> 关节反馈 -> 接管快照与 pending 处理。
-  const CycleStatus begin_status =
-    core_.begin_cycle(time.nanoseconds(), dt, trace);
-  if (begin_status != CycleStatus::Ok)
-  {
-    trace_buffer_.push(trace);
-    return return_type_for(begin_status);
-  }
-
+  // 输入由宿主读取一次；FT/力/变换仍由核心在原有检查点按需读取。
   read_joint_feedback(time.nanoseconds(), feedback_input_);
-  const CycleStatus feedback_status =
-    core_.ingest_cycle_feedback(feedback_input_, dt, trace);
-  if (feedback_status != CycleStatus::Ok)
-  {
-    trace_buffer_.push(trace);
-    return return_type_for(feedback_status);
-  }
-
   const PendingGoal * pending = pending_goal_.readFromRT();
   const PendingCancel * cancel = pending_cancel_.readFromRT();
-  // 待接管目标在本周期会被读取、启动或拒绝；在访问其上下文之前登记，
-  // 覆盖“Pending 取消/过期/起点拒绝/首次接管成功”的所有分支。
   if (pending != nullptr)
   {
     rt_slot_guard.enter(pending->slot);
   }
-  core_.process_pending_requests(
-    pending, cancel, exit_requested_.load(std::memory_order_acquire),
-    time.seconds(), trace);
-  // pending 处理可能已消费取消请求；主流水线只处理剩余的取消。
-  bool cancel_available =
-    cancel != nullptr && cancel->request_sequence != 0 &&
-    cancel->request_sequence != core_.last_consumed_cancel_;
 
-  // 本周期诊断身份：优先当前活动目标；等待启动的目标也记录为 Pending。
-  GoalContext * goal_context =
-    core_.goal_ledger_.context(core_.current_goal_slot_);
+  ExecutionTrace trace;
+  trace.cycle = ++cycle_sequence_;
+  CycleClock clock;
+  clock.dt_seconds = dt;
+  clock.cycle_index = trace.cycle;
+  clock.scheduled_now_ns = time.nanoseconds();
+  clock.monotonic_receive_ns = time.nanoseconds();
 
-  // ===== 唯一实时更新流水线 =====
-  // 每周期最多选择一个运动输出来源；所有来源共用同一次最终检查与写入。
-  // 固定顺序：选择来源 -> 组装候选 -> 最终检查/写入 -> 提交该来源状态 -> 结果事件。
-  // 本周期决策：取消 → 参数版本 → 轨迹/终点等待 → 保护 → 候选 → 来源。
-  // 固定顺序与第一原因优先级都在核心内部完成；scratch 只是局部变量集合。
-  CycleScratch scratch;
-  // 采样入口保持可测试覆盖：生产实现仍只调用 TrajectorySampler。
-  const CycleSamplingHook sampling_hook{
-    [](void * user, const PreparedTrajectory & trajectory, double time,
+  CycleInput input;
+  input.joint_feedback = &feedback_input_;
+  input.pending_goal = pending;
+  input.pending_cancel = cancel;
+  input.exit_requested = exit_requested_.load(std::memory_order_acquire);
+  input.input_source = &host_input_source_;
+  input.trace = &trace;
+  input.sampling_hook = CycleSamplingHook{
+    [](void * user, const PreparedTrajectory & trajectory, double sample_time,
       size_t & segment_index, bool & at_trajectory_end) {
       return static_cast<MoonJtacController *>(user)->sample_reference(
-        trajectory, time, segment_index, at_trajectory_end);
+        trajectory, sample_time, segment_index, at_trajectory_end);
     },
     this};
-  const CycleStatus decision_status = core_.select_cycle_output(
-    dt, cancel_available, cancel, host_input_source_, trace, scratch,
-    sampling_hook);
-  if (decision_status != CycleStatus::Ok)
-  {
-    trace_buffer_.push(trace);
-    return return_type_for(decision_status);
-  }
-  // ROS 消息缓冲只镜像已生成候选，供观察/消息组装；控制读取核心缓冲。
-  mirror_admittance_candidate();
-  const size_t joint_count = joint_names_.size();
-
-  // 4) 组装唯一来源的候选。停止/保持/故障都从最后一次已写命令衔接。
-  if (
-    core_.command_positions_.size() != joint_count ||
-    core_.command_velocities_.size() != joint_count ||
-    core_.command_accelerations_.size() != joint_count ||
-    core_.last_written_positions_.size() != joint_count)
-  {
-    trace.kind = TraceKind::Anomaly;
-    trace.reason = static_cast<int32_t>(
-      admittance_controller::StopReason::InvalidInput);
-    trace_buffer_.push(trace);
-    return return_type_for(CycleStatus::InvalidBuffers);
-  }
-
-  // 写入尝试与同周期回退统一由核心执行；钩子保持 ROS 虚拟出口与诊断事件。
-  const CycleWriteHook write_hook{
+  input.write_hook = CycleWriteHook{
     [](void * user, const std::vector<double> & positions,
       const std::vector<double> & velocities,
-      const std::vector<double> & accelerations, double dt,
+      const std::vector<double> & accelerations, double write_dt,
       bool require_normal_tracking,
       admittance_controller::FaultDetail & detail) {
       return static_cast<MoonJtacController *>(user)->write_checked_command(
-        positions, velocities, accelerations, dt, require_normal_tracking, detail);
+        positions, velocities, accelerations, write_dt, require_normal_tracking,
+        detail);
     },
     this};
-  const CycleEventHook event_hook{
+  input.event_hook = CycleEventHook{
     [](void * user, size_t slot, const GoalContext & context,
       bool candidate_valid, const ExecutionTrace & event_trace,
       const admittance_controller::FaultDetail & rejection) {
@@ -3397,16 +3307,7 @@ controller_interface::return_type MoonJtacController::update(
         DiagnosticEventKind::CandidateRejected, &rejection);
     },
     this};
-  const CycleStatus write_status = core_.execute_write_attempts(
-    dt, trace, scratch, write_hook, event_hook);
-  if (write_status != CycleStatus::Ok)
-  {
-    trace_buffer_.push(trace);
-    return return_type_for(write_status);
-  }
-
-  // 写入成功后的提交与结案统一由核心执行；结果快照经钩子补齐字符串并发布。
-  const CycleResultHook result_hook{
+  input.result_hook = CycleResultHook{
     [](void * user, size_t slot, const GoalContext & context, bool final,
       bool candidate_valid, bool candidate_committed,
       const ExecutionTrace & event_trace, DiagnosticEventKind kind) {
@@ -3415,56 +3316,26 @@ controller_interface::return_type MoonJtacController::update(
         &event_trace, kind);
     },
     this};
-  const CycleCompletion completion = core_.complete_cycle(
-    dt, trace, scratch, result_hook);
+
+  const CycleStatus status = core_.update(clock, input, ros_command_sink_);
   if (exit_requested_.load(std::memory_order_acquire))
   {
-    if (completion.exit_state == CycleExitState::Stopped)
+    if (core_.cycle_exit_state() == CycleExitState::Stopped)
     {
       // 目标终态已决定且停止反馈已确认；结果发送完成后非实时侧再发布
       // exit_status=stopped，避免入口在目标终态之前卸载控制器。
       exit_phase_.store(static_cast<uint8_t>(ExitPhase::Stopped));
       exit_stop_confirmed_.store(true, std::memory_order_release);
     }
-    else if (completion.exit_state == CycleExitState::Fault)
+    else if (core_.cycle_exit_state() == CycleExitState::Fault)
     {
       exit_phase_.store(static_cast<uint8_t>(ExitPhase::Fault));
       exit_stop_confirmed_.store(false, std::memory_order_release);
     }
   }
-
-
-  if (completion.status != CycleStatus::Ok)
-  {
-    // 失败返回路径保持原有 trace 字段集合：不额外填充成功周期才有的值。
-    trace.command_sequence = written_command_sequence_;
-    trace.command_hash = written_command_hash_;
-    trace.command_position0 = written_command_position0_;
-    trace_buffer_.push(trace);
-    return return_type_for(completion.status);
-  }
-
-  trace.execution_state = static_cast<int32_t>(core_.state_machine_.state());
-  trace.output_source = static_cast<uint8_t>(scratch.source);
-  if (goal_context != nullptr)
-  {
-    trace.goal_phase = static_cast<int32_t>(goal_context->phase);
-    trace.frozen = goal_context->trajectory_frozen;
-    trace.wait_elapsed = goal_context->wait_elapsed;
-  }
-  trace.command_sequence = written_command_sequence_;
-  trace.command_hash = written_command_hash_;
-  trace.command_position0 = written_command_position0_;
-  trace.command_velocity0 =
-    core_.last_commanded_.velocity.size() == joint_names_.size()
-      ? core_.last_commanded_.velocity[0]
-      : 0.0;
-  trace.command_acceleration0 =
-    core_.last_commanded_.acceleration.size() == joint_names_.size()
-      ? core_.last_commanded_.acceleration[0]
-      : 0.0;
+  mirror_admittance_candidate(trace.admittance_candidate_prepared);
   trace_buffer_.push(trace);
-  return return_type_for(completion.status);
+  return return_type_for(status);
 }
 
 }  // namespace moon_jtac_controller

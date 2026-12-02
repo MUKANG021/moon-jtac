@@ -513,6 +513,11 @@ void JtacCore::reset_allocated_buffers()
   ft_freshness_fresh_ = false;
   stop_configured_ = false;
   stop_generator_.reset();
+  next_command_sequence_ = 1;
+  written_command_sequence_ = 0;
+  written_command_hash_ = 0;
+  written_command_position0_ = 0.0;
+  cycle_exit_state_ = CycleExitState::None;
   state_machine_.reset();
 }
 
@@ -566,6 +571,11 @@ void JtacCore::reset_motion_runtime()
   ft_freshness_valid_ = false;
   ft_freshness_fresh_ = false;
   current_cycle_time_ns_ = 0;
+  next_command_sequence_ = 1;
+  written_command_sequence_ = 0;
+  written_command_hash_ = 0;
+  written_command_position0_ = 0.0;
+  cycle_exit_state_ = CycleExitState::None;
   feedback_evidence_ = FreshnessEvidence::Unknown;
   feedback_has_sequence_ = false;
   feedback_sequence_ = 0;
@@ -700,6 +710,11 @@ CoreOperationResult JtacCore::activate(const JointFeedbackSample & initial_feedb
     stop_velocities_.assign(joint_count, 0.0);
     stop_accelerations_.assign(joint_count, 0.0);
     reset_stop_runtime();
+    next_command_sequence_ = 1;
+    written_command_sequence_ = 0;
+    written_command_hash_ = 0;
+    written_command_position0_ = 0.0;
+    cycle_exit_state_ = CycleExitState::None;
 
     current_goal_slot_ = GoalLedger::kInvalidSlot;
     current_trajectory_slot_ = 0;
@@ -921,7 +936,7 @@ bool JtacCore::ingest_joint_feedback(
 }
 
 bool JtacCore::ingest_ft_freshness(
-  const FtFreshnessSample & sample,
+  const FtFreshnessEvidence & sample,
   admittance_controller::FaultDetail & detail)
 {
   detail = admittance_controller::FaultDetail{};
@@ -1176,7 +1191,7 @@ bool JtacCore::prepare_normal_candidate(
       trace.reason = static_cast<int32_t>(detail.reason);
       return false;
     }
-    FtFreshnessSample sample;
+    FtFreshnessEvidence sample;
     sample.valid_present = metadata.valid_present;
     sample.age_present = metadata.age_present;
     sample.sequence_present = metadata.sequence_present;
@@ -1904,6 +1919,119 @@ void JtacCore::process_pending_requests(
   }
 }
 
+CycleStatus JtacCore::update(
+  const CycleClock & clock, const CycleInput & input, CommandSink & output)
+{
+  cycle_exit_state_ = CycleExitState::None;
+  if (!configured())
+  {
+    return CycleStatus::NotConfigured;
+  }
+  ExecutionTrace local_trace;
+  ExecutionTrace & trace = input.trace != nullptr ? *input.trace : local_trace;
+  trace.cycle = clock.cycle_index;
+
+  const CycleStatus begin_status =
+    begin_cycle(clock.scheduled_now_ns, clock.dt_seconds, trace);
+  if (begin_status != CycleStatus::Ok)
+  {
+    return begin_status;
+  }
+  if (input.joint_feedback == nullptr || input.input_source == nullptr)
+  {
+    // 输入适配器是可选的按需读取接口，但周期入口必须有一个有效提供者；
+    // 缺少它不能静默降级为“没有 FT 输入”。
+    trace.kind = TraceKind::Anomaly;
+    trace.reason = static_cast<int32_t>(
+      admittance_controller::StopReason::InvalidInput);
+    return input.joint_feedback == nullptr ?
+           CycleStatus::FeedbackUnavailable : CycleStatus::InvalidBuffers;
+  }
+  const CycleStatus feedback_status = ingest_cycle_feedback(
+    *input.joint_feedback, clock.dt_seconds, trace);
+  if (feedback_status != CycleStatus::Ok)
+  {
+    return feedback_status;
+  }
+
+  process_pending_requests(
+    input.pending_goal, input.pending_cancel, input.exit_requested,
+    static_cast<double>(clock.scheduled_now_ns) / 1e9, trace);
+  const bool cancel_available =
+    input.pending_cancel != nullptr &&
+    input.pending_cancel->request_sequence != 0 &&
+    input.pending_cancel->request_sequence != last_consumed_cancel_;
+  GoalContext * cycle_context =
+    goal_ledger_.context(current_goal_slot_);
+
+  CycleScratch scratch;
+  const CycleStatus decision_status = select_cycle_output(
+    clock.dt_seconds, cancel_available, input.pending_cancel,
+    *input.input_source, trace, scratch, input.sampling_hook);
+  if (decision_status != CycleStatus::Ok)
+  {
+    return decision_status;
+  }
+
+  struct SinkWriteContext
+  {
+    JtacCore * core = nullptr;
+    CommandSink * sink = nullptr;
+  };
+  SinkWriteContext sink_context{this, &output};
+  CycleWriteHook write_hook = input.write_hook;
+  if (write_hook.write_checked_command == nullptr)
+  {
+    // 宿主未提供写钩子时，核心用同步命令出口完成同一次检查/写入/提交。
+    write_hook = CycleWriteHook{
+      [](void * user, const std::vector<double> &, const std::vector<double> &,
+        const std::vector<double> &, double dt, bool require_normal_tracking,
+        admittance_controller::FaultDetail & detail) {
+        auto * context = static_cast<SinkWriteContext *>(user);
+        return context->core->write_via_sink(
+          dt, require_normal_tracking, *context->sink, detail);
+      },
+      &sink_context};
+  }
+  const CycleStatus write_status = execute_write_attempts(
+    clock.dt_seconds, trace, scratch, write_hook, input.event_hook);
+  if (write_status != CycleStatus::Ok)
+  {
+    return write_status;
+  }
+
+  const CycleCompletion completion =
+    complete_cycle(clock.dt_seconds, trace, scratch, input.result_hook);
+  cycle_exit_state_ = completion.exit_state;
+  if (completion.status != CycleStatus::Ok)
+  {
+    // 失败返回路径保持原有 trace 字段集合。
+    trace.command_sequence = written_command_sequence_;
+    trace.command_hash = written_command_hash_;
+    trace.command_position0 = written_command_position0_;
+    return completion.status;
+  }
+
+  trace.execution_state = static_cast<int32_t>(state_machine_.state());
+  trace.output_source = static_cast<uint8_t>(scratch.source);
+  if (cycle_context != nullptr)
+  {
+    trace.goal_phase = static_cast<int32_t>(cycle_context->phase);
+    trace.frozen = cycle_context->trajectory_frozen;
+    trace.wait_elapsed = cycle_context->wait_elapsed;
+  }
+  trace.command_sequence = written_command_sequence_;
+  trace.command_hash = written_command_hash_;
+  trace.command_position0 = written_command_position0_;
+  trace.command_velocity0 =
+    last_commanded_.velocity.size() == joint_names_.size() ?
+    last_commanded_.velocity[0] : 0.0;
+  trace.command_acceleration0 =
+    last_commanded_.acceleration.size() == joint_names_.size() ?
+    last_commanded_.acceleration[0] : 0.0;
+  return completion.status;
+}
+
 EndpointWaitLimit JtacCore::endpoint_wait_limit(const GoalContext & context) const
 {
   EndpointWaitLimit limit;
@@ -2320,6 +2448,15 @@ CycleStatus JtacCore::execute_write_attempts(
       trace.stop_failure_limit = stop_detail.limit;
     };
 
+  const auto record_written_command = [&]() {
+      // 只记录实际被接受的命令；写入失败不推进诊断身份。
+      ++written_command_sequence_;
+      written_command_position0_ =
+        last_commanded_.position.empty() ?
+        0.0 : last_commanded_.position.front();
+      written_command_hash_ = command_hash(command_view());
+    };
+
   scratch.write_ok = false;
 
   // 4a) 正常轨迹来源：先尝试写入正常候选。
@@ -2327,6 +2464,10 @@ CycleStatus JtacCore::execute_write_attempts(
   {
     trace.write_attempted = true;
     scratch.write_ok = write(scratch.require_normal_tracking, scratch.detail);
+    if (scratch.write_ok)
+    {
+      record_written_command();
+    }
     trace.candidate_write_attempted = true;
     trace.candidate_write_ok = scratch.write_ok;
     if (!scratch.write_ok)
@@ -2410,6 +2551,10 @@ CycleStatus JtacCore::execute_write_attempts(
       scratch.write_ok = write(false, stop_detail);
       if (scratch.write_ok)
       {
+        record_written_command();
+      }
+      if (scratch.write_ok)
+      {
         if (!commit_stop_candidate())
         {
           admittance_controller::FaultDetail internal_failure;
@@ -2451,6 +2596,10 @@ CycleStatus JtacCore::execute_write_attempts(
     scratch.require_normal_tracking = false;
     trace.write_attempted = true;
     scratch.write_ok = write(false, scratch.detail);
+    if (scratch.write_ok)
+    {
+      record_written_command();
+    }
   }
   return CycleStatus::Ok;
 }
@@ -3036,6 +3185,37 @@ bool JtacCore::commit_written_command()
   std::copy(
     command_positions_.begin(), command_positions_.end(),
     last_written_positions_.begin());
+  return true;
+}
+
+bool JtacCore::write_via_sink(
+  double dt, bool require_normal_tracking, CommandSink & output,
+  admittance_controller::FaultDetail & detail)
+{
+  // 候选历史、制动可行性与最终命令检查全部由核心完成；拒绝时不调用出口。
+  if (!prepare_checked_command(dt, require_normal_tracking, detail))
+  {
+    return false;
+  }
+  const WriteResult result = output.write(command_view());
+  if (!result.accepted())
+  {
+    // 保持原有外部失败原因 WriteFailure；更细的派发原因由出口结果提供。
+    detail.reason = admittance_controller::StopReason::WriteFailure;
+    detail.status = admittance_controller::CheckStatus::ExecutionError;
+    detail.joint = result.joint;
+    detail.component = result.component;
+    detail.value = result.value;
+    detail.limit = result.limit;
+    return false;
+  }
+  if (!commit_written_command())
+  {
+    // 命令已经写出但提交阶段失败：不能宣称未写出，也不能部分提交。
+    detail.reason = admittance_controller::StopReason::ExecutionNotReady;
+    detail.status = admittance_controller::CheckStatus::ExecutionError;
+    return false;
+  }
   return true;
 }
 
