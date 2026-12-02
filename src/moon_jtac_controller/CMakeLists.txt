@@ -74,6 +74,7 @@ add_library(moon_jtac_controller SHARED
   src/configuration_record.cpp
   src/external_transform_buffer.cpp
   src/goal_ledger.cpp
+  src/ros_conversions.cpp
   src/trajectory_validator.cpp
   src/trajectory_sampler.cpp
   src/trajectory_tolerances.cpp
@@ -172,6 +173,17 @@ if(BUILD_TESTING)
   target_link_libraries(test_moon_jtac_trajectory_layers
     moon_jtac_controller
     joint_trajectory_controller::joint_trajectory_controller)
+
+  # ROS → 纯类型转换：字段保留、时间编码边界、容差原始值，
+  # 以及旧 ROS 校验结果与纯请求往返后的结果一致性。
+  ament_add_gmock(test_ros_conversions
+    test/test_ros_conversions.cpp
+  )
+  target_link_libraries(test_ros_conversions moon_jtac_controller)
+  ament_target_dependencies(test_ros_conversions
+    control_msgs
+    trajectory_msgs
+  )
 
   # 插件加载、配置、激活与无目标保持。
   ament_add_gmock(test_moon_jtac_controller

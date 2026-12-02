@@ -16,6 +16,15 @@ foreach(target IN ITEMS jtac_portable_admittance jtac_portable_execution)
   set_target_properties(${target} PROPERTIES POSITION_INDEPENDENT_CODE ON)
 endforeach()
 target_link_libraries(jtac_portable_admittance PUBLIC Eigen3::Eigen)
+
+# 纯类型头编译边界：不链接旧包，也不暴露任何 ROS 头路径。
+# 若纯头意外包含 ROS，本目标在普通 CMake 构建中直接失败。
+add_library(jtac_pure_types_compile_check OBJECT
+  pure_types_compile_check.cpp)
+target_compile_features(jtac_pure_types_compile_check PUBLIC cxx_std_17)
+target_include_directories(jtac_pure_types_compile_check PRIVATE
+  "${admittance_source}/include"
+  "${CMAKE_CURRENT_SOURCE_DIR}/../src/moon_jtac_controller/include")
 if(BUILD_TESTING)
   find_package(GTest REQUIRED)
   foreach(name IN ITEMS admittance_core admittance_equivalence stop_generator execution_state_machine)
