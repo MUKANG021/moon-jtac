@@ -2106,13 +2106,10 @@ moon_jtac_controller::WriteResult MoonJtacController::RosCommandSink::write(
 
 bool MoonJtacController::sample_reference(
   const PreparedTrajectory & trajectory, double time,
-  std::vector<double> & position, std::vector<double> & velocity,
-  std::vector<double> & acceleration, size_t & segment_index,
-  bool & at_trajectory_end, ReferenceAccelerationSource * acceleration_source)
+  size_t & segment_index, bool & at_trajectory_end)
 {
-  return core_.sampler_.sample_into(
-    trajectory, time, position, velocity, acceleration, segment_index,
-    at_trajectory_end, acceleration_source);
+  return core_.sample_reference(
+    trajectory, time, segment_index, at_trajectory_end);
 }
 
 bool MoonJtacController::write_checked_command(
@@ -4641,13 +4638,9 @@ controller_interface::return_type MoonJtacController::update(
     first_sample = !goal_context->trajectory_started;
     bool at_trajectory_end = false;
     size_t segment_index = 0;
-    const bool sampled = sample_reference(
-      goal_context->trajectory, candidate_time, core_.reference_positions_,
-      core_.reference_velocities_, core_.reference_accelerations_, segment_index,
-      at_trajectory_end, &core_.reference_acceleration_source_);
-    core_.reference_acceleration_valid_ =
-      sampled && all_finite(core_.reference_positions_) &&
-      all_finite(core_.reference_velocities_) && all_finite(core_.reference_accelerations_);
+    sample_reference(
+      goal_context->trajectory, candidate_time, segment_index,
+      at_trajectory_end);
     trace.sampled = true;
     trace.nominal_source = 1;
     trace.sampled_time = candidate_time;

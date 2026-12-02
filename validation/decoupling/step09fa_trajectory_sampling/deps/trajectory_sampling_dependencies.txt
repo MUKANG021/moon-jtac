@@ -1,0 +1,8 @@
+# 9.6a 轨迹采样的依赖说明
+
+- `JtacCore::sample_reference()` 复用现有 `TrajectorySampler`，没有复制采样
+  算法或新增轨迹库。
+- 参考缓冲 `reference_positions_/velocities_/accelerations_` 属于核心，
+  配置期预分配；采样只复制元素，不分配。
+- 控制器仅保留虚拟采样 seam 用于测试注入失败，生产路径委托核心。
+- 未新增源文件、CMake 目标、ROS 依赖或第三方库。

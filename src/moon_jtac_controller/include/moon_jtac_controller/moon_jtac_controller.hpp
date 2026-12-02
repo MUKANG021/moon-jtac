@@ -260,9 +260,7 @@ protected:
   /// 不分配内存、不解析 ROS 轨迹。
   virtual bool sample_reference(
     const PreparedTrajectory & trajectory, double time,
-    std::vector<double> & position, std::vector<double> & velocity,
-    std::vector<double> & acceleration, size_t & segment_index,
-    bool & at_trajectory_end, ReferenceAccelerationSource * acceleration_source);
+    size_t & segment_index, bool & at_trajectory_end);
   void finish_goal(
     GoalOutcome outcome, admittance_controller::StopReason reason,
     const admittance_controller::FaultDetail * detail = nullptr);

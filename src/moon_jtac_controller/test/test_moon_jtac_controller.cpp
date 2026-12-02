@@ -1478,18 +1478,16 @@ protected:
 
   bool sample_reference(
     const moon_jtac_controller::PreparedTrajectory & trajectory, double time,
-    std::vector<double> & position, std::vector<double> & velocity,
-    std::vector<double> & acceleration, size_t & segment_index,
-    bool & at_trajectory_end,
-    moon_jtac_controller::ReferenceAccelerationSource * acceleration_source) override
+    size_t & segment_index, bool & at_trajectory_end) override
   {
     if (fail_sampling)
     {
+      // 注入采样失败时必须同时让参考有效性失效，避免沿用上一周期状态。
+      core_.reference_acceleration_valid_ = false;
       return false;
     }
     return moon_jtac_controller::MoonJtacController::sample_reference(
-      trajectory, time, position, velocity, acceleration, segment_index,
-      at_trajectory_end, acceleration_source);
+      trajectory, time, segment_index, at_trajectory_end);
   }
 
   bool write_checked_command(

@@ -976,6 +976,29 @@ bool JtacCore::check_force_exit(
   return true;
 }
 
+bool JtacCore::sample_reference(
+  const PreparedTrajectory & trajectory, double time,
+  size_t & segment_index, bool & at_trajectory_end)
+{
+  const size_t joint_count = joint_names_.size();
+  if (
+    reference_positions_.size() != joint_count ||
+    reference_velocities_.size() != joint_count ||
+    reference_accelerations_.size() != joint_count)
+  {
+    reference_acceleration_valid_ = false;
+    return false;
+  }
+  const bool sampled = sampler_.sample_into(
+    trajectory, time, reference_positions_, reference_velocities_,
+    reference_accelerations_, segment_index, at_trajectory_end,
+    &reference_acceleration_source_);
+  reference_acceleration_valid_ =
+    sampled && finite_all(reference_positions_) &&
+    finite_all(reference_velocities_) && finite_all(reference_accelerations_);
+  return sampled;
+}
+
 bool JtacCore::control_period_valid(double dt) const
 {
   // dt 是唯一用于导纳积分、命令差分和超时推进的时间；ROS 时间戳不参与积分。

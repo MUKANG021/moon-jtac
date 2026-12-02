@@ -251,6 +251,11 @@ public:
     admittance_controller::FaultDetail & detail) const;
   /// 控制周期合法性：有限、大于 0，并在配置的可选上下界内。
   bool control_period_valid(double dt) const;
+  /// 从同一 tau 采样 q/v/a 到核心参考缓冲，并设置加速度来源与有效性。
+  /// 采样算法仍是唯一一份 TrajectorySampler；不分配、不发布。
+  bool sample_reference(
+    const PreparedTrajectory & trajectory, double time,
+    size_t & segment_index, bool & at_trajectory_end);
   /// 启动前的接管复核：状态、三个参数版本、速度来源与起点容差。
   admittance_controller::StopReason start_snapshot_matches(
     const GoalContext & context) const;
