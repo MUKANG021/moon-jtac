@@ -259,6 +259,21 @@ void prepare_running_core(
     core.state_machine_.state(), admittance_controller::ExecutionState::Running);
 }
 
+/// 在核心账本中登记并启动一个活动目标，模拟实时侧的当前目标槽位。
+size_t activate_ledger_goal(JtacCore & core, uint64_t goal_id = 1)
+{
+  GoalContext context;
+  context.goal_id = goal_id;
+  context.execution_generation = 1;
+  context.trajectory_slot = goal_id;
+  const size_t slot = core.goal_ledger_.admit(context);
+  EXPECT_NE(slot, GoalLedger::kInvalidSlot);
+  EXPECT_TRUE(core.goal_ledger_.start(slot));
+  core.current_goal_slot_ = slot;
+  core.goal_active_.store(true);
+  return slot;
+}
+
 TEST(JtacCoreLifecycleTest, configure_activate_hold_deactivate_cleanup)
 {
   JtacCore core;
@@ -1533,6 +1548,105 @@ TEST(JtacCoreAdmittanceTest, endpoint_candidate_holds_tau_and_uses_admittance)
   EXPECT_TRUE(core.reference_acceleration_valid_);
   EXPECT_TRUE(trace.admittance_candidate_prepared);
   EXPECT_TRUE(core.admittance_candidate_prepared_);
+}
+
+TEST(JtacCoreGoalFinishTest, finish_decides_once_and_keeps_result_slot)
+{
+  JtacCore core;
+  const size_t slot = activate_ledger_goal(core);
+  ASSERT_NE(slot, GoalLedger::kInvalidSlot);
+
+  admittance_controller::FaultDetail detail;
+  detail.reason = StopReason::None;
+  core.finish_goal(GoalOutcome::Succeeded, StopReason::None, &detail);
+
+  auto * context = core.goal_ledger_.context(slot);
+  ASSERT_NE(context, nullptr);
+  EXPECT_EQ(context->outcome, GoalOutcome::Succeeded);
+  EXPECT_EQ(context->original_reason, StopReason::None);
+  EXPECT_EQ(context->phase, GoalPhase::ResultPending);
+  EXPECT_TRUE(context->result_decided());
+  // 结果已决定：槽位变为 ResultReady，不再持有运动输出权。
+  EXPECT_TRUE(core.goal_ledger_.is_ready(slot));
+  EXPECT_FALSE(core.goal_ledger_.has_active_goal());
+  EXPECT_FALSE(core.goal_active_.load(std::memory_order_acquire));
+  EXPECT_EQ(core.current_goal_slot_, GoalLedger::kInvalidSlot);
+
+  // 重复结案不产生第二个终态，也不覆盖已决定的结果。
+  core.finish_goal(GoalOutcome::Aborted, StopReason::Cancel);
+  EXPECT_EQ(context->outcome, GoalOutcome::Succeeded);
+  EXPECT_EQ(context->original_reason, StopReason::None);
+
+  // 结果槽位保留到领取凭据确认；释放运动输出权后新目标可以先入账。
+  const size_t next_slot = activate_ledger_goal(core, 2);
+  ASSERT_NE(next_slot, GoalLedger::kInvalidSlot);
+  EXPECT_NE(next_slot, slot);
+  EXPECT_TRUE(core.goal_ledger_.has_active_goal());
+  core.current_goal_slot_ = GoalLedger::kInvalidSlot;
+
+  GoalLedger::ResultReceipt receipt;
+  ASSERT_TRUE(core.goal_ledger_.take_ready(receipt));
+  EXPECT_EQ(receipt.slot, slot);
+  EXPECT_EQ(receipt.goal_id, 1u);
+  ASSERT_TRUE(core.goal_ledger_.acknowledge_result(receipt));
+  // 旧领取凭据在确认后失效，不能再次回收槽位。
+  EXPECT_FALSE(core.goal_ledger_.acknowledge_result(receipt));
+  EXPECT_TRUE(core.goal_ledger_.is_active(next_slot));
+}
+
+TEST(JtacCoreGoalFinishTest, stop_failure_keeps_reasons_separate_and_decides_once)
+{
+  JtacCore core;
+  const size_t slot = activate_ledger_goal(core);
+  ASSERT_NE(slot, GoalLedger::kInvalidSlot);
+
+  admittance_controller::FaultDetail stop_detail;
+  stop_detail.reason = StopReason::StopConfirmationTimeout;
+  stop_detail.status = admittance_controller::CheckStatus::NotReady;
+  stop_detail.joint = 1;
+  stop_detail.value = 0.2;
+  stop_detail.limit = 0.1;
+  EXPECT_TRUE(core.finish_goal_with_stop_failure(
+    StopReason::ParameterChanged, StopReason::StopConfirmationTimeout,
+    stop_detail));
+
+  auto * context = core.goal_ledger_.context(slot);
+  ASSERT_NE(context, nullptr);
+  EXPECT_EQ(context->outcome, GoalOutcome::Aborted);
+  EXPECT_EQ(context->original_reason, StopReason::ParameterChanged);
+  EXPECT_EQ(context->stop_failure_reason, StopReason::StopConfirmationTimeout);
+  EXPECT_TRUE(context->stop_unconfirmed);
+  EXPECT_EQ(context->stop_failure_detail.joint, 1);
+  EXPECT_DOUBLE_EQ(context->stop_failure_detail.value, 0.2);
+  EXPECT_EQ(context->phase, GoalPhase::ResultPending);
+  EXPECT_TRUE(core.goal_ledger_.is_ready(slot));
+  EXPECT_FALSE(core.goal_ledger_.has_active_goal());
+  EXPECT_FALSE(core.goal_active_.load(std::memory_order_acquire));
+
+  // 再次结案失败且不改变原因。
+  EXPECT_FALSE(core.finish_goal_with_stop_failure(
+    StopReason::Cancel, StopReason::StopNotAvailable, stop_detail));
+  EXPECT_EQ(context->original_reason, StopReason::ParameterChanged);
+  EXPECT_EQ(context->stop_failure_reason, StopReason::StopConfirmationTimeout);
+}
+
+TEST(JtacCoreGoalFinishTest, return_to_hold_uses_confirmed_stop_sequence)
+{
+  JtacCore core;
+  prepare_running_core(core, {0.1, 0.2}, {0.3, -0.2});
+  ASSERT_EQ(
+    core.state_machine_.state(), admittance_controller::ExecutionState::Running);
+
+  core.return_to_hold();
+  EXPECT_EQ(
+    core.state_machine_.state(), admittance_controller::ExecutionState::Hold);
+  EXPECT_EQ(
+    core.state_machine_.phase(), admittance_controller::StopPhase::Confirmed);
+  // Hold 只能由显式 StopConfirmed 事件到达，不以 final/Hold 标签代替确认。
+  EXPECT_EQ(
+    core.state_machine_.last_transition().event,
+    admittance_controller::ExecutionEvent::StopConfirmed);
+  EXPECT_TRUE(core.state_machine_.last_transition().accepted);
 }
 }  // namespace
 }  // namespace moon_jtac_controller

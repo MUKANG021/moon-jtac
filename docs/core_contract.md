@@ -1088,3 +1088,20 @@ wrapper: take_ready → receipt → ROS result → acknowledge(receipt) → core
   反馈确认（`confirmed`）。
 - 超时累计与“停止未确认”结案仍留在 `update()`，核心确认本身从不宣称超时
   成功或正常取消完成。
+
+### 13.12 目标结案与 Hold/Fault 转换
+
+- `JtacCore::finish_goal()` 把当前槽位从 Active 提交为 ResultReady，立即
+  释放运动输出权并清空当前槽位；结果继续占用原槽位直到非实时侧按领取
+  凭据确认。没有活动槽位时是无操作，重复结案不产生第二个终态。
+- `JtacCore::finish_goal_with_stop_failure()` 分开保存原始任务原因与停止
+  失败原因，终态固定 Aborted、`stop_unconfirmed=true`；返回 false 表示没有
+  活动槽位，未做任何修改。
+- `JtacCore::return_to_hold()` 使用 `StopRequested → StopCommandReady →
+  StopProfileComplete → StopConfirmed` 的既定事件序列到达 Hold/Confirmed，
+  不以 final/Hold 标签代替多周期停止确认。
+- 控制器只保留退出请求相关的薄包装（`exit_phase_`/`exit_stop_confirmed_`）；
+  结案、账本状态与状态机转换没有第二份实现。
+- 成功结案前的目标/收尾条件复核、保持基准建立失败时改判 Aborted、以及
+  新目标启动前的 `reset_stop_runtime()` / 历史基准重建仍由 `update()` 在
+  原位置执行。

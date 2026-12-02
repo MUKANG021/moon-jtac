@@ -2284,44 +2284,15 @@ MoonJtacController::EndpointWaitLimit MoonJtacController::endpoint_wait_limit(
   return limit;
 }
 
-void MoonJtacController::finish_goal(
-  GoalOutcome outcome, admittance_controller::StopReason reason,
-  const admittance_controller::FaultDetail * detail)
-{
-  if (core_.current_goal_slot_ == GoalLedger::kInvalidSlot)
-  {
-    return;
-  }
-  // finish 把槽位从 Active 变为 ResultReady：运动输出权立即释放，旧结果
-  // 继续占用自己的槽位等待非实时发送。新目标不必等网络结果即可入账。
-  auto * context = core_.goal_ledger_.context(core_.current_goal_slot_);
-  if (context != nullptr && detail != nullptr)
-  {
-    context->result_detail = *detail;
-  }
-  core_.goal_ledger_.finish(core_.current_goal_slot_, outcome, reason);
-  core_.current_goal_slot_ = GoalLedger::kInvalidSlot;
-  core_.goal_active_.store(false);
-}
-
 void MoonJtacController::finish_goal_with_stop_failure(
   admittance_controller::StopReason task_reason,
   admittance_controller::StopReason stop_reason,
   const admittance_controller::FaultDetail & stop_detail)
 {
-  if (core_.current_goal_slot_ == GoalLedger::kInvalidSlot)
+  if (!core_.finish_goal_with_stop_failure(task_reason, stop_reason, stop_detail))
   {
     return;
   }
-  auto * context = core_.goal_ledger_.context(core_.current_goal_slot_);
-  if (context != nullptr)
-  {
-    context->stop_failure_detail = stop_detail;
-  }
-  core_.goal_ledger_.finish_with_stop_failure(
-    core_.current_goal_slot_, task_reason, stop_reason);
-  core_.current_goal_slot_ = GoalLedger::kInvalidSlot;
-  core_.goal_active_.store(false);
   if (exit_requested_.load(std::memory_order_acquire))
   {
     exit_phase_.store(static_cast<uint8_t>(ExitPhase::Fault));
@@ -2331,15 +2302,7 @@ void MoonJtacController::finish_goal_with_stop_failure(
 
 void MoonJtacController::return_to_hold()
 {
-  admittance_controller::TransitionConditions conditions;
-  conditions.stop_capable = true;
-  conditions.reference_synced = true;
-  conditions.blocking_fault = false;
-  core_.state_machine_.handle(admittance_controller::ExecutionEvent::StopRequested, conditions);
-  core_.state_machine_.handle(admittance_controller::ExecutionEvent::StopCommandReady, conditions);
-  core_.state_machine_.handle(admittance_controller::ExecutionEvent::StopProfileComplete, conditions);
-  conditions.stop_confirmed = true;
-  core_.state_machine_.handle(admittance_controller::ExecutionEvent::StopConfirmed, conditions);
+  core_.return_to_hold();
   if (exit_requested_.load(std::memory_order_acquire))
   {
     // 这里的 confirmed 来自多周期停止反馈确认，不是 final/Hold 标签。
@@ -4381,7 +4344,7 @@ controller_interface::return_type MoonJtacController::update(
       const size_t finishing_slot = core_.current_goal_slot_;
       if (finishing_slot != GoalLedger::kInvalidSlot)
       {
-        finish_goal(
+        core_.finish_goal(
           final_outcome, final_reason,
           final_detail_valid ? &final_detail : nullptr);
       }
@@ -4475,7 +4438,7 @@ controller_interface::return_type MoonJtacController::update(
       }
       else if (finish_after_write)
       {
-        finish_goal(
+        core_.finish_goal(
           pending_outcome, pending_reason,
           pending_detail_valid ? &pending_detail : nullptr);
         result_decided_here = true;

@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites tests="44" failures="0" disabled="0" errors="0" time="0.067" timestamp="2026-12-03T01:46:20" name="AllTests">
+  <testsuite name="JtacCoreLifecycleTest" tests="2" failures="0" disabled="0" errors="0" time="0.001" timestamp="2026-12-03T01:46:20">
+    <testcase name="configure_activate_hold_deactivate_cleanup" status="run" result="completed" time="0.001" timestamp="2026-12-03T01:46:20" classname="moon_jtac_controller.JtacCoreLifecycleTest" />
+    <testcase name="failures_do_not_leave_half_valid_state" status="run" result="completed" time="0" timestamp="2026-12-03T01:46:20" classname="moon_jtac_controller.JtacCoreLifecycleTest" />
+  </testsuite>
+  <testsuite name="JtacCoreInputTest" tests="6" failures="0" disabled="0" errors="0" time="0" timestamp="2026-12-03T01:46:20">
+    <testcase name="hardware_velocity_prefers_over_difference" status="run" result="completed" time="0" timestamp="2026-12-03T01:46:20" classname="moon_jtac_controller.JtacCoreInputTest" />
+    <testcase name="difference_requires_previous_sample" status="run" result="completed" time="0" timestamp="2026-12-03T01:46:20" classname="moon_jtac_controller.JtacCoreInputTest" />
+    <testcase name="takeover_snapshot_and_hold_baseline" status="run" result="completed" time="0" timestamp="2026-12-03T01:46:20" classname="moon_jtac_controller.JtacCoreInputTest" />
+    <testcase name="start_snapshot_checks_versions_and_motion" status="run" result="completed" time="0" timestamp="2026-12-03T01:46:20" classname="moon_jtac_controller.JtacCoreInputTest" />
+    <testcase name="ft_freshness_requires_hardware_evidence" status="run" result="completed" time="0" timestamp="2026-12-03T01:46:20" classname="moon_jtac_controller.JtacCoreInputTest" />
+    <testcase name="ft_freshness_checks_actual_values_not_only_host_flag" status="run" result="completed" time="0" timestamp="2026-12-03T01:46:20" classname="moon_jtac_controller.JtacCoreInputTest" />
+  </testsuite>
+  <testsuite name="JtacCoreStopTest" tests="14" failures="0" disabled="0" errors="0" time="0" timestamp="2026-12-03T01:46:20">
+    <testcase name="parameter_update_is_atomic_on_failure" status="run" result="completed" time="0" timestamp="2026-12-03T01:46:20" classname="moon_jtac_controller.JtacCoreStopTest" />
+    <testcase name="capability_requires_written_history_and_generator" status="run" result="completed" time="0" timestamp="2026-12-03T01:46:20" classname="moon_jtac_controller.JtacCoreStopTest" />
+    <testcase name="start_stop_freezes_first_task_reason" status="run" result="completed" time="0" timestamp="2026-12-03T01:46:20" classname="moon_jtac_controller.JtacCoreStopTest" />
+    <testcase name="start_without_capability_keeps_fault_semantics" status="run" result="completed" time="0" timestamp="2026-12-03T01:46:20" classname="moon_jtac_controller.JtacCoreStopTest" />
+    <testcase name="stop_profile_starts_from_last_written_history" status="run" result="completed" time="0" timestamp="2026-12-03T01:46:20" classname="moon_jtac_controller.JtacCoreStopTest" />
+    <testcase name="zero_velocity_profile_completes_at_history_position" status="run" result="completed" time="0" timestamp="2026-12-03T01:46:20" classname="moon_jtac_controller.JtacCoreStopTest" />
+    <testcase name="stop_candidate_is_continuous_from_history" status="run" result="completed" time="0" timestamp="2026-12-03T01:46:20" classname="moon_jtac_controller.JtacCoreStopTest" />
+    <testcase name="repeated_stop_candidates_do_not_advance_formal_state" status="run" result="completed" time="0" timestamp="2026-12-03T01:46:20" classname="moon_jtac_controller.JtacCoreStopTest" />
+    <testcase name="stop_candidate_failures_keep_original_reason_mapping" status="run" result="completed" time="0" timestamp="2026-12-03T01:46:20" classname="moon_jtac_controller.JtacCoreStopTest" />
+    <testcase name="commit_requires_generated_candidate" status="run" result="completed" time="0" timestamp="2026-12-03T01:46:20" classname="moon_jtac_controller.JtacCoreStopTest" />
+    <testcase name="commit_advances_state_only_after_written_candidate" status="run" result="completed" time="0" timestamp="2026-12-03T01:46:20" classname="moon_jtac_controller.JtacCoreStopTest" />
+    <testcase name="feedback_confirmation_requires_continuous_window" status="run" result="completed" time="0" timestamp="2026-12-03T01:46:20" classname="moon_jtac_controller.JtacCoreStopTest" />
+    <testcase name="confirmation_never_substitutes_unavailable_velocity" status="run" result="completed" time="0" timestamp="2026-12-03T01:46:20" classname="moon_jtac_controller.JtacCoreStopTest" />
+    <testcase name="following_error_keeps_original_reason_and_limit" status="run" result="completed" time="0" timestamp="2026-12-03T01:46:20" classname="moon_jtac_controller.JtacCoreStopTest" />
+  </testsuite>
+  <testsuite name="JtacCoreAdmittanceTest" tests="3" failures="0" disabled="0" errors="0" time="0" timestamp="2026-12-03T01:46:20">
+    <testcase name="injected_runtime_is_owned_and_reset_for_hold" status="run" result="completed" time="0" timestamp="2026-12-03T01:46:20" classname="moon_jtac_controller.JtacCoreAdmittanceTest" />
+    <testcase name="normal_candidate_uses_real_runtime_adapter" status="run" result="completed" time="0" timestamp="2026-12-03T01:46:20" classname="moon_jtac_controller.JtacCoreAdmittanceTest" />
+    <testcase name="endpoint_candidate_holds_tau_and_uses_admittance" status="run" result="completed" time="0" timestamp="2026-12-03T01:46:20" classname="moon_jtac_controller.JtacCoreAdmittanceTest" />
+  </testsuite>
+  <testsuite name="JtacCoreTest" tests="3" failures="0" disabled="0" errors="0" time="0" timestamp="2026-12-03T01:46:20">
+    <testcase name="two_instances_keep_state_isolated" status="run" result="completed" time="0" timestamp="2026-12-03T01:46:20" classname="moon_jtac_controller.JtacCoreTest" />
+    <testcase name="control_period_bounds_are_enforced" status="run" result="completed" time="0" timestamp="2026-12-03T01:46:20" classname="moon_jtac_controller.JtacCoreTest" />
+    <testcase name="periodic_input_does_not_resize_preallocated_buffers" status="run" result="completed" time="0" timestamp="2026-12-03T01:46:20" classname="moon_jtac_controller.JtacCoreTest" />
+  </testsuite>
+  <testsuite name="JtacCoreDeliveryTest" tests="5" failures="0" disabled="0" errors="0" time="0.065" timestamp="2026-12-03T01:46:20">
+    <testcase name="ledger_reset_waits_for_realtime_access" status="run" result="completed" time="0.065" timestamp="2026-12-03T01:46:20" classname="moon_jtac_controller.JtacCoreDeliveryTest" />
+    <testcase name="deactivate_keeps_results_until_acknowledged" status="run" result="completed" time="0" timestamp="2026-12-03T01:46:20" classname="moon_jtac_controller.JtacCoreDeliveryTest" />
+    <testcase name="multiple_results_are_released_individually" status="run" result="completed" time="0" timestamp="2026-12-03T01:46:20" classname="moon_jtac_controller.JtacCoreDeliveryTest" />
+    <testcase name="accepted_goal_is_found_by_uuid_after_deactivate" status="run" result="completed" time="0" timestamp="2026-12-03T01:46:20" classname="moon_jtac_controller.JtacCoreDeliveryTest" />
+    <testcase name="deactivate_preserves_final_feedback_for_pending_slot" status="run" result="completed" time="0" timestamp="2026-12-03T01:46:20" classname="moon_jtac_controller.JtacCoreDeliveryTest" />
+  </testsuite>
+  <testsuite name="JtacCoreConfigurationTest" tests="5" failures="0" disabled="0" errors="0" time="0.001" timestamp="2026-12-03T01:46:20">
+    <testcase name="capacity_accepts_sixteen_and_rejects_seventeen" status="run" result="completed" time="0.001" timestamp="2026-12-03T01:46:20" classname="moon_jtac_controller.JtacCoreConfigurationTest" />
+    <testcase name="direct_configuration_bypass_is_rejected" status="run" result="completed" time="0" timestamp="2026-12-03T01:46:20" classname="moon_jtac_controller.JtacCoreConfigurationTest" />
+    <testcase name="failed_reconfigure_leaves_no_partial_state" status="run" result="completed" time="0" timestamp="2026-12-03T01:46:20" classname="moon_jtac_controller.JtacCoreConfigurationTest" />
+    <testcase name="input_ingestion_requires_configured_buffers" status="run" result="completed" time="0" timestamp="2026-12-03T01:46:20" classname="moon_jtac_controller.JtacCoreConfigurationTest" />
+    <testcase name="inline_and_injected_admittance_modes" status="run" result="completed" time="0" timestamp="2026-12-03T01:46:20" classname="moon_jtac_controller.JtacCoreConfigurationTest" />
+  </testsuite>
+  <testsuite name="CycleInterfaceTest" tests="3" failures="0" disabled="0" errors="0" time="0" timestamp="2026-12-03T01:46:20">
+    <testcase name="pending_requests_are_pod_identity_snapshots" status="run" result="completed" time="0" timestamp="2026-12-03T01:46:20" classname="moon_jtac_controller.CycleInterfaceTest" />
+    <testcase name="input_views_borrow_without_owning" status="run" result="completed" time="0" timestamp="2026-12-03T01:46:20" classname="moon_jtac_controller.CycleInterfaceTest" />
+    <testcase name="cycle_status_keeps_ok_distinct" status="run" result="completed" time="0" timestamp="2026-12-03T01:46:20" classname="moon_jtac_controller.CycleInterfaceTest" />
+  </testsuite>
+  <testsuite name="JtacCoreGoalFinishTest" tests="3" failures="0" disabled="0" errors="0" time="0" timestamp="2026-12-03T01:46:20">
+    <testcase name="finish_decides_once_and_keeps_result_slot" status="run" result="completed" time="0" timestamp="2026-12-03T01:46:20" classname="moon_jtac_controller.JtacCoreGoalFinishTest" />
+    <testcase name="stop_failure_keeps_reasons_separate_and_decides_once" status="run" result="completed" time="0" timestamp="2026-12-03T01:46:20" classname="moon_jtac_controller.JtacCoreGoalFinishTest" />
+    <testcase name="return_to_hold_uses_confirmed_stop_sequence" status="run" result="completed" time="0" timestamp="2026-12-03T01:46:20" classname="moon_jtac_controller.JtacCoreGoalFinishTest" />
+  </testsuite>
+</testsuites>

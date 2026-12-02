@@ -294,14 +294,13 @@ protected:
   virtual bool sample_reference(
     const PreparedTrajectory & trajectory, double time,
     size_t & segment_index, bool & at_trajectory_end);
-  void finish_goal(
-    GoalOutcome outcome, admittance_controller::StopReason reason,
-    const admittance_controller::FaultDetail * detail = nullptr);
   /// 停止阶段失败：任务原因与停止失败分别保存，终态 Aborted 且停止未确认。
+  /// 结案本身由核心完成；这里只同步退出请求的对外状态。
   void finish_goal_with_stop_failure(
     admittance_controller::StopReason task_reason,
     admittance_controller::StopReason stop_reason,
     const admittance_controller::FaultDetail & stop_detail);
+  /// 核心推进状态机到 Hold 后，同步退出请求的对外状态。
   void return_to_hold();
 
   // ===== 停止闭环 =====

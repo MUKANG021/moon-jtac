@@ -2266,6 +2266,64 @@ void JtacCore::reset_stop_runtime()
   stop_generator_.reset();
 }
 
+void JtacCore::finish_goal(
+  GoalOutcome outcome, admittance_controller::StopReason reason,
+  const admittance_controller::FaultDetail * detail)
+{
+  if (current_goal_slot_ == GoalLedger::kInvalidSlot)
+  {
+    return;
+  }
+  // finish 把槽位从 Active 变为 ResultReady：运动输出权立即释放，旧结果
+  // 继续占用自己的槽位等待非实时发送。新目标不必等网络结果即可入账。
+  auto * context = goal_ledger_.context(current_goal_slot_);
+  if (context != nullptr && detail != nullptr)
+  {
+    context->result_detail = *detail;
+  }
+  goal_ledger_.finish(current_goal_slot_, outcome, reason);
+  current_goal_slot_ = GoalLedger::kInvalidSlot;
+  goal_active_.store(false);
+}
+
+bool JtacCore::finish_goal_with_stop_failure(
+  admittance_controller::StopReason task_reason,
+  admittance_controller::StopReason stop_reason,
+  const admittance_controller::FaultDetail & stop_detail)
+{
+  if (current_goal_slot_ == GoalLedger::kInvalidSlot)
+  {
+    return false;
+  }
+  auto * context = goal_ledger_.context(current_goal_slot_);
+  if (context != nullptr)
+  {
+    context->stop_failure_detail = stop_detail;
+  }
+  goal_ledger_.finish_with_stop_failure(
+    current_goal_slot_, task_reason, stop_reason);
+  current_goal_slot_ = GoalLedger::kInvalidSlot;
+  goal_active_.store(false);
+  return true;
+}
+
+void JtacCore::return_to_hold()
+{
+  admittance_controller::TransitionConditions conditions;
+  conditions.stop_capable = true;
+  conditions.reference_synced = true;
+  conditions.blocking_fault = false;
+  state_machine_.handle(
+    admittance_controller::ExecutionEvent::StopRequested, conditions);
+  state_machine_.handle(
+    admittance_controller::ExecutionEvent::StopCommandReady, conditions);
+  state_machine_.handle(
+    admittance_controller::ExecutionEvent::StopProfileComplete, conditions);
+  conditions.stop_confirmed = true;
+  state_machine_.handle(
+    admittance_controller::ExecutionEvent::StopConfirmed, conditions);
+}
+
 bool JtacCore::apply_stop_parameters(const StopParameterInput & input)
 {
   const size_t joint_count = joint_names_.size();

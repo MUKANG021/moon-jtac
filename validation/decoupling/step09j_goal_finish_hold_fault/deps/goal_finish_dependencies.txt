@@ -1,0 +1,9 @@
+# 9.10 目标结案与 Hold/Fault 转换的依赖说明
+
+- `JtacCore::finish_goal()` / `finish_goal_with_stop_failure()` 只调用核心
+  `GoalLedger` 与 `GoalContext`，不构造 ROS 结果、消息或字符串。
+- `JtacCore::return_to_hold()` 只调用核心状态机，使用既定停止事件序列。
+- 控制器包装层只同步 `exit_requested_` 对应的退出阶段/确认标志；结案与状态
+  转换没有第二份实现。
+- 结果发送、领取凭据确认、final 反馈补发仍由非实时侧负责。
+- 未新增 CMake 目标、ROS 消息类型、第三方库或实时分配。

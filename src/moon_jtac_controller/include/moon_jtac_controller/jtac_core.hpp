@@ -202,9 +202,10 @@ struct StopRuntime
  *
  * 第 8 步把纯配置、轨迹组件、状态机、目标账本、导纳运行对象、停止上下文
  * 和预分配数值缓冲集中到这里。ROS 插件只负责接口认领、Action/消息转换、
- * 参数监听器与发布。控制周期流水线尚未整体迁入核心的部分（采样决策、
- * 容差检查、停止执行和命令出口）仍由插件驱动，但只读写核心拥有的状态，
- * 不再保留第二份积分/滤波/目标/停止状态。
+ * 参数监听器与发布。第 9 步把采样、容差/保护判断、命令出口、停止闭环、
+ * 目标结案和 Hold/Fault 转换迁入核心；`MoonJtacController::update()` 仍作为
+ * 周期调度器，但每个已迁移环节只有核心这一份实现，不再保留第二份积分/
+ * 滤波/目标/停止状态。
  *
  * 状态字段在第 9 步前保持公开，供迁移中的 ROS 周期代码和现有测试直接读写；
  * 生命周期与输入管理入口本身仍由核心做状态和数值校验。
@@ -351,6 +352,22 @@ public:
   /// `stop_settle_duration` 后才确认。缺速度/非有限反馈按输入错误处理。
   bool confirm_stop_feedback(
     double dt, admittance_controller::FaultDetail & detail);
+
+  // ===== 目标结案与 Hold/Fault 转换 =====
+  /// 决定目标终态：槽位 Active→ResultReady，立即释放运动输出权；结果继续
+  /// 占用原槽位直到非实时侧按领取凭据确认。没有活动槽位时不做任何事。
+  void finish_goal(
+    GoalOutcome outcome, admittance_controller::StopReason reason,
+    const admittance_controller::FaultDetail * detail = nullptr);
+  /// 停止阶段失败结案：原始任务原因与停止失败原因分别保存，终态 Aborted、
+  /// 停止未确认。返回 false 表示没有活动槽位，未做任何修改。
+  bool finish_goal_with_stop_failure(
+    admittance_controller::StopReason task_reason,
+    admittance_controller::StopReason stop_reason,
+    const admittance_controller::FaultDetail & stop_detail);
+  /// 按“停止已确认”的既定事件序列把状态机推进到 Hold；
+  /// 不使用 final/Hold 标签代替多周期停止确认。
+  void return_to_hold();
 
   // ===== 停止参数与运行期状态 =====
   void reset_stop_runtime();
