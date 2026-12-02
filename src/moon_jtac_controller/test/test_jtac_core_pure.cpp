@@ -117,15 +117,19 @@ public:
 };
 
 JtacConfiguration make_configuration(
-  bool enable_admittance = false, bool configured_stop = false)
+  bool enable_admittance = false, bool configured_stop = false,
+  size_t joint_count = 2, bool inject_admittance = true)
 {
   JtacConfigurationInput input;
-  input.joints = {"joint_a", "joint_b"};
+  for (size_t joint = 0; joint < joint_count; ++joint)
+  {
+    input.joints.push_back("joint_" + std::to_string(joint + 1));
+  }
   input.command_interfaces = {"position"};
   input.state_interfaces = {"position"};
   input.action_name = "follow_joint_trajectory";
   input.enable_admittance = enable_admittance;
-  input.admittance_parameters_external = enable_admittance;
+  input.admittance_parameters_external = inject_admittance;
   input.max_trajectory_points = 100;
   input.max_trajectory_duration = 60.0;
   input.start_position_tolerance = 0.1;
@@ -136,9 +140,27 @@ JtacConfiguration make_configuration(
   input.goal_completion_timeout = 1.0;
   input.stop_settle_duration = 0.1;
   input.stop_timeout = 1.0;
+  if (enable_admittance && !inject_admittance)
+  {
+    // 纯内联导纳模式：配置本身携带完整数值/运动学字段。
+    input.admittance_selected_axes = {true, true, true, true, true, true};
+    input.admittance_mass = {1.0, 1.0, 1.0, 1.0, 1.0, 1.0};
+    input.admittance_damping_ratio = {0.7, 0.7, 0.7, 0.7, 0.7, 0.7};
+    input.admittance_stiffness = {10.0, 10.0, 10.0, 10.0, 10.0, 10.0};
+    input.kinematics_plugin_package = "kinematics_interface_kdl";
+    input.kinematics_plugin_name = "kinematics_interface_kdl/KinematicsInterfaceKDL";
+    input.kinematics_base_frame = "base_link";
+    input.kinematics_tip_frame = "tool0";
+    input.ft_frame = "ft_frame";
+    input.control_frame = "base_link";
+    input.world_frame = "world";
+    input.cog_frame = "ft_frame";
+    input.cog_position = {0.0, 0.0, 0.05};
+    input.cog_force = 9.81;
+  }
   if (configured_stop)
   {
-    input.stop_deceleration = {1.0, 1.0};
+    input.stop_deceleration.assign(joint_count, 1.0);
   }
   JtacConfiguration configuration;
   ConfigurationError error;
@@ -675,6 +697,193 @@ TEST(JtacCoreDeliveryTest, deactivate_preserves_final_feedback_for_pending_slot)
   ASSERT_TRUE(core.goal_ledger_.acknowledge_result(receipt));
   EXPECT_TRUE(core.cleanup().ok());
   EXPECT_EQ(core.final_feedback_slots_[slot].sequence, 0u);
+}
+
+TEST(JtacCoreConfigurationTest, capacity_accepts_sixteen_and_rejects_seventeen)
+{
+  JtacCore core;
+  ASSERT_TRUE(core.configure(make_configuration(false, false, kMaxJtacJoints)).ok());
+  ASSERT_TRUE(core.activate(
+    make_sample(std::vector<double>(kMaxJtacJoints, 0.0))).ok());
+  EXPECT_EQ(core.joint_names_.size(), kMaxJtacJoints);
+
+  // 直接构造超容量配置，绕过构建器也必须被核心拒绝。
+  JtacConfiguration overflow;
+  overflow.command_interfaces = {"position"};
+  overflow.state_interfaces = {"position"};
+  for (size_t joint = 0; joint <= kMaxJtacJoints; ++joint)
+  {
+    overflow.joints.push_back("joint_" + std::to_string(joint + 1));
+  }
+  JtacCore rejected;
+  const auto result = rejected.configure(overflow);
+  EXPECT_EQ(result.status, CoreOperationStatus::InvalidConfiguration);
+  EXPECT_FALSE(rejected.configured());
+  EXPECT_TRUE(rejected.joint_names_.empty());
+  EXPECT_TRUE(rejected.feedback_.empty());
+}
+
+TEST(JtacCoreConfigurationTest, direct_configuration_bypass_is_rejected)
+{
+  const auto expect_rejected = [](JtacConfiguration configuration) {
+      JtacCore core;
+      const auto result = core.configure(configuration);
+      EXPECT_EQ(result.status, CoreOperationStatus::InvalidConfiguration)
+        << result.detail;
+      EXPECT_FALSE(core.configured());
+      EXPECT_TRUE(core.joint_names_.empty());
+      EXPECT_TRUE(core.configuration_.joints.empty());
+      EXPECT_TRUE(core.feedback_.empty());
+      // 失败后输入入口不能向空缓冲复制。
+      EXPECT_FALSE(core.ingest_joint_feedback(make_sample({0.0, 0.0}), 0.1));
+      EXPECT_TRUE(core.feedback_.empty());
+    };
+
+  {
+    JtacConfiguration configuration = make_configuration();
+    configuration.timing.start_velocity_tolerance =
+      std::numeric_limits<double>::quiet_NaN();
+    expect_rejected(configuration);
+  }
+  {
+    JtacConfiguration configuration = make_configuration();
+    configuration.timing.control_period_min =
+      std::numeric_limits<double>::infinity();
+    expect_rejected(configuration);
+  }
+  {
+    JtacConfiguration configuration = make_configuration();
+    configuration.ft.freshness_max_age =
+      std::numeric_limits<double>::quiet_NaN();
+    expect_rejected(configuration);
+  }
+  {
+    JtacConfiguration configuration = make_configuration();
+    configuration.joints[1] = configuration.joints[0];
+    expect_rejected(configuration);
+  }
+  {
+    JtacConfiguration configuration = make_configuration();
+    configuration.joint_limits.max_velocity = {1.0};
+    expect_rejected(configuration);
+  }
+  {
+    JtacConfiguration configuration = make_configuration();
+    configuration.joint_limits.position_min = {0.5, 0.0};
+    configuration.joint_limits.position_max = {0.1, 1.0};
+    expect_rejected(configuration);
+  }
+  {
+    JtacConfiguration configuration = make_configuration();
+    configuration.stop.configured = true;
+    configuration.stop.deceleration.clear();
+    expect_rejected(configuration);
+  }
+  {
+    JtacConfiguration configuration = make_configuration();
+    configuration.stop.timeout = 0.0;
+    expect_rejected(configuration);
+  }
+}
+
+TEST(JtacCoreConfigurationTest, failed_reconfigure_leaves_no_partial_state)
+{
+  JtacCore core;
+  ASSERT_TRUE(core.configure(make_configuration()).ok());
+  ASSERT_TRUE(core.activate(make_sample({0.0, 0.0})).ok());
+
+  // 活动期配置被拒绝时保留现有有效状态。
+  const auto active_reject = core.configure(make_configuration());
+  EXPECT_EQ(active_reject.status, CoreOperationStatus::WrongState);
+  EXPECT_TRUE(core.active());
+  EXPECT_EQ(core.joint_names_.size(), 2u);
+
+  ASSERT_TRUE(core.deactivate().ok());
+  JtacConfiguration invalid = make_configuration();
+  invalid.timing.start_velocity_tolerance =
+    std::numeric_limits<double>::quiet_NaN();
+  EXPECT_EQ(
+    core.configure(invalid).status, CoreOperationStatus::InvalidConfiguration);
+  EXPECT_FALSE(core.configured());
+  EXPECT_EQ(core.lifecycle_state(), CoreLifecycleState::Unconfigured);
+  EXPECT_TRUE(core.joint_names_.empty());
+  EXPECT_TRUE(core.feedback_.empty());
+  EXPECT_FALSE(core.ingest_joint_feedback(make_sample({0.0, 0.0}), 0.1));
+  EXPECT_TRUE(core.feedback_.empty());
+
+  // 失败清理后仍可从明确的未配置状态重新配置。
+  ASSERT_TRUE(core.configure(make_configuration()).ok());
+  EXPECT_TRUE(core.activate(make_sample({0.0, 0.0})).ok());
+}
+
+TEST(JtacCoreConfigurationTest, input_ingestion_requires_configured_buffers)
+{
+  JtacCore core;
+  EXPECT_FALSE(core.ingest_joint_feedback(make_sample({0.0, 0.0}), 0.1));
+  EXPECT_TRUE(core.feedback_.empty());
+  EXPECT_EQ(core.velocity_source_, VelocitySource::Unavailable);
+
+  FtFreshnessSample ft;
+  ft.valid_present = true;
+  ft.age_present = true;
+  ft.sequence_present = true;
+  ft.values_finite = true;
+  ft.valid = 1.0;
+  ft.age = 0.1;
+  ft.sequence = 5.0;
+  admittance_controller::FaultDetail detail;
+  EXPECT_FALSE(core.ingest_ft_freshness(ft, detail));
+  EXPECT_EQ(detail.reason, StopReason::FtInputInvalid);
+}
+
+TEST(JtacCoreConfigurationTest, inline_and_injected_admittance_modes)
+{
+  // Inline：完整参数由统一验证器检查。
+  JtacConfiguration inline_configuration =
+    make_configuration(true, false, 2, false);
+  EXPECT_EQ(
+    inline_configuration.admittance_source,
+    AdmittanceConfigurationSource::Inline);
+  {
+    JtacCore core;
+    core.set_admittance_input(std::make_unique<FakeAdmittanceInput>());
+    ASSERT_TRUE(core.configure(inline_configuration).ok());
+  }
+  inline_configuration.admittance.mass[0] =
+    std::numeric_limits<double>::quiet_NaN();
+  {
+    JtacCore core;
+    core.set_admittance_input(std::make_unique<FakeAdmittanceInput>());
+    EXPECT_EQ(
+      core.configure(inline_configuration).status,
+      CoreOperationStatus::InvalidConfiguration);
+    EXPECT_FALSE(core.configured());
+  }
+
+  // Injected：数值由注入对象校验；核心检查对象存在/配置成功。
+  const JtacConfiguration injected = make_configuration(true);
+  EXPECT_EQ(
+    injected.admittance_source, AdmittanceConfigurationSource::Injected);
+  {
+    JtacCore core;
+    EXPECT_EQ(
+      core.configure(injected).status,
+      CoreOperationStatus::AdmittanceUnavailable);
+  }
+  {
+    JtacCore core;
+    auto input = std::make_unique<FakeAdmittanceInput>();
+    input->configure_result = false;
+    core.set_admittance_input(std::move(input));
+    EXPECT_EQ(
+      core.configure(injected).status,
+      CoreOperationStatus::AdmittanceConfigureFailed);
+  }
+  {
+    JtacCore core;
+    core.set_admittance_input(std::make_unique<FakeAdmittanceInput>());
+    EXPECT_TRUE(core.configure(injected).ok());
+  }
 }
 }  // namespace
 }  // namespace moon_jtac_controller

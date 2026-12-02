@@ -1,0 +1,70 @@
+[==========] Running 22 tests from 7 test suites.
+[----------] Global test environment set-up.
+[----------] 2 tests from JtacCoreLifecycleTest
+[ RUN      ] JtacCoreLifecycleTest.configure_activate_hold_deactivate_cleanup
+[       OK ] JtacCoreLifecycleTest.configure_activate_hold_deactivate_cleanup (0 ms)
+[ RUN      ] JtacCoreLifecycleTest.failures_do_not_leave_half_valid_state
+[       OK ] JtacCoreLifecycleTest.failures_do_not_leave_half_valid_state (0 ms)
+[----------] 2 tests from JtacCoreLifecycleTest (1 ms total)
+
+[----------] 5 tests from JtacCoreInputTest
+[ RUN      ] JtacCoreInputTest.hardware_velocity_prefers_over_difference
+[       OK ] JtacCoreInputTest.hardware_velocity_prefers_over_difference (0 ms)
+[ RUN      ] JtacCoreInputTest.difference_requires_previous_sample
+[       OK ] JtacCoreInputTest.difference_requires_previous_sample (0 ms)
+[ RUN      ] JtacCoreInputTest.takeover_snapshot_and_hold_baseline
+[       OK ] JtacCoreInputTest.takeover_snapshot_and_hold_baseline (0 ms)
+[ RUN      ] JtacCoreInputTest.start_snapshot_checks_versions_and_motion
+[       OK ] JtacCoreInputTest.start_snapshot_checks_versions_and_motion (0 ms)
+[ RUN      ] JtacCoreInputTest.ft_freshness_requires_hardware_evidence
+[       OK ] JtacCoreInputTest.ft_freshness_requires_hardware_evidence (0 ms)
+[----------] 5 tests from JtacCoreInputTest (1 ms total)
+
+[----------] 1 test from JtacCoreStopTest
+[ RUN      ] JtacCoreStopTest.parameter_update_is_atomic_on_failure
+[       OK ] JtacCoreStopTest.parameter_update_is_atomic_on_failure (0 ms)
+[----------] 1 test from JtacCoreStopTest (0 ms total)
+
+[----------] 1 test from JtacCoreAdmittanceTest
+[ RUN      ] JtacCoreAdmittanceTest.injected_runtime_is_owned_and_reset_for_hold
+[       OK ] JtacCoreAdmittanceTest.injected_runtime_is_owned_and_reset_for_hold (0 ms)
+[----------] 1 test from JtacCoreAdmittanceTest (0 ms total)
+
+[----------] 3 tests from JtacCoreTest
+[ RUN      ] JtacCoreTest.two_instances_keep_state_isolated
+[       OK ] JtacCoreTest.two_instances_keep_state_isolated (0 ms)
+[ RUN      ] JtacCoreTest.control_period_bounds_are_enforced
+[       OK ] JtacCoreTest.control_period_bounds_are_enforced (0 ms)
+[ RUN      ] JtacCoreTest.periodic_input_does_not_resize_preallocated_buffers
+[       OK ] JtacCoreTest.periodic_input_does_not_resize_preallocated_buffers (0 ms)
+[----------] 3 tests from JtacCoreTest (1 ms total)
+
+[----------] 5 tests from JtacCoreDeliveryTest
+[ RUN      ] JtacCoreDeliveryTest.ledger_reset_waits_for_realtime_access
+[       OK ] JtacCoreDeliveryTest.ledger_reset_waits_for_realtime_access (83 ms)
+[ RUN      ] JtacCoreDeliveryTest.deactivate_keeps_results_until_acknowledged
+[       OK ] JtacCoreDeliveryTest.deactivate_keeps_results_until_acknowledged (0 ms)
+[ RUN      ] JtacCoreDeliveryTest.multiple_results_are_released_individually
+[       OK ] JtacCoreDeliveryTest.multiple_results_are_released_individually (0 ms)
+[ RUN      ] JtacCoreDeliveryTest.accepted_goal_is_found_by_uuid_after_deactivate
+[       OK ] JtacCoreDeliveryTest.accepted_goal_is_found_by_uuid_after_deactivate (0 ms)
+[ RUN      ] JtacCoreDeliveryTest.deactivate_preserves_final_feedback_for_pending_slot
+[       OK ] JtacCoreDeliveryTest.deactivate_preserves_final_feedback_for_pending_slot (0 ms)
+[----------] 5 tests from JtacCoreDeliveryTest (84 ms total)
+
+[----------] 5 tests from JtacCoreConfigurationTest
+[ RUN      ] JtacCoreConfigurationTest.capacity_accepts_sixteen_and_rejects_seventeen
+[       OK ] JtacCoreConfigurationTest.capacity_accepts_sixteen_and_rejects_seventeen (4 ms)
+[ RUN      ] JtacCoreConfigurationTest.direct_configuration_bypass_is_rejected
+[       OK ] JtacCoreConfigurationTest.direct_configuration_bypass_is_rejected (0 ms)
+[ RUN      ] JtacCoreConfigurationTest.failed_reconfigure_leaves_no_partial_state
+[       OK ] JtacCoreConfigurationTest.failed_reconfigure_leaves_no_partial_state (0 ms)
+[ RUN      ] JtacCoreConfigurationTest.input_ingestion_requires_configured_buffers
+[       OK ] JtacCoreConfigurationTest.input_ingestion_requires_configured_buffers (0 ms)
+[ RUN      ] JtacCoreConfigurationTest.inline_and_injected_admittance_modes
+[       OK ] JtacCoreConfigurationTest.inline_and_injected_admittance_modes (0 ms)
+[----------] 5 tests from JtacCoreConfigurationTest (6 ms total)
+
+[----------] Global test environment tear-down
+[==========] 22 tests from 7 test suites ran. (96 ms total)
+[  PASSED  ] 22 tests.

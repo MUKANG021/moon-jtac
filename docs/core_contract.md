@@ -607,6 +607,20 @@ final 反馈或配置；结果确认后再调用一次才完成资源清理。�
 发送循环为每次尝试保存凭据，结果准备或发送失败/异常时用同一凭据重排，
 成功用它确认；只有确认成功才释放 handle 与 final 快照。
 
+**第 8 步补充（三）：最终配置的统一校验**：新增
+`validate_jtac_configuration(JtacConfiguration, ConfigurationError)`。
+参数构建器在提交前调用，`JtacCore::configure()` 对直接构造的配置也调用，
+结构体注释不再承担合法性保证。校验范围包含关节结构/容量
+（`kMaxJtacJoints=16`，固定容量快照共用同一常量）、数组长度与有限性、
+位置上下界成对且有序、时间/周期取值、轨迹与接管容差、FT 年龄与力阈值、
+停止配置一致性，以及导纳数值/运动学。`JtacConfiguration` 保存
+`AdmittanceConfigurationSource`：`Inline` 校验完整导纳字段，`Injected` 只
+校验 JTAC 顶层配置，由核心检查注入对象存在且 `configure()` 成功。
+配置失败统一清理为明确的未配置状态（配置、关节名、导纳使能/版本、全部缓冲），
+不保留“旧名称、空缓冲”。`ingest_joint_feedback()` 在未配置或缓冲尺寸不符时
+拒绝写入；`ingest_ft_freshness()` 在未配置时返回无效输入。接管快照写入与
+读取在关节数超过容量时拒绝/发布显式无效快照，不做静默截断。
+
 ---
 
 ## 4. `CommandSink`

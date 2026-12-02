@@ -27,6 +27,7 @@
 namespace
 {
 using moon_jtac_controller::advance_cycle_clock;
+using moon_jtac_controller::AdmittanceConfigurationSource;
 using moon_jtac_controller::build_command_limits;
 using moon_jtac_controller::build_continuous_joints;
 using moon_jtac_controller::build_jtac_configuration;
@@ -43,7 +44,9 @@ using moon_jtac_controller::FtFreshnessSample;
 using moon_jtac_controller::FtFreshnessStatus;
 using moon_jtac_controller::JtacConfiguration;
 using moon_jtac_controller::JtacConfigurationInput;
+using moon_jtac_controller::kMaxJtacJoints;
 using moon_jtac_controller::monotonic_age_seconds;
+using moon_jtac_controller::validate_jtac_configuration;
 
 std::vector<std::string> joint_names(std::size_t count)
 {
@@ -287,6 +290,139 @@ TEST(JtacConfigurationTest, six_and_seven_joint_fixtures_resolve_all_arrays)
     EXPECT_TRUE(limits.back().velocity_check_enabled);
     EXPECT_TRUE(limits.back().acceleration_check_enabled);
   }
+}
+
+TEST(JtacConfigurationTest, capacity_limit_accepts_sixteen_and_rejects_seventeen)
+{
+  JtacConfiguration configuration;
+  ConfigurationError error;
+  ASSERT_TRUE(build_jtac_configuration(
+    base_input(kMaxJtacJoints), configuration, error))
+    << error.field << ": " << error.reason;
+  EXPECT_EQ(configuration.joints.size(), kMaxJtacJoints);
+  EXPECT_TRUE(validate_jtac_configuration(configuration, error));
+
+  EXPECT_FALSE(build_jtac_configuration(
+    base_input(kMaxJtacJoints + 1), configuration, error));
+  EXPECT_EQ(error.stage, ConfigurationStage::Structure);
+  EXPECT_EQ(error.field, "joints");
+}
+
+TEST(JtacConfigurationTest, direct_validation_rejects_modified_configuration)
+{
+  JtacConfiguration valid;
+  ConfigurationError error;
+  ASSERT_TRUE(build_jtac_configuration(base_input(2), valid, error));
+  EXPECT_TRUE(validate_jtac_configuration(valid, error));
+
+  const auto expect_reject = [](
+                                JtacConfiguration configuration,
+                                ConfigurationStage stage,
+                                const std::string & field) {
+      ConfigurationError validation_error;
+      EXPECT_FALSE(validate_jtac_configuration(configuration, validation_error));
+      EXPECT_EQ(validation_error.stage, stage);
+      EXPECT_EQ(validation_error.field, field) << validation_error.reason;
+      EXPECT_FALSE(validation_error.reason.empty());
+    };
+
+  {
+    JtacConfiguration configuration = valid;
+    configuration.timing.start_velocity_tolerance =
+      std::numeric_limits<double>::quiet_NaN();
+    expect_reject(
+      configuration, ConfigurationStage::Timing, "start_velocity_tolerance");
+  }
+  {
+    JtacConfiguration configuration = valid;
+    configuration.timing.control_period_min = 0.2;
+    configuration.timing.control_period_max = 0.1;
+    expect_reject(configuration, ConfigurationStage::Timing, "control_period");
+  }
+  {
+    JtacConfiguration configuration = valid;
+    configuration.ft.freshness_max_age =
+      std::numeric_limits<double>::infinity();
+    expect_reject(
+      configuration, ConfigurationStage::Ft, "ft_freshness_max_age");
+  }
+  {
+    JtacConfiguration configuration = valid;
+    configuration.joints[1] = configuration.joints[0];
+    expect_reject(configuration, ConfigurationStage::Structure, "joints");
+  }
+  {
+    JtacConfiguration configuration = valid;
+    configuration.joint_limits.max_velocity = {1.0};
+    expect_reject(
+      configuration, ConfigurationStage::Trajectory, "joint_limits");
+  }
+  {
+    JtacConfiguration configuration = valid;
+    configuration.joint_limits.position_min = {0.5, 0.0};
+    configuration.joint_limits.position_max = {0.1, 1.0};
+    expect_reject(
+      configuration, ConfigurationStage::Stop, "position_min/position_max");
+  }
+  {
+    JtacConfiguration configuration = valid;
+    configuration.joint_limits.position_min = {-1.0, -1.0};
+    expect_reject(
+      configuration, ConfigurationStage::Stop, "position_min/position_max");
+  }
+  {
+    JtacConfiguration configuration = valid;
+    configuration.stop.configured = true;
+    configuration.stop.deceleration.clear();
+    expect_reject(
+      configuration, ConfigurationStage::Stop, "stop.stop_deceleration");
+  }
+  {
+    JtacConfiguration configuration = valid;
+    configuration.stop.lower = {-1.0, -1.0};
+    configuration.stop.upper.clear();
+    expect_reject(
+      configuration, ConfigurationStage::Stop, "stop.lower/stop.upper");
+  }
+  {
+    JtacConfiguration configuration = valid;
+    configuration.stop.timeout = 0.0;
+    expect_reject(configuration, ConfigurationStage::Stop, "stop.stop_timeout");
+  }
+  {
+    JtacConfiguration configuration = valid;
+    configuration.joints.resize(kMaxJtacJoints + 1);
+    expect_reject(configuration, ConfigurationStage::Structure, "joints");
+  }
+}
+
+TEST(JtacConfigurationTest, admittance_source_selects_validation_scope)
+{
+  JtacConfigurationInput inline_input = base_input(2);
+  enable_admittance_fixture(inline_input);
+  JtacConfiguration configuration;
+  ConfigurationError error;
+  ASSERT_TRUE(build_jtac_configuration(inline_input, configuration, error))
+    << error.field << ": " << error.reason;
+  EXPECT_EQ(
+    configuration.admittance_source, AdmittanceConfigurationSource::Inline);
+  EXPECT_TRUE(validate_jtac_configuration(configuration, error));
+
+  configuration.admittance.mass[0] =
+    std::numeric_limits<double>::quiet_NaN();
+  EXPECT_FALSE(validate_jtac_configuration(configuration, error));
+  EXPECT_EQ(error.stage, ConfigurationStage::Admittance);
+  EXPECT_EQ(error.field, "admittance.mass");
+
+  // 注入模式不要求本结构携带导纳数值/运动学字段。
+  JtacConfigurationInput injected_input = base_input(2);
+  injected_input.enable_admittance = true;
+  injected_input.admittance_parameters_external = true;
+  ASSERT_TRUE(build_jtac_configuration(injected_input, configuration, error))
+    << error.field << ": " << error.reason;
+  EXPECT_EQ(
+    configuration.admittance_source, AdmittanceConfigurationSource::Injected);
+  EXPECT_TRUE(validate_jtac_configuration(configuration, error));
 }
 
 TEST(CycleClockTest, validates_period_and_detects_rollback_and_duplicate)

@@ -405,6 +405,7 @@ public:
   int64_t ft_receive_time_ns_ = 0;
 
 private:
+  void reset_configuration_after_failure();
   void reset_motion_runtime();
   void reset_delivery_runtime();
   void reset_configured_runtime();

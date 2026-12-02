@@ -21,10 +21,12 @@
 #include <cstdint>
 #include <string>
 
+#include "moon_jtac_controller/types/jtac_configuration.hpp"
+
 namespace moon_jtac_controller
 {
-/// 固定上限；实时侧只写数组元素，不分配内存。
-constexpr size_t kMaxFeedbackJoints = 16;
+/// 固定上限；实时侧只写数组元素，不分配内存。数值与配置入口共用同一常量。
+constexpr size_t kMaxFeedbackJoints = kMaxJtacJoints;
 
 /// 诊断 JSON 契约版本。字段只追加；改变既有字段含义时必须递增，
 /// 消费端按版本决定如何解释。第一版沿用 JSON，不新增消息包。

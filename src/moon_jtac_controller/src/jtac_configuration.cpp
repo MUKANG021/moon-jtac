@@ -611,7 +611,434 @@ bool build_jtac_configuration(
   configuration.ft = ft;
   configuration.admittance = admittance;
   configuration.kinematics = kinematics;
+  configuration.admittance_source = input.admittance_parameters_external
+    ? AdmittanceConfigurationSource::Injected
+    : AdmittanceConfigurationSource::Inline;
   configuration.versions = input.versions;
+
+  // 构建器的逐字段检查提供输入级诊断；最终合法性只由统一验证器决定，
+  // 直接构造 JtacConfiguration 的宿主走同一个入口。
+  if (!validate_jtac_configuration(configuration, error))
+  {
+    configuration = JtacConfiguration{};
+    return false;
+  }
+  return true;
+}
+
+bool validate_jtac_configuration(
+  const JtacConfiguration & configuration, ConfigurationError & error)
+{
+  error = ConfigurationError{};
+
+  // ---- 关节结构 -----------------------------------------------------------
+  if (configuration.joints.empty())
+  {
+    return fail(
+      ConfigurationStage::Structure, "joints", "至少需要一个受控关节", error);
+  }
+  if (configuration.joints.size() > kMaxJtacJoints)
+  {
+    return fail(
+      ConfigurationStage::Structure, "joints",
+      "关节数不能超过 " + std::to_string(kMaxJtacJoints), error);
+  }
+  std::set<std::string> joint_set;
+  for (const auto & joint : configuration.joints)
+  {
+    if (joint.empty())
+    {
+      return fail(
+        ConfigurationStage::Structure, "joints", "关节名不能为空", error);
+    }
+    if (!joint_set.insert(joint).second)
+    {
+      return fail(
+        ConfigurationStage::Structure, "joints", "关节名不能重复", error);
+    }
+  }
+  const auto contains = [](const std::vector<std::string> & values, const char * value) {
+      return std::find(values.begin(), values.end(), value) != values.end();
+    };
+  if (!contains(configuration.command_interfaces, "position"))
+  {
+    return fail(
+      ConfigurationStage::Structure, "command_interfaces",
+      "第一版只支持 position 命令接口", error);
+  }
+  if (!contains(configuration.state_interfaces, "position"))
+  {
+    return fail(
+      ConfigurationStage::Structure, "state_interfaces",
+      "第一版要求 position 状态接口", error);
+  }
+  if (!finite_nonnegative(configuration.alpha) || configuration.alpha <= 0.0)
+  {
+    return fail(
+      ConfigurationStage::Structure, "alpha", "alpha 必须是有限正数", error);
+  }
+  if (
+    configuration.admittance_source != AdmittanceConfigurationSource::Inline &&
+    configuration.admittance_source != AdmittanceConfigurationSource::Injected)
+  {
+    return fail(
+      ConfigurationStage::Structure, "admittance_source",
+      "导纳参数来源必须是 Inline 或 Injected", error);
+  }
+  const std::size_t joint_count = configuration.joints.size();
+
+  // ---- 数组长度与有限性 ---------------------------------------------------
+  const auto check_array =
+    [joint_count, &error](
+      const std::vector<double> & values, bool nonnegative,
+      ConfigurationStage stage, const char * field) {
+      if (!array_size_valid(values, joint_count))
+      {
+        return fail(stage, field, "数组长度必须为空或等于关节数", error);
+      }
+      if (!finite_array(values, nonnegative))
+      {
+        return fail(
+          stage, field,
+          nonnegative ? "每项必须为有限非负数" : "每项必须为有限数", error);
+      }
+      return true;
+    };
+  const auto & limits = configuration.joint_limits;
+  if (
+    !check_array(
+      limits.position_min, false, ConfigurationStage::Trajectory, "joint_limits") ||
+    !check_array(
+      limits.position_max, false, ConfigurationStage::Trajectory, "joint_limits") ||
+    !check_array(
+      limits.max_velocity, true, ConfigurationStage::Trajectory, "joint_limits") ||
+    !check_array(
+      limits.max_acceleration, true, ConfigurationStage::Trajectory,
+      "joint_limits"))
+  {
+    return false;
+  }
+  // 位置边界必须成对出现；只有一侧会静默改变连续关节语义。
+  if (limits.position_min.empty() != limits.position_max.empty())
+  {
+    return fail(
+      ConfigurationStage::Stop, "position_min/position_max",
+      "位置上下界必须成对存在", error);
+  }
+  if (!limits.position_min.empty())
+  {
+    for (std::size_t joint = 0; joint < joint_count; ++joint)
+    {
+      if (limits.position_min[joint] > limits.position_max[joint])
+      {
+        return fail(
+          ConfigurationStage::Stop, "position_min/position_max",
+          "位置下界不能大于上界", error);
+      }
+    }
+  }
+  if (limits.max_points == 0)
+  {
+    return fail(
+      ConfigurationStage::Trajectory, "joint_limits.max_points",
+      "轨迹点数上限必须为正", error);
+  }
+  if (!std::isfinite(limits.max_duration) || limits.max_duration <= 0.0)
+  {
+    return fail(
+      ConfigurationStage::Trajectory, "joint_limits.max_duration",
+      "轨迹时长上限必须为有限正数", error);
+  }
+  if (!finite_nonnegative(limits.endpoint_velocity_tolerance))
+  {
+    return fail(
+      ConfigurationStage::Trajectory, "joint_limits.endpoint_velocity_tolerance",
+      "末端速度容差必须为有限非负数", error);
+  }
+
+  // ---- 接管/轨迹容差 ------------------------------------------------------
+  const auto & tolerances = configuration.tolerance_defaults;
+  if (
+    !finite_nonnegative(tolerances.path_position) ||
+    !finite_nonnegative(tolerances.goal_position) ||
+    !finite_nonnegative(tolerances.goal_velocity) ||
+    !finite_nonnegative(tolerances.following_position) ||
+    !finite_nonnegative(tolerances.completion_position) ||
+    !finite_nonnegative(tolerances.completion_velocity) ||
+    !finite_nonnegative(tolerances.completion_timeout))
+  {
+    return fail(
+      ConfigurationStage::Tolerances, "tolerances",
+      "默认容差必须为有限非负数", error);
+  }
+  const std::vector<double> * tolerance_arrays[] = {
+    &tolerances.path_position_per_joint,
+    &tolerances.goal_position_per_joint,
+    &tolerances.goal_velocity_per_joint,
+    &tolerances.following_position_per_joint,
+    &tolerances.completion_position_per_joint,
+    &tolerances.completion_velocity_per_joint,
+  };
+  for (const auto * values : tolerance_arrays)
+  {
+    if (
+      !array_size_valid(*values, joint_count) ||
+      !finite_array(*values, true))
+    {
+      return fail(
+        ConfigurationStage::Tolerances, "tolerances",
+        "逐关节默认容差长度必须为空或等于关节数，且为有限非负数", error);
+    }
+  }
+
+  // ---- 周期与时间 ---------------------------------------------------------
+  const auto & timing = configuration.timing;
+  const std::pair<const char *, double> timing_values[] = {
+    {"start_position_tolerance", timing.start_position_tolerance},
+    {"start_velocity_tolerance", timing.start_velocity_tolerance},
+    {"goal_start_lateness_tolerance", timing.goal_start_lateness_tolerance},
+    {"control_period.min", timing.control_period_min},
+    {"control_period.max", timing.control_period_max},
+    {"goal_completion_timeout", timing.goal_completion_timeout},
+    {"feedback_rate_hz", timing.feedback_rate_hz},
+    {"diagnostic_rate_hz", timing.diagnostic_rate_hz},
+  };
+  for (const auto & value : timing_values)
+  {
+    if (!finite_nonnegative(value.second))
+    {
+      return fail(
+        ConfigurationStage::Timing, value.first, "必须为有限非负数", error);
+    }
+  }
+  if (
+    timing.control_period_min > 0.0 && timing.control_period_max > 0.0 &&
+    timing.control_period_min > timing.control_period_max)
+  {
+    return fail(
+      ConfigurationStage::Timing, "control_period",
+      "最小周期不能大于最大周期", error);
+  }
+
+  // ---- 停止参数 -----------------------------------------------------------
+  const auto & stop = configuration.stop;
+  if (stop.configured && stop.deceleration.empty())
+  {
+    return fail(
+      ConfigurationStage::Stop, "stop.stop_deceleration",
+      "已配置停止参数时必须提供逐关节减速度", error);
+  }
+  if (
+    !check_array(
+      stop.deceleration, !stop.configured, ConfigurationStage::Stop,
+      "stop.stop_deceleration") ||
+    !check_array(
+      stop.stopped_velocity_tolerance, true, ConfigurationStage::Stop,
+      "stop.stopped_velocity_tolerance") ||
+    !check_array(
+      stop.position_tolerance, true, ConfigurationStage::Stop,
+      "stop.stop_position_tolerance") ||
+    !check_array(
+      stop.following_error, true, ConfigurationStage::Stop,
+      "stop.stop_following_error") ||
+    !check_array(
+      stop.position_margin, true, ConfigurationStage::Stop,
+      "stop.stop_position_margin") ||
+    !check_array(
+      stop.lower, false, ConfigurationStage::Stop, "stop.lower") ||
+    !check_array(
+      stop.upper, false, ConfigurationStage::Stop, "stop.upper"))
+  {
+    return false;
+  }
+  if (stop.configured)
+  {
+    for (double value : stop.deceleration)
+    {
+      if (value <= 0.0)
+      {
+        return fail(
+          ConfigurationStage::Stop, "stop.stop_deceleration",
+          "每项必须为有限正数", error);
+      }
+    }
+  }
+  if (stop.lower.empty() != stop.upper.empty())
+  {
+    return fail(
+      ConfigurationStage::Stop, "stop.lower/stop.upper",
+      "停止位置上下界必须成对存在", error);
+  }
+  if (!stop.lower.empty())
+  {
+    for (std::size_t joint = 0; joint < joint_count; ++joint)
+    {
+      if (stop.lower[joint] > stop.upper[joint])
+      {
+        return fail(
+          ConfigurationStage::Stop, "stop.lower/stop.upper",
+          "停止位置下界不能大于上界", error);
+      }
+    }
+  }
+  if (!std::isfinite(stop.settle_duration) || stop.settle_duration < 0.0)
+  {
+    return fail(
+      ConfigurationStage::Stop, "stop.stop_settle_duration",
+      "必须为有限非负数", error);
+  }
+  if (!std::isfinite(stop.timeout) || stop.timeout <= 0.0)
+  {
+    return fail(
+      ConfigurationStage::Stop, "stop.stop_timeout", "必须为有限正数", error);
+  }
+
+  // ---- FT / 力退出 --------------------------------------------------------
+  const auto & ft = configuration.ft;
+  if (!std::isfinite(ft.freshness_max_age) || ft.freshness_max_age <= 0.0)
+  {
+    return fail(
+      ConfigurationStage::Ft, "ft_freshness_max_age", "必须为有限正数", error);
+  }
+  for (std::size_t axis = 0; axis < 3; ++axis)
+  {
+    if (
+      !finite_nonnegative(ft.force_exit_max_force[axis]) ||
+      !finite_nonnegative(ft.force_exit_max_torque[axis]))
+    {
+      return fail(
+        ConfigurationStage::Ft, "force_exit",
+        "力/力矩阈值必须为有限非负数", error);
+    }
+  }
+  if (ft.force_exit_enabled)
+  {
+    if (!configuration.enable_admittance)
+    {
+      return fail(
+        ConfigurationStage::Ft, "force_exit.enabled",
+        "需要 enable_admittance=true 和有效 FT 输入", error);
+    }
+    const bool any = std::any_of(
+      ft.force_exit_max_force.begin(), ft.force_exit_max_force.end(),
+      [](double value) { return value > 0.0; }) ||
+      std::any_of(
+      ft.force_exit_max_torque.begin(), ft.force_exit_max_torque.end(),
+      [](double value) { return value > 0.0; });
+    if (!any)
+    {
+      return fail(
+        ConfigurationStage::Ft, "force_exit",
+        "启用力退出时至少需要一个非零阈值", error);
+    }
+  }
+
+  // ---- 导纳参数 -----------------------------------------------------------
+  // Injected 模式的数值/运动学字段由注入对象校验；核心只要求对象存在且
+  // configure 成功。两种模式都必须通过上面的 JTAC 顶层检查。
+  if (configuration.admittance_source == AdmittanceConfigurationSource::Inline)
+  {
+    const auto & admittance = configuration.admittance;
+    if (configuration.enable_admittance)
+    {
+      for (std::size_t index = 0; index < 6; ++index)
+      {
+        if (!std::isfinite(admittance.mass[index]) || admittance.mass[index] <= 0.0)
+        {
+          return fail(
+            ConfigurationStage::Admittance, "admittance.mass",
+            "每项必须为有限正数", error);
+        }
+        if (!std::isfinite(admittance.stiffness[index]) ||
+          admittance.stiffness[index] < 0.0)
+        {
+          return fail(
+            ConfigurationStage::Admittance, "admittance.stiffness",
+            "每项必须为有限非负数", error);
+        }
+        if (!std::isfinite(admittance.damping_ratio[index]))
+        {
+          return fail(
+            ConfigurationStage::Admittance, "admittance.damping_ratio",
+            "每项必须为有限数", error);
+        }
+      }
+    }
+    if (!finite_nonnegative(admittance.joint_damping))
+    {
+      return fail(
+        ConfigurationStage::Admittance, "admittance.joint_damping",
+        "必须为有限非负数", error);
+    }
+    const std::pair<const JointScalarOverride *, const char *> overrides[] = {
+      {&admittance.position_offset, "admittance.max_joint_position_offset"},
+      {&admittance.velocity_offset, "admittance.max_joint_velocity_offset"},
+      {&admittance.acceleration_offset,
+        "admittance.max_joint_acceleration_offset"},
+      {&admittance.position_step, "admittance.max_joint_position_step"},
+      {&admittance.velocity_step, "admittance.max_joint_velocity_step"},
+    };
+    for (const auto & entry : overrides)
+    {
+      if (
+        !finite_nonnegative(entry.first->legacy_scalar) ||
+        !array_size_valid(entry.first->per_joint, joint_count) ||
+        !finite_array(entry.first->per_joint, true))
+      {
+        return fail(
+          ConfigurationStage::Admittance, entry.second,
+          "标量必须为有限非负数，逐关节数组长度必须为空或等于关节数", error);
+      }
+    }
+    if (
+      !check_array(
+        admittance.position_margin, true, ConfigurationStage::Admittance,
+        "admittance.joint_limits") ||
+      !check_array(
+        admittance.max_velocity, true, ConfigurationStage::Admittance,
+        "admittance.joint_limits") ||
+      !check_array(
+        admittance.max_acceleration, true, ConfigurationStage::Admittance,
+        "admittance.joint_limits"))
+    {
+      return false;
+    }
+    if (configuration.enable_admittance)
+    {
+      const auto & kinematics = configuration.kinematics;
+      if (
+        kinematics.plugin_package.empty() || kinematics.plugin_name.empty() ||
+        kinematics.tip_frame.empty() || kinematics.ft_frame.empty() ||
+        kinematics.control_frame.empty() || kinematics.world_frame.empty() ||
+        kinematics.cog_frame.empty())
+      {
+        return fail(
+          ConfigurationStage::Kinematics, "kinematics",
+          "启用导纳时必须提供插件、tip/FT/control/world/CoG frame", error);
+      }
+      if (!std::isfinite(kinematics.alpha) || kinematics.alpha <= 0.0)
+      {
+        return fail(
+          ConfigurationStage::Kinematics, "kinematics.alpha",
+          "必须为有限正数", error);
+      }
+      for (std::size_t axis = 0; axis < 3; ++axis)
+      {
+        if (!std::isfinite(kinematics.cog_position[axis]))
+        {
+          return fail(
+            ConfigurationStage::Kinematics, "gravity_compensation.CoG.pos",
+            "每项必须为有限数", error);
+        }
+      }
+      if (!std::isfinite(kinematics.cog_force))
+      {
+        return fail(
+          ConfigurationStage::Kinematics, "gravity_compensation.CoG.force",
+          "必须为有限数", error);
+      }
+    }
+  }
   return true;
 }
 

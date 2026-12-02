@@ -137,41 +137,19 @@ CoreOperationResult JtacCore::configure(const JtacConfiguration & configuration)
     result.detail = "configure while active requires deactivate/cleanup first";
     return result;
   }
-  if (configuration.joints.empty())
+  // 直接构造 JtacConfiguration 的调用者与参数构建器走同一份最终校验；
+  // 结构体注释不能限制外部修改字段。
+  ConfigurationError configuration_error;
+  if (!validate_jtac_configuration(configuration, configuration_error))
   {
     result.status = CoreOperationStatus::InvalidConfiguration;
-    result.detail = "joints must not be empty";
-    lifecycle_state_.store(
-      static_cast<uint8_t>(CoreLifecycleState::Unconfigured),
-      std::memory_order_release);
-    configuration_ = JtacConfiguration{};
-    reset_allocated_buffers();
+    result.detail = configuration_error.field.empty()
+      ? configuration_error.reason
+      : configuration_error.field + ": " + configuration_error.reason;
+    reset_configuration_after_failure();
     return result;
   }
   const size_t joint_count = configuration.joints.size();
-  const auto matches = [joint_count](const std::vector<double> & values) {
-      return values.empty() || values.size() == joint_count;
-    };
-  if (
-    !matches(configuration.joint_limits.position_min) ||
-    !matches(configuration.joint_limits.position_max) ||
-    !matches(configuration.joint_limits.max_velocity) ||
-    !matches(configuration.joint_limits.max_acceleration) ||
-    !matches(configuration.stop.deceleration) ||
-    !matches(configuration.stop.stopped_velocity_tolerance) ||
-    !matches(configuration.stop.position_tolerance) ||
-    !matches(configuration.stop.following_error) ||
-    !matches(configuration.stop.position_margin))
-  {
-    result.status = CoreOperationStatus::InvalidConfiguration;
-    result.detail = "configuration arrays must be empty or match joint count";
-    lifecycle_state_.store(
-      static_cast<uint8_t>(CoreLifecycleState::Unconfigured),
-      std::memory_order_release);
-    configuration_ = JtacConfiguration{};
-    reset_allocated_buffers();
-    return result;
-  }
 
   // 重新配置从明确的未配置状态开始，避免上一次配置的半成品状态被沿用。
   lifecycle_state_.store(
@@ -213,9 +191,7 @@ CoreOperationResult JtacCore::configure(const JtacConfiguration & configuration)
     {
       result.status = CoreOperationStatus::StopConfigureFailed;
       result.detail = "stop configuration is invalid or cannot be applied";
-      configuration_ = JtacConfiguration{};
-      joint_names_.clear();
-      reset_allocated_buffers();
+      reset_configuration_after_failure();
       return result;
     }
 
@@ -226,18 +202,14 @@ CoreOperationResult JtacCore::configure(const JtacConfiguration & configuration)
       {
         result.status = CoreOperationStatus::AdmittanceUnavailable;
         result.detail = "admittance enabled but no AdmittanceInput was injected";
-        configuration_ = JtacConfiguration{};
-        joint_names_.clear();
-        reset_allocated_buffers();
+        reset_configuration_after_failure();
         return result;
       }
       if (!admittance_input_->configure(joint_count))
       {
         result.status = CoreOperationStatus::AdmittanceConfigureFailed;
         result.detail = "AdmittanceInput::configure failed";
-        configuration_ = JtacConfiguration{};
-        joint_names_.clear();
-        reset_allocated_buffers();
+        reset_configuration_after_failure();
         return result;
       }
       admittance_input_->update_parameters();
@@ -279,16 +251,26 @@ CoreOperationResult JtacCore::configure(const JtacConfiguration & configuration)
   }
   catch (const std::bad_alloc &)
   {
-    lifecycle_state_.store(
-      static_cast<uint8_t>(CoreLifecycleState::Unconfigured),
-      std::memory_order_release);
-    configuration_ = JtacConfiguration{};
-    joint_names_.clear();
-    reset_allocated_buffers();
     result.status = CoreOperationStatus::CannotAllocate;
     result.detail = "out of memory while allocating core buffers";
+    reset_configuration_after_failure();
   }
   return result;
+}
+
+void JtacCore::reset_configuration_after_failure()
+{
+  // “旧名称、空缓冲”不能混存：失败后统一回到明确的未配置状态。
+  lifecycle_state_.store(
+    static_cast<uint8_t>(CoreLifecycleState::Unconfigured),
+    std::memory_order_release);
+  configuration_ = JtacConfiguration{};
+  joint_names_.clear();
+  admittance_enabled_ = false;
+  admittance_parameter_version_.store(0, std::memory_order_release);
+  raw_wrench_frame_.clear();
+  compensated_wrench_frame_.clear();
+  reset_allocated_buffers();
 }
 
 bool JtacCore::apply_stop_configuration(const JtacConfiguration & configuration)
@@ -749,7 +731,17 @@ void JtacCore::abort_active_goal()
 bool JtacCore::ingest_joint_feedback(
   const JointFeedbackSample & sample, double dt)
 {
+  // 未配置或缓冲尺寸不一致时不得复制：输入入口不能依赖调用顺序。
   const size_t joint_count = joint_names_.size();
+  if (
+    lifecycle_state() == CoreLifecycleState::Unconfigured || joint_count == 0 ||
+    feedback_.size() != joint_count ||
+    previous_feedback_.size() != joint_count ||
+    feedback_velocity_estimate_.size() != joint_count ||
+    actual_velocities_.size() != joint_count)
+  {
+    return false;
+  }
   if (
     !sample.positions_available || sample.positions.size() != joint_count ||
     !finite_all(sample.positions))
@@ -831,6 +823,13 @@ bool JtacCore::ingest_ft_freshness(
   admittance_controller::FaultDetail & detail)
 {
   detail = admittance_controller::FaultDetail{};
+  // 未配置时没有有效的 FT 年龄/参数，不能把默认值当成已配置状态。
+  if (lifecycle_state() == CoreLifecycleState::Unconfigured)
+  {
+    detail.reason = admittance_controller::StopReason::FtInputInvalid;
+    detail.status = admittance_controller::CheckStatus::NotReady;
+    return false;
+  }
   // 与旧实现一致：fresh 表示本周期实际尝试读取 FT 元数据，valid 单独表示
   // 本次元数据是否被接受为有效输入。
   ft_freshness_fresh_ = true;
@@ -1026,6 +1025,12 @@ bool JtacCore::make_start_state(
 {
   check = StartStateCheck{};
   const size_t joint_count = joint_names_.size();
+  if (joint_count == 0 || joint_count > kMaxFeedbackJoints)
+  {
+    // 配置入口已拒绝超容量机器人；这里再防止内部状态异常时读越界快照。
+    check.rejection = StartStateRejection::NoSnapshot;
+    return false;
+  }
   if (hold_positions_.size() != joint_count)
   {
     check.rejection = StartStateRejection::NoSnapshot;
@@ -1148,6 +1153,15 @@ void JtacCore::publish_takeover_state()
   const size_t joint_count = joint_names_.size();
   TakeoverStateSnapshot snapshot;
   snapshot.sequence = next_takeover_sequence_++;
+  if (joint_count > kMaxFeedbackJoints)
+  {
+    // 配置入口已拒绝超容量机器人；内部异常时绝不能向固定容量数组复制。
+    // 发布显式无效快照，读取端会因关节数/有效位不符而拒绝接管。
+    snapshot.joint_count = 0;
+    takeover_stationary_verified_.store(false, std::memory_order_release);
+    takeover_buffer_.write(snapshot);
+    return;
+  }
   snapshot.joint_count = joint_count;
   snapshot.position_valid =
     feedback_.size() == joint_count && finite_all(feedback_);

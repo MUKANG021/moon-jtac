@@ -27,6 +27,10 @@
 
 namespace moon_jtac_controller
 {
+/// 全仓库统一的关节容量上限。配置入口按此拒绝超容量机器人；
+/// 固定容量反馈/接管快照共用同一数值，内部异常时也不得越界复制。
+constexpr std::size_t kMaxJtacJoints = 16;
+
 /// 配置错误阶段：用于区分“环境读取失败”“纯解析失败”“模型/运动学失败”。
 enum class ConfigurationStage : std::uint8_t
 {
@@ -64,6 +68,17 @@ struct JointScalarOverride
 
 /// 已解析的纯配置。所有值已通过 build_jtac_configuration() 校验；
 /// 控制周期只读取本结构或由其派生的快照，不再读取 ROS 参数。
+/// 导纳参数来源：Inline 表示本结构携带完整导纳数值/运动学字段；
+/// Injected 表示这些字段由注入的 AdmittanceInput 校验并持有，
+/// 统一验证器只检查 JTAC 顶层配置与注入对象是否存在/配置成功。
+enum class AdmittanceConfigurationSource : std::uint8_t
+{
+  Inline = 0,
+  Injected,
+};
+
+/// 已解析的纯配置。所有值已通过 build_jtac_configuration() 校验；
+/// 控制周期只读取本结构或由其派生的快照，不再读取 ROS 参数。
 struct JtacConfiguration
 {
   std::vector<std::string> joints;
@@ -73,6 +88,9 @@ struct JtacConfiguration
   bool enable_admittance = false;
   bool fixed_configuration = true;
   double alpha = 0.0005;
+
+  AdmittanceConfigurationSource admittance_source =
+    AdmittanceConfigurationSource::Inline;
 
   struct JointLimits
   {
@@ -271,6 +289,12 @@ struct JtacConfigurationInput
 bool build_jtac_configuration(
   const JtacConfigurationInput & input, JtacConfiguration & configuration,
   ConfigurationError & error);
+
+/// 最终配置的唯一合法性入口。构建器在提交前调用；直接构造 JtacConfiguration
+/// 的宿主（包括 JtacCore::configure()）也必须先调用，不能依赖结构体注释。
+/// 原始输入的长度/类型转换由构建器负责，本函数只判断最终配置是否合法。
+bool validate_jtac_configuration(
+  const JtacConfiguration & configuration, ConfigurationError & error);
 
 /// 由导纳规则原始值派生核心参数：
 /// - mass_inv[i] = 1 / mass[i]

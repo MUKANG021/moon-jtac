@@ -1,0 +1,16 @@
+[ 12%] Built target jtac_portable_admittance
+[ 40%] Built target jtac_portable_execution
+[ 44%] Building CXX object CMakeFiles/jtac_portable_trajectory.dir/home/swh/lanyue/jtac/src/moon_jtac_controller/src/jtac_configuration.cpp.o
+[ 48%] Linking CXX static library libjtac_portable_trajectory.a
+[ 84%] Built target jtac_portable_trajectory
+Consolidate compiler generated dependencies of target jtac_portable_core
+[ 92%] Built target jtac_portable_core
+[ 96%] Linking CXX executable test_jtac_core_pure
+[100%] Built target test_jtac_core_pure
+[ 13%] Built target jtac_portable_admittance
+[ 43%] Built target jtac_portable_execution
+Consolidate compiler generated dependencies of target jtac_portable_trajectory
+[ 91%] Built target jtac_portable_trajectory
+Consolidate compiler generated dependencies of target test_configuration_pure
+[ 95%] Linking CXX executable test_configuration_pure
+[100%] Built target test_configuration_pure
