@@ -61,3 +61,7 @@ bash tools/verify_portable.sh
 - 包内旧 README 保留原整机交接背景，其中的旧绝对路径和历史测试数字不是本仓库运行说明。当前入口以本 README 和 `validation/` 为准。
 
 本地 Git 仓库独立管理，无远程地址；尚未上传到代码托管平台。
+
+## 已完成的基线验收
+
+见 [2026-12-02 验收记录](validation/baseline_20261202/README.md)：ROS 构建下 390 个 gtest 用例通过，普通 CMake 构建下 53 个用例通过；后者是前者的纯模块子集。验收范围见 [验收边界](docs/ACCEPTANCE_SCOPE.md)。

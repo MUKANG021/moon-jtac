@@ -1,0 +1,150 @@
+{
+  "date": "2026-12-02",
+  "repository": "/home/swh/lanyue/jtac",
+  "tested_commit": "86ab91adbcc7cde30bdcf7588719566aa69bcb3f",
+  "source_commit": "910ffb700679a416fccb9a02562ee66f06ca6199",
+  "adapted_imported_files": [
+    "src/moon_jtac_controller/README.md",
+    "src/moon_jtac_controller/docs/jtac_ros_decoupling_execution_checklist.md"
+  ],
+  "results": {
+    "admittance_controller": {
+      "ctest_programs": 9,
+      "gtest_cases": 239,
+      "failures": 0,
+      "disabled": 0,
+      "targets": [
+        {
+          "target": "test_admittance_controller",
+          "tests": 174,
+          "failures": 0,
+          "errors": 0,
+          "disabled": 0
+        },
+        {
+          "target": "test_admittance_core",
+          "tests": 26,
+          "failures": 0,
+          "errors": 0,
+          "disabled": 0
+        },
+        {
+          "target": "test_admittance_equivalence",
+          "tests": 4,
+          "failures": 0,
+          "errors": 0,
+          "disabled": 0
+        },
+        {
+          "target": "test_execution_common",
+          "tests": 9,
+          "failures": 0,
+          "errors": 0,
+          "disabled": 0
+        },
+        {
+          "target": "test_execution_state_machine",
+          "tests": 9,
+          "failures": 0,
+          "errors": 0,
+          "disabled": 0
+        },
+        {
+          "target": "test_kinematics_adapter",
+          "tests": 1,
+          "failures": 0,
+          "errors": 0,
+          "disabled": 0
+        },
+        {
+          "target": "test_load_admittance_controller",
+          "tests": 1,
+          "failures": 0,
+          "errors": 0,
+          "disabled": 0
+        },
+        {
+          "target": "test_manager_integration",
+          "tests": 1,
+          "failures": 0,
+          "errors": 0,
+          "disabled": 0
+        },
+        {
+          "target": "test_stop_generator",
+          "tests": 14,
+          "failures": 0,
+          "errors": 0,
+          "disabled": 0
+        }
+      ]
+    },
+    "moon_jtac_controller": {
+      "ctest_programs": 4,
+      "gtest_cases": 151,
+      "failures": 0,
+      "disabled": 0,
+      "targets": [
+        {
+          "target": "test_jtac_admittance_integration",
+          "tests": 7,
+          "failures": 0,
+          "errors": 0,
+          "disabled": 0
+        },
+        {
+          "target": "test_jtac_manager_integration",
+          "tests": 6,
+          "failures": 0,
+          "errors": 0,
+          "disabled": 0
+        },
+        {
+          "target": "test_moon_jtac_controller",
+          "tests": 86,
+          "failures": 0,
+          "errors": 0,
+          "disabled": 0
+        },
+        {
+          "target": "test_moon_jtac_trajectory_layers",
+          "tests": 52,
+          "failures": 0,
+          "errors": 0,
+          "disabled": 0
+        }
+      ]
+    },
+    "portable": {
+      "ctest_programs": 4,
+      "gtest_cases": 53,
+      "failures": 0,
+      "note": "These cases overlap the ROS build; do not add them as unique extra cases."
+    }
+  },
+  "ros_dependency_versions": {
+    "rclcpp": "16.0.21",
+    "controller_interface": "2.54.3",
+    "controller_manager": "2.54.3",
+    "kinematics_interface": "0.4.2",
+    "kinematics_interface_kdl": "0.4.2",
+    "realtime_tools": "2.15.1",
+    "generate_parameter_library": "0.7.7"
+  },
+  "isolation": {
+    "ros_dependency_files_checked": 266,
+    "portable_dependency_files_checked": 93,
+    "original_workspace_dependency_matches": 0,
+    "source_symlinks": 0,
+    "git_alternates": false,
+    "remote_configured": false
+  },
+  "commands": [
+    "bash tools/verify_ros.sh",
+    "bash tools/verify_portable.sh"
+  ],
+  "artifacts": {
+    "ros": ".artifacts/ros",
+    "portable": ".artifacts/portable"
+  }
+}
