@@ -17,6 +17,7 @@
 #include "moon_jtac_controller/result_mapping.hpp"
 
 #include "admittance_controller/brake_feasibility.hpp"
+#include "admittance_controller/command_history_ros.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -2581,7 +2582,8 @@ bool MoonJtacController::write_checked_command(
 
   // 使用公共库的同一份命令历史与最终检查实现。
   admittance_controller::compute_candidate_command_history(
-    output_command_, command_history_, command_limits_, joint_count, dt, candidate_history_);
+    admittance_controller::mutable_view(output_command_), command_history_,
+    command_limits_, joint_count, dt, candidate_history_);
 
   // 正常跟踪候选还必须满足“从该候选状态出发仍能在停止边界前停住”。
   // 这是对接下来一段运动的可行性约束，不能等到越界后再停止。
@@ -2615,7 +2617,7 @@ bool MoonJtacController::write_checked_command(
   context.num_joints = joint_count;
   context.dt = dt;
   context.limits = &command_limits_;
-  context.last_commanded = &last_commanded_;
+  context.last_commanded = admittance_controller::view(last_commanded_);
   context.history = &command_history_;
   context.candidate_history = &candidate_history_;
   context.command_baseline_valid = command_baseline_ready_;
@@ -2624,7 +2626,8 @@ bool MoonJtacController::write_checked_command(
   context.require_normal_tracking = require_normal_tracking;
   context.reference_acceleration_available = true;
   context.command_acceleration_trustworthy = true;
-  detail = admittance_controller::check_final_command(output_command_, context);
+  detail = admittance_controller::check_final_command(
+    admittance_controller::view(output_command_), context);
   if (detail.reason != admittance_controller::StopReason::None)
   {
     return false;

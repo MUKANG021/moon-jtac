@@ -27,6 +27,7 @@
 #include <vector>
 
 #include "admittance_controller/admittance_rule_impl.hpp"
+#include "admittance_controller/command_history_ros.hpp"
 #include "geometry_msgs/msg/wrench.hpp"
 #include "rcutils/logging_macros.h"
 #include "tf2_ros/buffer.h"
@@ -2447,7 +2448,7 @@ bool AdmittanceController::prepare_hold_candidate(
     command_to_write_.accelerations[i] = 0.0;
   }
   detail = evaluate_candidate_command(
-    command_to_write_, hold_command_history_, dt, false, true);
+    mutable_view(command_to_write_), hold_command_history_, dt, false, true);
   if (detail.reason != StopReason::None)
   {
     return false;
@@ -2639,7 +2640,7 @@ StopCandidateResult AdmittanceController::prepare_stop_candidate(
   }
 
   detail = evaluate_candidate_command(
-    stop_candidate_.command, stop_command_history_, dt, false, true);
+    mutable_view(stop_candidate_.command), stop_command_history_, dt, false, true);
   if (detail.reason != StopReason::None)
   {
     return detail.reason == StopReason::InvalidInput ||
@@ -3425,7 +3426,7 @@ controller_interface::return_type AdmittanceController::update_and_write_command
           // 4) 统一候选历史与最终命令检查。
           const CommandHistory & candidate_history = candidate_command_history_;
           const FaultDetail candidate_detail = evaluate_candidate_command(
-            reference_admittance_, candidate_command_history_, dt, true, false);
+            mutable_view(reference_admittance_), candidate_command_history_, dt, true, false);
           FaultDetail brake_detail;
           const bool brake_feasible =
             candidate_detail.reason != StopReason::None ||
@@ -4344,7 +4345,7 @@ FinalCommandCheckContext AdmittanceController::make_final_command_check_context(
   context.num_joints = num_joints_;
   context.dt = dt;
   context.limits = &joint_limits_;
-  context.last_commanded = &last_commanded_;
+  context.last_commanded = view(last_commanded_);
   context.history = &command_history_;
   context.candidate_history = candidate_history;
   context.command_baseline_valid = command_initialized_;
@@ -4363,13 +4364,13 @@ FinalCommandCheckContext AdmittanceController::make_final_command_check_context(
 }
 
 FaultDetail AdmittanceController::evaluate_candidate_command(
-  trajectory_msgs::msg::JointTrajectoryPoint & command, CommandHistory & candidate_history,
+  MutableJointCommandView command, CommandHistory & candidate_history,
   double dt, bool require_normal_tracking, bool acceleration_trustworthy) const
 {
   compute_candidate_command_history(command, command_history_, dt, candidate_history);
   auto context = make_final_command_check_context(dt, &candidate_history, require_normal_tracking);
   context.command_acceleration_trustworthy = acceleration_trustworthy;
-  return check_final_command(command, context);
+  return check_final_command(view(command), context);
 }
 
 void AdmittanceController::ensure_command_history_storage(CommandHistory & history) const
@@ -4378,7 +4379,7 @@ void AdmittanceController::ensure_command_history_storage(CommandHistory & histo
 }
 
 void AdmittanceController::compute_candidate_command_history(
-  trajectory_msgs::msg::JointTrajectoryPoint & command, const CommandHistory & history,
+  MutableJointCommandView command, const CommandHistory & history,
   double dt, CommandHistory & candidate) const
 {
   admittance_controller::compute_candidate_command_history(
@@ -4445,8 +4446,7 @@ void AdmittanceController::copy_command_history(const CommandHistory & source)
 }
 
 FaultDetail AdmittanceController::check_final_command(
-  const trajectory_msgs::msg::JointTrajectoryPoint & command,
-  const FinalCommandCheckContext & context) const
+  JointCommandView command, const FinalCommandCheckContext & context) const
 {
   return admittance_controller::check_final_command(command, context);
 }

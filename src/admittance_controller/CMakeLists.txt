@@ -66,6 +66,7 @@ target_include_directories(admittance_stop PUBLIC
 
 # 公共执行库：执行状态机、命令历史/最终检查、制动可行性。
 # 只包含纯实现，不持有控制器实例状态；每个控制器分别持有自己的状态。
+# 公共头不得包含 ROS 消息头；ROS 调用点通过 command_history_ros.hpp 适配视图。
 # 导出为共享库，新旧控制器加载同一份实现。
 add_library(admittance_execution SHARED
   src/execution_state_machine.cpp
@@ -78,7 +79,6 @@ target_include_directories(admittance_execution PUBLIC
   $<INSTALL_INTERFACE:include/admittance_controller>
 )
 target_link_libraries(admittance_execution PUBLIC admittance_stop)
-ament_target_dependencies(admittance_execution PUBLIC trajectory_msgs)
 
 add_library(admittance_controller SHARED
   src/admittance_controller.cpp

@@ -39,7 +39,7 @@ void ensure_command_history_storage(CommandHistory & history, size_t num_joints)
 }
 
 void compute_candidate_command_history(
-  trajectory_msgs::msg::JointTrajectoryPoint & command, const CommandHistory & history,
+  MutableJointCommandView command, const CommandHistory & history,
   const std::vector<JointCommandLimit> & limits, size_t num_joints, double dt,
   CommandHistory & candidate)
 {
@@ -59,7 +59,7 @@ void compute_candidate_command_history(
 
   if (
     history.position.size() != num_joints || limits.size() != num_joints ||
-    command.positions.size() < num_joints)
+    command.position.data == nullptr || command.position.size < num_joints)
   {
     return;
   }
@@ -67,11 +67,11 @@ void compute_candidate_command_history(
   // 连续关节统一展开：写入和检查使用同一个展开位置，不能对差值取模后写入整圈位置。
   for (size_t i = 0; i < num_joints; ++i)
   {
-    double position = command.positions[i];
+    double position = command.position.data[i];
     if (limits[i].continuous)
     {
       position = history.position[i] + std::remainder(position - history.position[i], kTwoPi);
-      command.positions[i] = position;
+      command.position.data[i] = position;
     }
     candidate.position[i] = position;
   }
@@ -155,8 +155,7 @@ void copy_command_history(
 }
 
 FaultDetail check_final_command(
-  const trajectory_msgs::msg::JointTrajectoryPoint & command,
-  const FinalCommandCheckContext & context)
+  JointCommandView command, const FinalCommandCheckContext & context)
 {
   // 检查入口只读：不修改 command/限值/历史，不提交积分、不写命令。
   const auto input_error = [](int joint, int component, double value) {
@@ -191,7 +190,7 @@ FaultDetail check_final_command(
     detail.status = CheckStatus::NotReady;
     return detail;
   }
-  if (context.limits == nullptr || context.last_commanded == nullptr)
+  if (context.limits == nullptr || context.last_commanded.position.data == nullptr)
   {
     FaultDetail detail;
     detail.reason = StopReason::ExecutionNotReady;
@@ -201,34 +200,36 @@ FaultDetail check_final_command(
   // context.dt 由调用方显式提供，供后续受限命令生成使用；本轮的接受/拒绝不依赖 dt，
   // 周期合法性由调用方的输入检查负责，避免异常保持命令被周期值再次拦截。
   const auto & limits = *context.limits;
-  const auto & history = *context.last_commanded;
+  const auto & history = context.last_commanded;
   if (
-    limits.size() != num_joints || history.positions.size() < num_joints ||
-    history.velocities.size() < num_joints || history.accelerations.size() < num_joints)
+    limits.size() != num_joints || history.position.size < num_joints ||
+    history.velocity.size < num_joints || history.acceleration.size < num_joints)
   {
     return input_error(-1, -1, 0.0);
   }
 
   // C1：命令位置、速度、加速度必须尺寸正确且全部有限。
   if (
-    command.positions.size() < num_joints ||
-    command.velocities.size() < num_joints ||
-    command.accelerations.size() < num_joints)
+    command.position.size < num_joints ||
+    command.velocity.size < num_joints ||
+    command.acceleration.size < num_joints ||
+    command.position.data == nullptr || command.velocity.data == nullptr ||
+    command.acceleration.data == nullptr)
   {
     return input_error(-1, -1, 0.0);
   }
   for (size_t i = 0; i < num_joints; ++i)
   {
-    double value = command.positions[i];
+    double value = command.position.data[i];
     bool finite = std::isfinite(value);
-    if (finite && !std::isfinite(command.velocities[i]))
+    if (finite && !std::isfinite(command.velocity.data[i]))
     {
-      value = command.velocities[i];
+      value = command.velocity.data[i];
       finite = false;
     }
-    if (finite && !std::isfinite(command.accelerations[i]))
+    if (finite && !std::isfinite(command.acceleration.data[i]))
     {
-      value = command.accelerations[i];
+      value = command.acceleration.data[i];
       finite = false;
     }
     if (!finite)
@@ -305,14 +306,14 @@ FaultDetail check_final_command(
     const JointCommandLimit & limit = limits[i];
     if (
       limit.position_check_enabled && limit.position_limited &&
-      (command.positions[i] < limit.runtime_lower ||
-       command.positions[i] > limit.runtime_upper))
+      (command.position.data[i] < limit.runtime_lower ||
+       command.position.data[i] > limit.runtime_upper))
     {
-      const double bound = command.positions[i] < limit.runtime_lower
+      const double bound = command.position.data[i] < limit.runtime_lower
                              ? limit.runtime_lower
                              : limit.runtime_upper;
       return violation(StopReason::JointLimit, ConstraintType::CommandPosition,
-                       static_cast<int>(i), command.positions[i], bound,
+                       static_cast<int>(i), command.position.data[i], bound,
                        limit.runtime_lower, limit.runtime_upper);
     }
   }
@@ -322,7 +323,7 @@ FaultDetail check_final_command(
     const JointCommandLimit & limit = limits[i];
     if (limit.velocity_check_enabled && limit.velocity_limited)
     {
-      const double value = std::abs(command.velocities[i]);
+      const double value = std::abs(command.velocity.data[i]);
       if (value > limit.max_velocity)
       {
         return violation(StopReason::VelocityLimit, ConstraintType::CommandVelocity,
@@ -342,7 +343,7 @@ FaultDetail check_final_command(
       (context.reference_acceleration_available || context.command_acceleration_trustworthy) &&
       limit.acceleration_check_enabled && limit.acceleration_limited)
     {
-      const double value = std::abs(command.accelerations[i]);
+      const double value = std::abs(command.acceleration.data[i]);
       if (value > limit.max_acceleration)
       {
         return violation(StopReason::AccelerationLimit, ConstraintType::CommandAcceleration,
@@ -366,7 +367,7 @@ FaultDetail check_final_command(
     {
       continue;
     }
-    double delta = command.positions[i] - history.positions[i];
+    double delta = command.position.data[i] - history.position.data[i];
     if (limit.continuous)
     {
       delta = std::remainder(delta, kTwoPi);

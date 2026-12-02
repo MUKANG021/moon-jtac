@@ -28,6 +28,7 @@
 #include "gmock/gmock.h"
 
 #include "admittance_controller/admittance_controller.hpp"
+#include "admittance_controller/command_history_ros.hpp"
 #include "control_msgs/msg/admittance_controller_state.hpp"
 #include "geometry_msgs/msg/transform_stamped.hpp"
 #include "hardware_interface/loaned_command_interface.hpp"
@@ -303,7 +304,7 @@ public:
     history.period = 0.01;
     auto context = make_final_command_check_context(0.01, &history, true);
     context.history = &history;
-    detail = check_final_command(candidate, context);
+    detail = check_final_command(admittance_controller::view(candidate), context);
     return detail.reason;
   }
   admittance_controller::StopReason check_candidate_command_with_history(
@@ -314,7 +315,7 @@ public:
   {
     auto context = make_final_command_check_context(0.01, &candidate_history, true);
     context.history = &formal_history;
-    detail = check_final_command(candidate, context);
+    detail = check_final_command(admittance_controller::view(candidate), context);
     return detail.reason;
   }
   admittance_controller::StopReason check_candidate_command_with_period(
@@ -326,10 +327,11 @@ public:
     // 测试辅助可以自行分配；控制周期内使用控制器预分配的成员缓冲区。
     admittance_controller::CommandHistory candidate_history;
     ensure_command_history_storage(candidate_history);
-    compute_candidate_command_history(candidate, formal_history, dt, candidate_history);
+    compute_candidate_command_history(
+      admittance_controller::mutable_view(candidate), formal_history, dt, candidate_history);
     auto context = make_final_command_check_context(dt, &candidate_history, true);
     context.history = &formal_history;
-    detail = check_final_command(candidate, context);
+    detail = check_final_command(admittance_controller::view(candidate), context);
     return detail.reason;
   }
   admittance_controller::FaultDetail evaluate_rule_candidate(

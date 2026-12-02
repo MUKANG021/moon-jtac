@@ -1,0 +1,54 @@
+-- The CXX compiler identification is GNU 11.4.0
+-- Detecting CXX compiler ABI info
+-- Detecting CXX compiler ABI info - done
+-- Check for working CXX compiler: /usr/bin/c++ - skipped
+-- Detecting CXX compile features
+-- Detecting CXX compile features - done
+-- Found GTest: /usr/lib/x86_64-linux-gnu/cmake/GTest/GTestConfig.cmake (found version "1.11.0")  
+-- Configuring done
+-- Generating done
+-- Build files have been written to: /home/swh/lanyue/jtac/.artifacts/step03_portable/build
+[  5%] Building CXX object CMakeFiles/jtac_portable_admittance.dir/home/swh/lanyue/jtac/src/admittance_controller/src/admittance_core.cpp.o
+[ 10%] Building CXX object CMakeFiles/jtac_portable_execution.dir/home/swh/lanyue/jtac/src/admittance_controller/src/stop_generator.cpp.o
+[ 15%] Building CXX object CMakeFiles/jtac_portable_execution.dir/home/swh/lanyue/jtac/src/admittance_controller/src/execution_state_machine.cpp.o
+[ 21%] Building CXX object CMakeFiles/jtac_portable_execution.dir/home/swh/lanyue/jtac/src/admittance_controller/src/command_history.cpp.o
+[ 26%] Building CXX object CMakeFiles/jtac_portable_execution.dir/home/swh/lanyue/jtac/src/admittance_controller/src/brake_feasibility.cpp.o
+[ 31%] Linking CXX static library libjtac_portable_execution.a
+[ 31%] Built target jtac_portable_execution
+[ 36%] Building CXX object CMakeFiles/jtac_pure_types_compile_check.dir/pure_types_compile_check.cpp.o
+[ 36%] Built target jtac_pure_types_compile_check
+[ 42%] Building CXX object CMakeFiles/jtac_portable_admittance.dir/home/swh/lanyue/jtac/src/admittance_controller/src/wrench_processor.cpp.o
+[ 47%] Linking CXX static library libjtac_portable_admittance.a
+[ 47%] Built target jtac_portable_admittance
+[ 52%] Building CXX object CMakeFiles/test_admittance_core.dir/home/swh/lanyue/jtac/src/admittance_controller/test/test_admittance_core.cpp.o
+[ 57%] Building CXX object CMakeFiles/test_admittance_equivalence.dir/home/swh/lanyue/jtac/src/admittance_controller/test/test_admittance_equivalence.cpp.o
+[ 63%] Linking CXX executable test_admittance_core
+[ 63%] Built target test_admittance_core
+[ 68%] Building CXX object CMakeFiles/test_stop_generator.dir/home/swh/lanyue/jtac/src/admittance_controller/test/test_stop_generator.cpp.o
+[ 73%] Linking CXX executable test_admittance_equivalence
+[ 73%] Built target test_admittance_equivalence
+[ 78%] Building CXX object CMakeFiles/test_execution_state_machine.dir/home/swh/lanyue/jtac/src/admittance_controller/test/test_execution_state_machine.cpp.o
+[ 84%] Linking CXX executable test_execution_state_machine
+[ 84%] Built target test_execution_state_machine
+[ 89%] Building CXX object CMakeFiles/test_execution_common.dir/home/swh/lanyue/jtac/src/admittance_controller/test/test_execution_common.cpp.o
+[ 94%] Linking CXX executable test_stop_generator
+[ 94%] Built target test_stop_generator
+[100%] Linking CXX executable test_execution_common
+[100%] Built target test_execution_common
+Internal ctest changing into directory: /home/swh/lanyue/jtac/.artifacts/step03_portable/build
+Test project /home/swh/lanyue/jtac/.artifacts/step03_portable/build
+    Start 1: admittance_core
+1/5 Test #1: admittance_core ..................   Passed    0.02 sec
+    Start 2: admittance_equivalence
+2/5 Test #2: admittance_equivalence ...........   Passed    0.00 sec
+    Start 3: stop_generator
+3/5 Test #3: stop_generator ...................   Passed    0.00 sec
+    Start 4: execution_state_machine
+4/5 Test #4: execution_state_machine ..........   Passed    0.01 sec
+    Start 5: execution_common
+5/5 Test #5: execution_common .................   Passed    0.00 sec
+
+100% tests passed, 0 tests failed out of 5
+
+Total Test time (real) =   0.04 sec
+Isolation audit passed: 101 generated dependency files; source has no symlinks.

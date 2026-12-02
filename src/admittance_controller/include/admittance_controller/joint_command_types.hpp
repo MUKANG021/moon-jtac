@@ -31,6 +31,17 @@ struct BorrowedSpan
   bool empty() const { return size == 0; }
 };
 
+/// C++17 的可写借用视图：只在同步调用期间有效，核心不得保存指针。
+/// 用于连续关节位置展开等必须原地修改调用方数组的入口。
+template <typename T>
+struct BorrowedMutableSpan
+{
+  T * data = nullptr;
+  std::size_t size = 0;
+
+  bool empty() const { return size == 0; }
+};
+
 /// 实时输入视图：反馈或请求的 q/v/a 及逐字段可用性。
 /// valid=false 表示该字段不可用，不得用 0 或上一次值代替。
 struct JointSample
@@ -75,6 +86,43 @@ inline JointCommandView view(const JointCommand & command)
   result.position = {command.position.data(), command.position.size()};
   result.velocity = {command.velocity.data(), command.velocity.size()};
   result.acceleration = {command.acceleration.data(), command.acceleration.size()};
+  result.position_available = command.position_available;
+  result.velocity_available = command.velocity_available;
+  result.acceleration_available = command.acceleration_available;
+  return result;
+}
+
+/// 候选命令的可写视图：允许连续关节原地展开，随后可用只读视图检查/写入。
+struct MutableJointCommandView
+{
+  BorrowedMutableSpan<double> position;
+  BorrowedMutableSpan<double> velocity;
+  BorrowedMutableSpan<double> acceleration;
+  bool position_available = false;
+  bool velocity_available = false;
+  bool acceleration_available = false;
+
+  std::size_t joint_count() const { return position.size; }
+};
+
+inline MutableJointCommandView mutable_view(JointCommand & command)
+{
+  MutableJointCommandView result;
+  result.position = {command.position.data(), command.position.size()};
+  result.velocity = {command.velocity.data(), command.velocity.size()};
+  result.acceleration = {command.acceleration.data(), command.acceleration.size()};
+  result.position_available = command.position_available;
+  result.velocity_available = command.velocity_available;
+  result.acceleration_available = command.acceleration_available;
+  return result;
+}
+
+inline JointCommandView view(const MutableJointCommandView & command)
+{
+  JointCommandView result;
+  result.position = {command.position.data, command.position.size};
+  result.velocity = {command.velocity.data, command.velocity.size};
+  result.acceleration = {command.acceleration.data, command.acceleration.size};
   result.position_available = command.position_available;
   result.velocity_available = command.velocity_available;
   result.acceleration_available = command.acceleration_available;

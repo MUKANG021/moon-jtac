@@ -699,8 +699,7 @@ protected:
    * 不得让“写入受限命令”和“提交未受限积分”发生分离。
    */
   FaultDetail check_final_command(
-    const trajectory_msgs::msg::JointTrajectoryPoint & command,
-    const FinalCommandCheckContext & context) const;
+    JointCommandView command, const FinalCommandCheckContext & context) const;
 
   /// 用当前限值快照与命令历史组装检查输入；只做组装，不参与检查逻辑。
   FinalCommandCheckContext make_final_command_check_context(
@@ -716,7 +715,7 @@ protected:
    * 与“上游参考加速度是否可用”无关。
    */
   FaultDetail evaluate_candidate_command(
-    trajectory_msgs::msg::JointTrajectoryPoint & command, CommandHistory & candidate_history,
+    MutableJointCommandView command, CommandHistory & candidate_history,
     double dt, bool require_normal_tracking, bool acceleration_trustworthy) const;
 
   /**
@@ -726,7 +725,7 @@ protected:
    * 随后检查与写入都使用这份命令。
    */
   void compute_candidate_command_history(
-    trajectory_msgs::msg::JointTrajectoryPoint & command, const CommandHistory & history,
+    MutableJointCommandView command, const CommandHistory & history,
     double dt, CommandHistory & candidate) const;
 
   /// 配置阶段按关节数准备历史缓冲；已准备好时不做任何操作，控制周期内调用不会分配。

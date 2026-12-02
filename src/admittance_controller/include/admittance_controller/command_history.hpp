@@ -21,7 +21,7 @@
 #include <vector>
 
 #include "admittance_controller/fault_types.hpp"
-#include "trajectory_msgs/msg/joint_trajectory_point.hpp"
+#include "admittance_controller/joint_command_types.hpp"
 
 namespace admittance_controller
 {
@@ -104,7 +104,8 @@ struct FinalCommandCheckContext
   size_t num_joints = 0;
   double dt = 0.0;
   const std::vector<JointCommandLimit> * limits = nullptr;
-  const trajectory_msgs::msg::JointTrajectoryPoint * last_commanded = nullptr;
+  // 最近一次实际写入的命令；只读视图，不拥有数值。空视图表示未提供。
+  JointCommandView last_commanded;
   // 正式历史与“基于正式历史计算出的候选历史”。候选历史在检查通过前不得写回正式历史。
   const CommandHistory * history = nullptr;
   const CommandHistory * candidate_history = nullptr;
@@ -128,9 +129,10 @@ void ensure_command_history_storage(CommandHistory & history, size_t num_joints)
 
 /// 从正式历史计算候选命令的展开位置、差分速度与差分加速度。
 /// 只读 history 与 limits；结果写入调用方预分配的 candidate，不分配内存。
-/// command.positions 中连续关节会被展开为与正式历史连续的等价位置。
+/// command.position 中连续关节会被原地展开为与正式历史连续的等价位置，
+/// 因此这里使用可写视图；最终检查使用只读视图。
 void compute_candidate_command_history(
-  trajectory_msgs::msg::JointTrajectoryPoint & command, const CommandHistory & history,
+  MutableJointCommandView command, const CommandHistory & history,
   const std::vector<JointCommandLimit> & limits, size_t num_joints, double dt,
   CommandHistory & candidate);
 
@@ -154,8 +156,7 @@ void copy_command_history(
  * 结果区分输入错误与约束违反；多项违反按固定优先级返回。
  */
 FaultDetail check_final_command(
-  const trajectory_msgs::msg::JointTrajectoryPoint & command,
-  const FinalCommandCheckContext & context);
+  JointCommandView command, const FinalCommandCheckContext & context);
 
 }  // namespace admittance_controller
 

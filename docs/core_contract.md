@@ -490,7 +490,7 @@ struct ControllerEvent
 | `goal_context.hpp` | token、phase、tau、等待、版本、纯 `JointTolerance` | UUID、Action 容差消息、GoalHandle 映射 |
 | `trajectory_validator.hpp` | 纯 `TrajectoryRequest` 校验/重排/插补 | ROS `Goal` 到 `TrajectoryRequest` 的转换 |
 | `trajectory_tolerances.hpp` | `ToleranceDefaults`、`TrajectoryToleranceSnapshot`、纯检查 | ROS `JointTolerance` 解释与 Action 覆盖转换 |
-| `command_history.hpp` | 纯命令点/视图、差分与检查 | `trajectory_msgs` 适配 |
+| `command_history.hpp` | 纯命令点/视图、差分与检查 | `command_history_ros.hpp` 中的 `trajectory_msgs` 视图适配 |
 | `kinematics_adapter.hpp` | 第 5 节的 `Kinematics` 纯接口 | KDL/pluginlib/参数/节点适配 |
 | `admittance_rule.hpp/.cpp` | 数值核心、力处理、运行封装 | ROS 参数、消息、TF、diagnostic 发布 |
 | `feedback_snapshot.hpp` / `execution_trace.hpp` | 定长 POD 与环形队列 | JSON 格式化、ROS 发布 |
