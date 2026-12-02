@@ -1,0 +1,10 @@
+# 挂起清理代次修复的依赖说明
+
+- 生命周期代次与定时器回调属于 ROS 封装层，不进入纯核心。
+- `cleanup_pending_`、`lifecycle_generation_`、定时器与 Action 服务切换均在
+  `non_realtime_mutex_` 下串行化。
+- 纯核心仍只通过 `cleanup()` 的 `ResultsPending` 状态参与判定；没有新增
+  核心依赖或 RT 路径分配。
+- 负阻尼比校验位于纯配置模块，与既有 `admittance_controller` 纯参数派生
+  入口共用同一有限非负规则。
+- 编译/链接依赖较上一项未变化；测试范围见 `README.md`。

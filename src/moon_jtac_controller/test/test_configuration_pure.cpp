@@ -491,6 +491,51 @@ TEST(JtacConfigurationTest, correction_limit_arrays_use_strict_positive_rule)
   }
 }
 
+TEST(JtacConfigurationTest, negative_damping_ratio_is_rejected_everywhere)
+{
+  // 原始输入规则：有限且非负。
+  {
+    JtacConfigurationInput input = base_input(2);
+    enable_admittance_fixture(input);
+    input.admittance_damping_ratio[0] = -0.1;
+    JtacConfiguration configuration;
+    ConfigurationError error;
+    EXPECT_FALSE(build_jtac_configuration(input, configuration, error));
+    EXPECT_EQ(error.stage, ConfigurationStage::Admittance);
+    EXPECT_EQ(error.field, "admittance.damping_ratio");
+  }
+
+  // 直接构造最终配置也走同一验证器。
+  {
+    JtacConfigurationInput input = base_input(2);
+    enable_admittance_fixture(input);
+    JtacConfiguration configuration;
+    ConfigurationError error;
+    ASSERT_TRUE(build_jtac_configuration(input, configuration, error))
+      << error.field << ": " << error.reason;
+    configuration.admittance.damping_ratio[0] = -0.1;
+    EXPECT_FALSE(validate_jtac_configuration(configuration, error));
+    EXPECT_EQ(error.stage, ConfigurationStage::Admittance);
+    EXPECT_EQ(error.field, "admittance.damping_ratio");
+  }
+
+  // 参数派生入口同样拒绝负数，不能从旧配置构造出非法参数。
+  {
+    JtacConfigurationInput input = base_input(2);
+    enable_admittance_fixture(input);
+    JtacConfiguration configuration;
+    ConfigurationError error;
+    ASSERT_TRUE(build_jtac_configuration(input, configuration, error))
+      << error.field << ": " << error.reason;
+    configuration.admittance.damping_ratio[0] = -0.1;
+    admittance_controller::AdmittanceParameters parameters;
+    EXPECT_FALSE(derive_admittance_parameters(
+      configuration.admittance, parameters, error));
+    EXPECT_EQ(error.stage, ConfigurationStage::Admittance);
+    EXPECT_EQ(error.field, "admittance.damping_ratio");
+  }
+}
+
 TEST(CycleClockTest, validates_period_and_detects_rollback_and_duplicate)
 {
   CycleClockState state;

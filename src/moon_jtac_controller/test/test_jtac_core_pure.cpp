@@ -927,6 +927,17 @@ TEST(JtacCoreConfigurationTest, inline_and_injected_admittance_modes)
       CoreOperationStatus::InvalidConfiguration);
     EXPECT_FALSE(core.configured());
   }
+  {
+    // 负阻尼比在最终配置入口同样被拒绝。
+    JtacConfiguration negative = make_configuration(true, false, 2, false);
+    negative.admittance.damping_ratio[0] = -0.1;
+    JtacCore core;
+    core.set_admittance_input(std::make_unique<FakeAdmittanceInput>());
+    EXPECT_EQ(
+      core.configure(negative).status,
+      CoreOperationStatus::InvalidConfiguration);
+    EXPECT_FALSE(core.configured());
+  }
 
   // Injected：数值由注入对象校验；核心检查对象存在/配置成功。
   const JtacConfiguration injected = make_configuration(true);

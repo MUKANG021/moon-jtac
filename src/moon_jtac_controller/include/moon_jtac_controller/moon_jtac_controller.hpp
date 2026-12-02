@@ -214,6 +214,9 @@ protected:
   void release_delivery_ros_resources();
   /// 清理因未送达结果而挂起；发送通道排空后由非实时定时器完成资源回收。
   void finish_pending_cleanup_locked();
+  /// 非实时定时器回调体。generation 是创建定时器时的配置代次；旧代次的
+  /// 晚到回调不得操作新一代配置的核心或发送资源。
+  void completion_timer_tick(uint64_t generation);
   /// 构造并发布一份完整快照；bypass_rate=true 用于 final 反馈。
   bool publish_feedback_snapshot_locked(
     const GoalFeedbackSnapshot & snapshot, bool bypass_rate);
@@ -524,6 +527,8 @@ protected:
   // 清理/错误时账本仍有未送达结果：保留发送定时器、Action 服务与 handle，
   // 由非实时定时器继续发送；排空后再完成资源回收。
   bool cleanup_pending_ = false;
+  // 每次成功配置递增；旧定时器回调凭创建时的代次识别并退出。
+  uint64_t lifecycle_generation_ = 0;
 };
 
 }  // namespace moon_jtac_controller

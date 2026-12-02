@@ -1576,6 +1576,7 @@ controller_interface::CallbackReturn MoonJtacController::on_configure(
     return controller_interface::CallbackReturn::ERROR;
   }
 
+  uint64_t configure_generation = 0;
   {
     // 结构参数在 on_init 已绑定到接口配置；configure 时若参数被改成另一组
     // 关节/接口，必须拒绝，不能把新配置交给按旧名称认领的接口。
@@ -1591,6 +1592,19 @@ controller_interface::CallbackReturn MoonJtacController::on_configure(
     }
     // 与参数回调串行化：配置期整体替换参数时，不允许回调同时应用半新半旧的规则。
     std::lock_guard<std::mutex> lock(non_realtime_mutex_);
+    // 上一轮清理因未送达结果而挂起：必须在同一把锁内完成或拒绝重新配置。
+    // 否则旧定时器可能在配置完成后执行挂起清理，把新一代核心清掉。
+    if (cleanup_pending_)
+    {
+      finish_pending_cleanup_locked();
+      if (cleanup_pending_)
+      {
+        RCLCPP_ERROR(
+          get_node()->get_logger(),
+          "上一轮清理仍有未送达目标结果，拒绝重新配置");
+        return controller_interface::CallbackReturn::ERROR;
+      }
+    }
     const CoreOperationResult core_result = core_.configure(configuration);
     if (!core_result.ok())
     {
@@ -1599,6 +1613,9 @@ controller_interface::CallbackReturn MoonJtacController::on_configure(
         static_cast<unsigned>(core_result.status), core_result.detail.c_str());
       return controller_interface::CallbackReturn::ERROR;
     }
+    // 新配置代次在锁内生效：任何旧定时器回调都会在拿到锁后发现自己过期。
+    configure_generation = ++lifecycle_generation_;
+    cleanup_pending_ = false;
     if (!core_.stop_configured_)
     {
       RCLCPP_WARN(
@@ -1657,25 +1674,11 @@ controller_interface::CallbackReturn MoonJtacController::on_configure(
   // 结果发送独立于执行状态：定时器按目标槽位遍历待发送结果。
   // 反馈快照也由非实时侧发布，实时线程只写快照。
   completion_timer_ = get_node()->create_wall_timer(
-    std::chrono::milliseconds(20), [this]() {
-      // 反馈、结果发送和诊断消费共用一把非实时锁；非实时线程暂忙时，
-      // 已决定的结果保留在账本 ResultReady 状态，等待下一次回调。
-      std::lock_guard<std::mutex> lock(non_realtime_mutex_);
-      // 空闲时应用上一个非实时周期接受的导纳参数；有活动目标时保持延迟。
-      apply_parameters_if_idle_locked();
-      publish_feedback_locked();
-      publish_diagnostic_status_locked();
-      // 终态结果发送与反馈/诊断限频无关：即使两者关闭，结果仍在这里发送。
-      // 退出状态必须在目标终态发送之后发布，入口不会在结果之前卸载。
-      deliver_goal_results_locked();
-      update_exit_state_locked();
-      publish_traces_locked();
-      // 清理/错误时因结果未送达而挂起：本轮发送排空后完成资源回收。
-      finish_pending_cleanup_locked();
+    std::chrono::milliseconds(20), [this, configure_generation]() {
+      completion_timer_tick(configure_generation);
     });
   pending_goal_.writeFromNonRT(PendingGoal{});
   pending_cancel_.writeFromNonRT(PendingCancel{});
-  cleanup_pending_ = false;
   // 核心 configure 已重置账本/反馈通道；这里只清 ROS 句柄与诊断发布状态。
   for (auto & handle : goal_handles_)
   {
@@ -1971,6 +1974,29 @@ void MoonJtacController::finish_pending_cleanup_locked()
   completion_timer_.reset();
   action_server_.reset();
 }
+void MoonJtacController::completion_timer_tick(uint64_t generation)
+{
+  // 反馈、结果发送和诊断消费共用一把非实时锁；非实时线程暂忙时，
+  // 已决定的结果保留在账本 ResultReady 状态，等待下一次回调。
+  std::lock_guard<std::mutex> lock(non_realtime_mutex_);
+  if (generation != lifecycle_generation_)
+  {
+    // 旧配置代次的定时器晚到：不得操作新核心、新句柄或新的发送通道。
+    return;
+  }
+  // 空闲时应用上一个非实时周期接受的导纳参数；有活动目标时保持延迟。
+  apply_parameters_if_idle_locked();
+  publish_feedback_locked();
+  publish_diagnostic_status_locked();
+  // 终态结果发送与反馈/诊断限频无关：即使两者关闭，结果仍在这里发送。
+  // 退出状态必须在目标终态发送之后发布，入口不会在结果之前卸载。
+  deliver_goal_results_locked();
+  update_exit_state_locked();
+  publish_traces_locked();
+  // 清理/错误时因结果未送达而挂起：本轮发送排空后完成资源回收。
+  finish_pending_cleanup_locked();
+}
+
 void MoonJtacController::read_joint_feedback(
   int64_t receive_time_ns, JointFeedbackSample & sample) const
 {

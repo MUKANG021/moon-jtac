@@ -599,6 +599,12 @@ public:
   bool cleanup_pending_for_test() const { return cleanup_pending_; }
   bool completion_timer_alive_for_test() const { return completion_timer_ != nullptr; }
   bool action_server_alive_for_test() const { return action_server_ != nullptr; }
+  bool configured_for_test() const { return core_.configured(); }
+  uint64_t lifecycle_generation_for_test() const { return lifecycle_generation_; }
+  void run_completion_tick_for_test(uint64_t generation)
+  {
+    completion_timer_tick(generation);
+  }
   size_t active_slot_for_test() const { return core_.goal_ledger_.active_slot(); }
   void finish_pending_cleanup_for_test()
   {
@@ -5174,6 +5180,60 @@ TEST(MoonJtacControllerTest, deactivate_retains_unsent_result_and_pending_cleanu
   ASSERT_EQ(
     rig.controller.on_configure(rclcpp_lifecycle::State()),
     controller_interface::CallbackReturn::SUCCESS);
+}
+
+TEST(MoonJtacControllerTest, reconfigure_finishes_pending_cleanup_and_ignores_stale_timer)
+{
+  MoonControllerRig rig;
+  ASSERT_TRUE(rig.setup());
+  ASSERT_TRUE(rig.controller.inject_running_goal());
+  const auto period = rclcpp::Duration::from_seconds(0.01);
+  ASSERT_EQ(
+    rig.controller.update(rclcpp::Time(0), period),
+    controller_interface::return_type::OK);
+  ASSERT_TRUE(rig.controller.force_fault_for_test());
+  ASSERT_EQ(
+    rig.controller.update(rclcpp::Time(0), period),
+    controller_interface::return_type::OK);
+  ASSERT_EQ(rig.controller.ready_result_count(), 1u);
+
+  ASSERT_TRUE(rig.controller.deactivate_for_test());
+  ASSERT_EQ(
+    rig.controller.on_cleanup(rclcpp_lifecycle::State()),
+    controller_interface::CallbackReturn::SUCCESS);
+  ASSERT_TRUE(rig.controller.cleanup_pending_for_test());
+
+  // 确定性交错：最后结果送达，旧清理仍挂起，旧定时器尚未执行。
+  rig.controller.acknowledge_pending_results_for_test();
+  ASSERT_EQ(rig.controller.pending_result_count_for_test(), 0u);
+  ASSERT_TRUE(rig.controller.cleanup_pending_for_test());
+  const uint64_t stale_generation =
+    rig.controller.lifecycle_generation_for_test();
+
+  // 重新配置必须先在同一把非实时锁内完成旧清理，再配置新核心。
+  ASSERT_EQ(
+    rig.controller.on_configure(rclcpp_lifecycle::State()),
+    controller_interface::CallbackReturn::SUCCESS);
+  EXPECT_TRUE(rig.controller.configured_for_test());
+  EXPECT_FALSE(rig.controller.cleanup_pending_for_test());
+  EXPECT_TRUE(rig.controller.action_server_alive_for_test());
+  EXPECT_TRUE(rig.controller.completion_timer_alive_for_test());
+  const uint64_t current_generation =
+    rig.controller.lifecycle_generation_for_test();
+  EXPECT_GT(current_generation, stale_generation);
+
+  // 旧代次的定时器回调晚到：不得清理新核心或释放新的发送资源。
+  rig.controller.run_completion_tick_for_test(stale_generation);
+  EXPECT_TRUE(rig.controller.configured_for_test());
+  EXPECT_FALSE(rig.controller.cleanup_pending_for_test());
+  EXPECT_TRUE(rig.controller.action_server_alive_for_test());
+  EXPECT_TRUE(rig.controller.completion_timer_alive_for_test());
+
+  // 新代次回调正常；没有挂起清理时不能清理有效核心。
+  rig.controller.run_completion_tick_for_test(current_generation);
+  EXPECT_TRUE(rig.controller.configured_for_test());
+  EXPECT_TRUE(rig.controller.action_server_alive_for_test());
+  EXPECT_TRUE(rig.controller.completion_timer_alive_for_test());
 }
 
 TEST(MoonJtacControllerTest, deactivate_missing_handle_then_resend_succeeds)

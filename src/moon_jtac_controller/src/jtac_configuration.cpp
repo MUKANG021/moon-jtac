@@ -983,11 +983,12 @@ bool validate_jtac_configuration(
             ConfigurationStage::Admittance, "admittance.stiffness",
             "每项必须为有限非负数", error);
         }
-        if (!std::isfinite(admittance.damping_ratio[index]))
+        if (!std::isfinite(admittance.damping_ratio[index]) ||
+          admittance.damping_ratio[index] < 0.0)
         {
           return fail(
             ConfigurationStage::Admittance, "admittance.damping_ratio",
-            "每项必须为有限数", error);
+            "每项必须为有限非负数", error);
         }
       }
     }
@@ -1125,11 +1126,11 @@ bool derive_admittance_parameters(
         ConfigurationStage::Admittance, "admittance.stiffness",
         "每项必须为有限非负数", error);
     }
-    if (!std::isfinite(ratio))
+    if (!std::isfinite(ratio) || ratio < 0.0)
     {
       return fail(
         ConfigurationStage::Admittance, "admittance.damping_ratio",
-        "每项必须为有限数", error);
+        "每项必须为有限非负数", error);
     }
     parameters.mass_inv[index] = 1.0 / mass;
     parameters.damping[index] = 2.0 * ratio * std::sqrt(mass * stiffness);
