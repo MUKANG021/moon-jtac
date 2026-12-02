@@ -23,9 +23,9 @@
 #include <vector>
 
 #include "admittance_controller/fault_types.hpp"
-#include "control_msgs/msg/joint_tolerance.hpp"
 #include "moon_jtac_controller/prepared_trajectory.hpp"
 #include "moon_jtac_controller/trajectory_tolerances.hpp"
+#include "moon_jtac_controller/types/trajectory_request.hpp"
 
 namespace moon_jtac_controller
 {
@@ -85,8 +85,8 @@ struct GoalContext
   // 目标阶段与本目标执行条件。
   GoalPhase phase = GoalPhase::Idle;
   // 原始 Action 容差只保留用于非实时诊断；实时侧只使用下面的有效快照。
-  std::vector<control_msgs::msg::JointTolerance> path_tolerance;
-  std::vector<control_msgs::msg::JointTolerance> goal_tolerance;
+  std::vector<JointToleranceRequest> path_tolerance;
+  std::vector<JointToleranceRequest> goal_tolerance;
   // 非实时侧按控制器关节顺序生成；执行期间只读、不查找名称、不读参数。
   TrajectoryToleranceSnapshot tolerances;
   // 接收目标时固化的三个独立版本。启动前必须全部与当前版本一致，

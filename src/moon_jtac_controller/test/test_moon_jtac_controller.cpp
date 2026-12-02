@@ -38,6 +38,7 @@
 #include "hardware_interface/loaned_state_interface.hpp"
 #include "jtac_replay_recorder.hpp"
 #include "moon_jtac_controller/moon_jtac_controller.hpp"
+#include "moon_jtac_controller/ros_conversions.hpp"
 #include "pluginlib/class_loader.hpp"
 #include "rclcpp/executors/single_threaded_executor.hpp"
 #include "rclcpp/utilities.hpp"
@@ -351,7 +352,11 @@ public:
 
     moon_jtac_controller::PreparedTrajectory prepared;
     moon_jtac_controller::TrajectoryValidationError error;
-    if (!validator_.validate(trajectory, joint_names_, limits_, prepared, error))
+    moon_jtac_controller::TrajectoryRequest request;
+    moon_jtac_controller::ConversionError conversion_error;
+    static_cast<void>(moon_jtac_controller::trajectory_request_from_ros(
+        trajectory, 0, request, conversion_error));
+    if (!validator_.validate(request, joint_names_, limits_, prepared, error))
     {
       return false;
     }
@@ -362,10 +367,8 @@ public:
     context.phase = moon_jtac_controller::GoalPhase::Pending;
     context.trajectory = std::move(prepared);
     capture_parameter_versions(context);
-    FollowJointTrajectory::Goal tolerance_goal;
-    tolerance_goal.trajectory = trajectory;
     if (!moon_jtac_controller::build_tolerance_snapshot(
-          tolerance_goal, joint_names_, tolerance_defaults_, continuous_joints_,
+          request, joint_names_, tolerance_defaults_, continuous_joints_,
           context.tolerances, error))
     {
       return false;
@@ -449,8 +452,12 @@ public:
 
     moon_jtac_controller::PreparedTrajectory prepared;
     moon_jtac_controller::TrajectoryValidationError error;
+    moon_jtac_controller::TrajectoryRequest request;
+    moon_jtac_controller::ConversionError conversion_error;
+    static_cast<void>(moon_jtac_controller::trajectory_request_from_ros(
+        trajectory, 0, request, conversion_error));
     if (!validator_.validate(
-          trajectory, joint_names_, limits_, prepared, error, &start))
+          request, joint_names_, limits_, prepared, error, &start))
     {
       return false;
     }
@@ -466,10 +473,8 @@ public:
     context.start_velocity = start.velocity;
     context.prepared_execution_state =
       static_cast<int32_t>(state_machine_.state());
-    FollowJointTrajectory::Goal tolerance_goal;
-    tolerance_goal.trajectory = trajectory;
     if (!moon_jtac_controller::build_tolerance_snapshot(
-          tolerance_goal, joint_names_, tolerance_defaults_, continuous_joints_,
+          request, joint_names_, tolerance_defaults_, continuous_joints_,
           context.tolerances, error))
     {
       return false;
@@ -869,20 +874,26 @@ public:
     {
       return false;
     }
-    FollowJointTrajectory::Goal goal;
-    goal.path_tolerance = context->path_tolerance;
-    goal.goal_tolerance = std::move(goal_tolerance);
-    const int64_t ns = static_cast<int64_t>(std::llround(goal_time_tolerance * 1e9));
-    goal.goal_time_tolerance.sec = static_cast<int32_t>(ns / 1000000000LL);
-    goal.goal_time_tolerance.nanosec = static_cast<uint32_t>(ns % 1000000000LL);
+    moon_jtac_controller::TrajectoryRequest request;
+    request.path_tolerance = context->path_tolerance;
+    request.goal_tolerance.reserve(goal_tolerance.size());
+    for (const auto & tolerance : goal_tolerance)
+    {
+      request.goal_tolerance.push_back(
+        moon_jtac_controller::joint_tolerance_from_ros(tolerance));
+    }
+    static_cast<void>(moon_jtac_controller::make_trajectory_time_from_nanoseconds(
+      static_cast<int64_t>(std::llround(goal_time_tolerance * 1e9)),
+      moon_jtac_controller::TrajectoryTimeKind::Duration,
+      request.goal_time_tolerance));
     moon_jtac_controller::TrajectoryToleranceSnapshot snapshot;
     moon_jtac_controller::TrajectoryValidationError error;
     if (!moon_jtac_controller::build_tolerance_snapshot(
-          goal, joint_names_, tolerance_defaults_, continuous_joints_, snapshot, error))
+          request, joint_names_, tolerance_defaults_, continuous_joints_, snapshot, error))
     {
       return false;
     }
-    context->goal_tolerance = goal.goal_tolerance;
+    context->goal_tolerance = request.goal_tolerance;
     context->tolerances = std::move(snapshot);
     return true;
   }

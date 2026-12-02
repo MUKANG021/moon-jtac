@@ -31,19 +31,6 @@ std::string indexed_field(const std::string & prefix, size_t index)
   return prefix + "[" + std::to_string(index) + "]";
 }
 
-bool duration_nanoseconds(
-  const builtin_interfaces::msg::Duration & duration, int64_t & nanoseconds)
-{
-  if (duration.sec < 0 || duration.nanosec >= static_cast<uint32_t>(kNanosecondsPerSecond))
-  {
-    return false;
-  }
-  nanoseconds =
-    static_cast<int64_t>(duration.sec) * kNanosecondsPerSecond +
-    static_cast<int64_t>(duration.nanosec);
-  return true;
-}
-
 bool tolerance_value_valid(double value)
 {
   // JointTolerance 规范：0 使用默认值，-1 取消该项容差；其它负值无定义。
@@ -67,7 +54,7 @@ std::string TrajectoryValidationError::format() const
 }
 
 bool TrajectoryValidator::validate_tolerances(
-  const std::vector<control_msgs::msg::JointTolerance> & tolerances,
+  const std::vector<JointToleranceRequest> & tolerances,
   const std::string & field_prefix, const std::vector<std::string> & configured_joints,
   TrajectoryValidationError & error) const
 {
@@ -78,22 +65,22 @@ bool TrajectoryValidator::validate_tolerances(
   {
     const auto & tolerance = tolerances[index];
     const std::string entry = indexed_field(field_prefix, index);
-    if (tolerance.name.empty())
+    if (tolerance.joint.empty())
     {
       error = {entry + ".name", TrajectoryValidationError::kNoPoint, "", "关节名不能为空"};
       return false;
     }
-    if (configured.count(tolerance.name) == 0)
+    if (configured.count(tolerance.joint) == 0)
     {
       error = {
-        entry + ".name", TrajectoryValidationError::kNoPoint, tolerance.name,
+        entry + ".name", TrajectoryValidationError::kNoPoint, tolerance.joint,
         "容差包含未配置关节"};
       return false;
     }
-    if (!seen.insert(tolerance.name).second)
+    if (!seen.insert(tolerance.joint).second)
     {
       error = {
-        entry + ".name", TrajectoryValidationError::kNoPoint, tolerance.name,
+        entry + ".name", TrajectoryValidationError::kNoPoint, tolerance.joint,
         "容差包含重复关节"};
       return false;
     }
@@ -107,7 +94,7 @@ bool TrajectoryValidator::validate_tolerances(
       if (!tolerance_value_valid(value.second))
       {
         error = {
-          entry + "." + value.first, TrajectoryValidationError::kNoPoint, tolerance.name,
+          entry + "." + value.first, TrajectoryValidationError::kNoPoint, tolerance.joint,
           "容差数值必须有限，且为 0、-1 或非负数"};
         return false;
       }
@@ -116,7 +103,7 @@ bool TrajectoryValidator::validate_tolerances(
     if (tolerance.acceleration > 0.0)
     {
       error = {
-        entry + ".acceleration", TrajectoryValidationError::kNoPoint, tolerance.name,
+        entry + ".acceleration", TrajectoryValidationError::kNoPoint, tolerance.joint,
         "第一版没有加速度反馈，不能启用正加速度容差"};
       return false;
     }
@@ -125,36 +112,56 @@ bool TrajectoryValidator::validate_tolerances(
 }
 
 bool TrajectoryValidator::validate(
-  const Goal & goal, const std::vector<std::string> & configured_joints,
-  const JointLimits & limits, PreparedTrajectory & prepared,
-  TrajectoryValidationError & error, const TrajectoryStartState * start) const
+  const TrajectoryRequest & request,
+  const std::vector<std::string> & configured_joints, const JointLimits & limits,
+  PreparedTrajectory & prepared, TrajectoryValidationError & error,
+  const TrajectoryStartState * start) const
 {
   error = TrajectoryValidationError{};
   if (!validate_tolerances(
-        goal.path_tolerance, "goal.path_tolerance", configured_joints, error))
+        request.path_tolerance, "goal.path_tolerance", configured_joints, error))
   {
     return false;
   }
   if (!validate_tolerances(
-        goal.goal_tolerance, "goal.goal_tolerance", configured_joints, error))
+        request.goal_tolerance, "goal.goal_tolerance", configured_joints, error))
   {
     return false;
   }
 
-  int64_t goal_time_tolerance_ns = 0;
-  if (!duration_nanoseconds(goal.goal_time_tolerance, goal_time_tolerance_ns))
+  if (!request.goal_time_tolerance.valid)
   {
     error = {
       "goal.goal_time_tolerance", TrajectoryValidationError::kNoPoint, "",
-      "goal_time_tolerance 不能为负，nanosec 必须规范"};
+      "goal_time_tolerance 编码非法"};
     return false;
   }
-  static_cast<void>(goal_time_tolerance_ns);
-  return validate(goal.trajectory, configured_joints, limits, prepared, error, start);
+  if (request.goal_time_tolerance.nanoseconds < 0)
+  {
+    error = {
+      "goal.goal_time_tolerance", TrajectoryValidationError::kNoPoint, "",
+      "goal_time_tolerance 不能为负"};
+    return false;
+  }
+  return validate(
+    request.joint_names, request.points, configured_joints, limits, prepared, error,
+    start);
 }
 
 bool TrajectoryValidator::validate(
-  const trajectory_msgs::msg::JointTrajectory & trajectory,
+  const std::vector<std::string> & joint_names,
+  const std::vector<TrajectoryPoint> & points,
+  const std::vector<std::string> & configured_joints, const JointLimits & limits,
+  PreparedTrajectory & prepared, TrajectoryValidationError & error,
+  const TrajectoryStartState * start) const
+{
+  return validate_trajectory(
+    joint_names, points, configured_joints, limits, prepared, error, start);
+}
+
+bool TrajectoryValidator::validate_trajectory(
+  const std::vector<std::string> & joint_names,
+  const std::vector<TrajectoryPoint> & points,
   const std::vector<std::string> & configured_joints, const JointLimits & limits,
   PreparedTrajectory & prepared, TrajectoryValidationError & error,
   const TrajectoryStartState * start) const
@@ -276,9 +283,9 @@ bool TrajectoryValidator::validate(
     return false;
   }
   std::unordered_map<std::string, size_t> input_index;
-  for (size_t index = 0; index < trajectory.joint_names.size(); ++index)
+  for (size_t index = 0; index < joint_names.size(); ++index)
   {
-    const auto & name = trajectory.joint_names[index];
+    const auto & name = joint_names[index];
     if (name.empty())
     {
       error = {
@@ -312,18 +319,18 @@ bool TrajectoryValidator::validate(
     }
   }
 
-  if (trajectory.points.empty())
+  if (points.empty())
   {
     error = {
       "trajectory.points", TrajectoryValidationError::kNoPoint, "",
       "轨迹至少需要一个轨迹点"};
     return false;
   }
-  if (trajectory.points.size() > limits.max_points)
+  if (points.size() > limits.max_points)
   {
     error = {
       "trajectory.points", TrajectoryValidationError::kNoPoint, "",
-      "轨迹点数 " + std::to_string(trajectory.points.size()) + " 超过上限 " +
+      "轨迹点数 " + std::to_string(points.size()) + " 超过上限 " +
         std::to_string(limits.max_points)};
     return false;
   }
@@ -338,17 +345,24 @@ bool TrajectoryValidator::validate(
   int64_t previous_time_ns = -1;
   int64_t last_time_ns = 0;
 
-  for (size_t point_index = 0; point_index < trajectory.points.size(); ++point_index)
+  for (size_t point_index = 0; point_index < points.size(); ++point_index)
   {
-    const auto & point = trajectory.points[point_index];
+    const auto & point = points[point_index];
     const std::string point_field = indexed_field("trajectory.points", point_index);
 
-    int64_t time_ns = 0;
-    if (!duration_nanoseconds(point.time_from_start, time_ns))
+    if (!point.time_from_start.valid)
     {
       error = {
         point_field + ".time_from_start", point_index, "",
-        "time_from_start 不能为负，nanosec 必须规范"};
+        "time_from_start 编码非法"};
+      return false;
+    }
+    const int64_t time_ns = point.time_from_start.nanoseconds;
+    if (time_ns < 0)
+    {
+      error = {
+        point_field + ".time_from_start", point_index, "",
+        "time_from_start 不能为负"};
       return false;
     }
     if (time_ns <= previous_time_ns)
@@ -361,27 +375,27 @@ bool TrajectoryValidator::validate(
     previous_time_ns = time_ns;
     last_time_ns = time_ns;
 
-    if (!point.effort.empty())
+    if (point.effort_provided)
     {
       error = {
         point_field + ".effort", point_index, "", "第一版不支持 effort 字段"};
       return false;
     }
-    if (point.positions.size() != joint_count)
+    if (!point.positions_provided || point.positions.size() != joint_count)
     {
       error = {
         point_field + ".positions", point_index, "",
         "positions 数量必须等于本臂关节数"};
       return false;
     }
-    if (!point.velocities.empty() && point.velocities.size() != joint_count)
+    if (point.velocities_provided && point.velocities.size() != joint_count)
     {
       error = {
         point_field + ".velocities", point_index, "",
         "velocities 数量必须等于本臂关节数"};
       return false;
     }
-    if (!point.accelerations.empty() && point.accelerations.size() != joint_count)
+    if (point.accelerations_provided && point.accelerations.size() != joint_count)
     {
       error = {
         point_field + ".accelerations", point_index, "",
@@ -390,14 +404,14 @@ bool TrajectoryValidator::validate(
     }
 
     // 首版要求位置 + 速度；缺少速度不能解释为“每个点速度为零”。
-    if (point.velocities.empty())
+    if (!point.velocities_provided)
     {
       error = {
         point_field + ".velocities", point_index, "",
         "首版要求每个轨迹点提供 velocities"};
       return false;
     }
-    const bool has_acceleration = !point.accelerations.empty();
+    const bool has_acceleration = point.accelerations_provided;
     if (point_index == 0)
     {
       acceleration_format = has_acceleration;
@@ -587,7 +601,7 @@ bool TrajectoryValidator::validate(
 
   // 末端等待要求名义终点可保持：只接受末端速度接近零的轨迹。
   // 第一版不做减速曲线，也不把非零末速度悄悄截断为零。
-  const size_t endpoint_index = trajectory.points.size() - 1;
+  const size_t endpoint_index = points.size() - 1;
   for (size_t joint = 0; joint < joint_count; ++joint)
   {
     const double endpoint_velocity = prepared.waypoints_.back().velocity[joint];

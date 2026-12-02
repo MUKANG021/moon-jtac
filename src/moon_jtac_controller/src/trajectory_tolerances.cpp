@@ -21,19 +21,17 @@
 #include <cmath>
 #include <unordered_set>
 
-#include "rclcpp/time.hpp"
-
 namespace moon_jtac_controller
 {
 namespace
 {
-const control_msgs::msg::JointTolerance * find_tolerance(
-  const std::vector<control_msgs::msg::JointTolerance> & tolerances,
+const JointToleranceRequest * find_tolerance(
+  const std::vector<JointToleranceRequest> & tolerances,
   const std::string & joint_name)
 {
   for (const auto & tolerance : tolerances)
   {
-    if (tolerance.name == joint_name)
+    if (tolerance.joint == joint_name)
     {
       return &tolerance;
     }
@@ -104,7 +102,7 @@ bool action_value_valid(double value)
 /// 名称映射与数值合法性检查。虽然 TrajectoryValidator 已在接收阶段做过一次，
 /// 本模块仍保持独立可测试：不依赖 ROS 节点、硬件或 Action 运行时。
 bool validate_action_tolerances(
-  const std::vector<control_msgs::msg::JointTolerance> & tolerances,
+  const std::vector<JointToleranceRequest> & tolerances,
   const std::vector<std::string> & configured_joints, const std::string & prefix,
   TrajectoryValidationError & error)
 {
@@ -115,23 +113,23 @@ bool validate_action_tolerances(
   {
     const auto & tolerance = tolerances[index];
     const std::string entry = prefix + "[" + std::to_string(index) + "]";
-    if (tolerance.name.empty())
+    if (tolerance.joint.empty())
     {
       error = {
         entry + ".name", TrajectoryValidationError::kNoPoint, "", "关节名不能为空"};
       return false;
     }
-    if (configured.count(tolerance.name) == 0)
+    if (configured.count(tolerance.joint) == 0)
     {
       error = {
-        entry + ".name", TrajectoryValidationError::kNoPoint, tolerance.name,
+        entry + ".name", TrajectoryValidationError::kNoPoint, tolerance.joint,
         "容差包含未配置关节"};
       return false;
     }
-    if (!seen.insert(tolerance.name).second)
+    if (!seen.insert(tolerance.joint).second)
     {
       error = {
-        entry + ".name", TrajectoryValidationError::kNoPoint, tolerance.name,
+        entry + ".name", TrajectoryValidationError::kNoPoint, tolerance.joint,
         "容差包含重复关节"};
       return false;
     }
@@ -141,7 +139,7 @@ bool validate_action_tolerances(
       !action_value_valid(tolerance.acceleration))
     {
       error = {
-        entry, TrajectoryValidationError::kNoPoint, tolerance.name,
+        entry, TrajectoryValidationError::kNoPoint, tolerance.joint,
         "容差数值必须有限，且为 0、-1 或非负数"};
       return false;
     }
@@ -151,7 +149,7 @@ bool validate_action_tolerances(
 }  // namespace
 
 bool build_tolerance_snapshot(
-  const control_msgs::action::FollowJointTrajectory::Goal & goal,
+  const TrajectoryRequest & request,
   const std::vector<std::string> & configured_joints,
   const ToleranceDefaults & defaults, const std::vector<bool> & continuous,
   TrajectoryToleranceSnapshot & snapshot, TrajectoryValidationError & error)
@@ -182,15 +180,22 @@ bool build_tolerance_snapshot(
 
   if (
     !validate_action_tolerances(
-      goal.path_tolerance, configured_joints, "goal.path_tolerance", error) ||
+      request.path_tolerance, configured_joints, "goal.path_tolerance", error) ||
     !validate_action_tolerances(
-      goal.goal_tolerance, configured_joints, "goal.goal_tolerance", error))
+      request.goal_tolerance, configured_joints, "goal.goal_tolerance", error))
   {
     return false;
   }
 
+  if (!request.goal_time_tolerance.valid)
+  {
+    error = {
+      "goal.goal_time_tolerance", TrajectoryValidationError::kNoPoint, "",
+      "goal_time_tolerance 编码非法"};
+    return false;
+  }
   const double goal_time_tolerance =
-    rclcpp::Duration(goal.goal_time_tolerance).seconds();
+    static_cast<double>(request.goal_time_tolerance.nanoseconds) / 1e9;
   if (!std::isfinite(goal_time_tolerance) || goal_time_tolerance < 0.0)
   {
     error = {
@@ -209,8 +214,8 @@ bool build_tolerance_snapshot(
   for (size_t joint = 0; joint < joint_count; ++joint)
   {
     const std::string & name = configured_joints[joint];
-    const auto * path_tolerance = find_tolerance(goal.path_tolerance, name);
-    const auto * goal_tolerance = find_tolerance(goal.goal_tolerance, name);
+    const auto * path_tolerance = find_tolerance(request.path_tolerance, name);
+    const auto * goal_tolerance = find_tolerance(request.goal_tolerance, name);
 
     auto & path = snapshot.path[joint];
     auto & goal_state = snapshot.goal[joint];

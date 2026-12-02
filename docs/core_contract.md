@@ -244,16 +244,28 @@ struct JtacConfiguration
 ### 3.4 `TrajectoryRequest`
 
 ```cpp
+struct TrajectoryTime
+{
+  std::int32_t sec = 0;           // 原始编码：诊断、错误定位、无效值往返
+  std::uint32_t nanosec = 0;      // 原始编码：同上
+  bool valid = true;              // false 表示原始编码非法，nanoseconds 无意义
+  std::int64_t nanoseconds = 0;   // valid=true 时纯层唯一权威时间值
+};
+
 struct TrajectoryPoint
 {
-  double time_from_start = 0.0;       // 相对目标启动时刻
+  TrajectoryTime time_from_start;     // 时长：相对目标启动时刻
   std::vector<double> positions;
   std::vector<double> velocities;
   std::vector<double> accelerations;
   std::vector<double> efforts;
+  bool positions_provided = false;
+  bool velocities_provided = false;
+  bool accelerations_provided = false;
+  bool effort_provided = false;
 };
 
-struct JointTolerance
+struct JointToleranceRequest
 {
   std::string joint;
   double position = 0.0;    // 保留原始 0/-1/正数语义，由核心解释
@@ -265,20 +277,50 @@ struct TrajectoryRequest
 {
   std::vector<std::string> joint_names;
   std::vector<TrajectoryPoint> points;
-  std::vector<JointTolerance> path_tolerance;
-  std::vector<JointTolerance> goal_tolerance;
-  double goal_time_tolerance = 0.0;
-  std::int64_t start_time_ns = 0;
-  ClockDomain start_domain = ClockDomain::RosTime;
+  std::vector<JointToleranceRequest> path_tolerance;
+  std::vector<JointToleranceRequest> goal_tolerance;
+  TrajectoryTime goal_time_tolerance;   // 时长
+  TrajectoryTime start_time;            // 绝对时间
+  std::string frame_id;
   std::uint64_t request_sequence = 0;
 };
 ```
+
+时间值语义：
+
+- `valid=true` 时，`nanoseconds` 是纯层**唯一权威时间值**。调度、校验、插补、
+  容差和完成判断只读取它；不得重新由 `sec/nanosec` 推导，也不得混用两者。
+- `sec/nanosec` 只用于三个用途：保留 ROS 原始编码、记录错误位置、在无效值
+  反向转换时还原输入。它们不参与控制计算。
+- `valid=false` 表示原始编码非法（`nanosec >= 1e9`、绝对时间为负、或 int64 溢出）。
+  此时 `nanoseconds` 无意义，纯验证层必须拒绝该字段，并用原始 `sec/nanosec`
+  定位错误；不得把无效时间当作 0 继续执行。
+- `start_time` 是绝对时间，`valid=true` 时要求 `nanoseconds >= 0`；
+  `time_from_start` 与 `goal_time_tolerance` 是时长，允许负纳秒值，是否合法由纯
+  验证层按字段语义判断。ROS 原始编码使用“秒向负无穷取整、`nanosec` 保持
+  `[0, 1e9)`”的规范形式，例如 `-0.5 s` 表示为 `sec=-1, nanosec=500000000`。
+- `start_time` 的时钟域由 `CycleClock::scheduled_domain` 提供；当前 ROS 封装
+  固定为 ROS time。纯层不自行读取系统时钟，非 ROS 调用方直接以该域内的纳秒值构造。
+- 非 ROS 调用方不得分别填写 `sec/nanosec` 与 `nanoseconds`，必须通过第 4 步
+  提供的构造入口建立时间值：
+  - 由唯一权威纳秒值构造：`from_nanoseconds(ns, kind)`；绝对时间拒绝负值，
+    时长允许负值，构造器负责生成一致的 `sec/nanosec` 并置 `valid=true`。
+  - 由原始编码构造：`from_parts(sec, nanosec, kind)`；供 ROS 转换与错误注入，
+    检查 `nanosec` 范围、绝对时间非负和 int64 溢出，失败时保留原始编码并置
+    `valid=false`。
+  - 具体函数名和返回类型在第四步第一个提交中确定；本契约固定上述语义。
+- 纯值 → ROS 反向转换：`valid=true` 时**必须**由 `nanoseconds` 生成 ROS
+  `sec/nanosec`，忽略纯值中保留的原始编码；`valid=false` 时原样写回原始编码，
+  保证错误仍可定位。`valid=true` 但绝对时间 `nanoseconds < 0` 属于构造违约，
+  转换必须拒绝而不是生成负 stamp。
+- 边界值（0、`1e9-1`、负时长、int32 秒上限、int64 溢出）和构造/转换等价测试
+  在第四步第一个提交中补齐；本步只冻结语义。
 
 转换规则：
 
 - ROS 封装把消息字段逐一转换；**不得丢弃** `effort`、加速度或无法识别的字段。
   是否支持由核心校验并给出原因，不能在转换时静默删除。
-- 时间字段同时保留原始 `header.stamp` 语义和纯数值 `start_time_ns`；负时间戳在核心拒绝。
+- 时间字段按上述规则转换；原始编码始终保留，`valid` 如实反映编码是否合法。
 - 关节名原样传入；重排、首点过渡、末速度、三次/五次插补和段内极值检查仍在核心完成。
 - 目标路径/目标容差保留原始数值，核心再按关节生成有效容差快照。
 

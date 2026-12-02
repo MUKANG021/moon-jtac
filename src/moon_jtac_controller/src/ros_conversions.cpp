@@ -62,6 +62,49 @@ void keep_first_error(
   target.field = field;
   target.point = point;
 }
+
+/// 纯时间值 → ROS 原始编码。valid=true 时以 nanoseconds 为唯一来源；
+/// valid=false 时原样写回原始编码，保证错误可定位和消息可往返。
+bool trajectory_time_to_ros_parts(
+  const TrajectoryTime & time, TrajectoryTimeKind kind, std::int32_t & sec,
+  std::uint32_t & nanosec, ConversionError & error, const std::string & field,
+  std::size_t point)
+{
+  if (!time.valid)
+  {
+    sec = time.sec;
+    nanosec = time.nanosec;
+    return true;
+  }
+  if (kind == TrajectoryTimeKind::Absolute && time.nanoseconds < 0)
+  {
+    error.code = ConversionErrorCode::NegativeTime;
+    error.field = field;
+    error.point = point;
+    error.detail = "有效绝对时间的 nanoseconds 不能为负";
+    return false;
+  }
+  std::int64_t seconds = time.nanoseconds / kTrajectoryNanosecondsPerSecond;
+  std::int64_t remainder = time.nanoseconds % kTrajectoryNanosecondsPerSecond;
+  if (remainder < 0)
+  {
+    remainder += kTrajectoryNanosecondsPerSecond;
+    --seconds;
+  }
+  if (
+    seconds < std::numeric_limits<std::int32_t>::min() ||
+    seconds > std::numeric_limits<std::int32_t>::max())
+  {
+    error.code = ConversionErrorCode::Overflow;
+    error.field = field;
+    error.point = point;
+    error.detail = "时间秒数超出 int32 范围";
+    return false;
+  }
+  sec = static_cast<std::int32_t>(seconds);
+  nanosec = static_cast<std::uint32_t>(remainder);
+  return true;
+}
 }  // namespace
 
 bool time_to_nanoseconds(
@@ -115,6 +158,62 @@ bool duration_to_nanoseconds(
   return true;
 }
 
+bool convert_trajectory_points(
+  const trajectory_msgs::msg::JointTrajectory & trajectory,
+  TrajectoryRequest & request, ConversionError & error)
+{
+  bool ok = true;
+  request.joint_names = trajectory.joint_names;
+  request.frame_id = trajectory.header.frame_id;
+  request.points.clear();
+  request.points.reserve(trajectory.points.size());
+  for (std::size_t index = 0; index < trajectory.points.size(); ++index)
+  {
+    const auto & point = trajectory.points[index];
+    TrajectoryPoint converted;
+    converted.positions = point.positions;
+    converted.velocities = point.velocities;
+    converted.accelerations = point.accelerations;
+    converted.efforts = point.effort;
+    converted.positions_provided = !point.positions.empty();
+    converted.velocities_provided = !point.velocities.empty();
+    converted.accelerations_provided = !point.accelerations.empty();
+    converted.effort_provided = !point.effort.empty();
+
+    const auto & time = point.time_from_start;
+    converted.time_from_start.sec = time.sec;
+    converted.time_from_start.nanosec = time.nanosec;
+    ConversionError local;
+    std::int64_t nanoseconds = 0;
+    if (duration_to_nanoseconds(time, nanoseconds, local))
+    {
+      converted.time_from_start.valid = true;
+      converted.time_from_start.nanoseconds = nanoseconds;
+    } else
+    {
+      ok = false;
+      converted.time_from_start.valid = false;
+      keep_first_error(
+        error, local,
+        "trajectory.points[" + std::to_string(index) + "].time_from_start",
+        index);
+    }
+    request.points.push_back(std::move(converted));
+  }
+  return ok;
+}
+
+bool trajectory_request_from_ros(
+  const trajectory_msgs::msg::JointTrajectory & trajectory,
+  std::uint64_t request_sequence, TrajectoryRequest & request,
+  ConversionError & error)
+{
+  error = ConversionError{};
+  request = TrajectoryRequest{};
+  request.request_sequence = request_sequence;
+  return convert_trajectory_points(trajectory, request, error);
+}
+
 bool trajectory_request_from_ros(
   const control_msgs::action::FollowJointTrajectory::Goal & goal,
   std::uint64_t request_sequence, TrajectoryRequest & request,
@@ -164,39 +263,9 @@ bool trajectory_request_from_ros(
     }
   }
 
-  request.points.reserve(goal.trajectory.points.size());
-  for (std::size_t index = 0; index < goal.trajectory.points.size(); ++index)
+  if (!convert_trajectory_points(goal.trajectory, request, error))
   {
-    const auto & point = goal.trajectory.points[index];
-    TrajectoryPoint converted;
-    converted.positions = point.positions;
-    converted.velocities = point.velocities;
-    converted.accelerations = point.accelerations;
-    converted.efforts = point.effort;
-    converted.positions_provided = !point.positions.empty();
-    converted.velocities_provided = !point.velocities.empty();
-    converted.accelerations_provided = !point.accelerations.empty();
-    converted.effort_provided = !point.effort.empty();
-
-    const auto & time = point.time_from_start;
-    converted.time_from_start.sec = time.sec;
-    converted.time_from_start.nanosec = time.nanosec;
-    ConversionError local;
-    std::int64_t nanoseconds = 0;
-    if (duration_to_nanoseconds(time, nanoseconds, local))
-    {
-      converted.time_from_start.valid = true;
-      converted.time_from_start.nanoseconds = nanoseconds;
-    } else
-    {
-      ok = false;
-      converted.time_from_start.valid = false;
-      keep_first_error(
-        error, local,
-        "trajectory.points[" + std::to_string(index) + "].time_from_start",
-        index);
-    }
-    request.points.push_back(std::move(converted));
+    ok = false;
   }
 
   request.path_tolerance.reserve(goal.path_tolerance.size());
@@ -212,25 +281,40 @@ bool trajectory_request_from_ros(
   return ok;
 }
 
-void trajectory_request_to_ros(
+bool trajectory_request_to_ros(
   const TrajectoryRequest & request,
-  control_msgs::action::FollowJointTrajectory::Goal & goal)
+  control_msgs::action::FollowJointTrajectory::Goal & goal,
+  ConversionError & error)
 {
+  error = ConversionError{};
   goal = control_msgs::action::FollowJointTrajectory::Goal{};
-  goal.trajectory.header.stamp.sec = request.start_time.sec;
-  goal.trajectory.header.stamp.nanosec = request.start_time.nanosec;
+  if (!trajectory_time_to_ros_parts(
+      request.start_time, TrajectoryTimeKind::Absolute,
+      goal.trajectory.header.stamp.sec, goal.trajectory.header.stamp.nanosec,
+      error, "trajectory.header.stamp", ConversionError::kNoPoint))
+  {
+    return false;
+  }
   goal.trajectory.header.frame_id = request.frame_id;
   goal.trajectory.joint_names = request.joint_names;
   goal.trajectory.points.reserve(request.points.size());
-  for (const auto & point : request.points)
+  for (std::size_t index = 0; index < request.points.size(); ++index)
   {
+    const auto & point = request.points[index];
     trajectory_msgs::msg::JointTrajectoryPoint converted;
     converted.positions = point.positions;
     converted.velocities = point.velocities;
     converted.accelerations = point.accelerations;
     converted.effort = point.efforts;
-    converted.time_from_start.sec = point.time_from_start.sec;
-    converted.time_from_start.nanosec = point.time_from_start.nanosec;
+    const std::string field =
+      "trajectory.points[" + std::to_string(index) + "].time_from_start";
+    if (!trajectory_time_to_ros_parts(
+        point.time_from_start, TrajectoryTimeKind::Duration,
+        converted.time_from_start.sec, converted.time_from_start.nanosec,
+        error, field, index))
+    {
+      return false;
+    }
     goal.trajectory.points.push_back(std::move(converted));
   }
   goal.path_tolerance.reserve(request.path_tolerance.size());
@@ -243,8 +327,10 @@ void trajectory_request_to_ros(
   {
     goal.goal_tolerance.push_back(joint_tolerance_to_ros(tolerance));
   }
-  goal.goal_time_tolerance.sec = request.goal_time_tolerance.sec;
-  goal.goal_time_tolerance.nanosec = request.goal_time_tolerance.nanosec;
+  return trajectory_time_to_ros_parts(
+    request.goal_time_tolerance, TrajectoryTimeKind::Duration,
+    goal.goal_time_tolerance.sec, goal.goal_time_tolerance.nanosec,
+    error, "goal_time_tolerance", ConversionError::kNoPoint);
 }
 
 admittance_controller::JointCommand joint_command_from_ros(

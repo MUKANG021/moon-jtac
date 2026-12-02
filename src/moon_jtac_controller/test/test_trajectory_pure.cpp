@@ -12,24 +12,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// 轨迹层纯数值测试：不初始化 rclcpp、不创建节点、不使用等待。
-
-#include "moon_jtac_controller/configuration_record.hpp"
-#include "moon_jtac_controller/external_transform_buffer.hpp"
-#include "moon_jtac_controller/goal_context.hpp"
-#include "moon_jtac_controller/feedback_snapshot.hpp"
-#include "moon_jtac_controller/goal_ledger.hpp"
-#include "moon_jtac_controller/parameter_snapshot.hpp"
-#include "moon_jtac_controller/result_mapping.hpp"
-#include "moon_jtac_controller/trajectory_sampler.hpp"
-#include "moon_jtac_controller/trajectory_tolerances.hpp"
-#include "moon_jtac_controller/trajectory_validator.hpp"
-#include "moon_jtac_controller/triple_buffer.hpp"
-
-#include "admittance_controller/brake_feasibility.hpp"
-#include "admittance_controller/execution_state_machine.hpp"
-#include "joint_trajectory_controller/trajectory.hpp"
-#include "rclcpp/time.hpp"
+// 纯轨迹/容差/账本数值测试：不包含任何 ROS 头，不初始化 rclcpp，
+// 不链接 joint_trajectory_controller。
 
 #include <algorithm>
 #include <array>
@@ -42,6 +26,18 @@
 
 #include "gtest/gtest.h"
 
+#include "admittance_controller/brake_feasibility.hpp"
+#include "admittance_controller/execution_state_machine.hpp"
+#include "moon_jtac_controller/configuration_record.hpp"
+#include "moon_jtac_controller/feedback_snapshot.hpp"
+#include "moon_jtac_controller/goal_context.hpp"
+#include "moon_jtac_controller/goal_ledger.hpp"
+#include "moon_jtac_controller/parameter_snapshot.hpp"
+#include "moon_jtac_controller/trajectory_sampler.hpp"
+#include "moon_jtac_controller/trajectory_tolerances.hpp"
+#include "moon_jtac_controller/trajectory_validator.hpp"
+#include "moon_jtac_controller/triple_buffer.hpp"
+
 namespace
 {
 using moon_jtac_controller::GoalContext;
@@ -51,9 +47,14 @@ using moon_jtac_controller::GoalPhase;
 using moon_jtac_controller::evaluate_polynomial;
 using moon_jtac_controller::InterpolationType;
 using moon_jtac_controller::JointLimits;
+using moon_jtac_controller::JointToleranceRequest;
+using moon_jtac_controller::make_trajectory_time_from_nanoseconds;
 using moon_jtac_controller::PreparedTrajectory;
+using moon_jtac_controller::TrajectoryPoint;
+using moon_jtac_controller::TrajectoryRequest;
 using moon_jtac_controller::TrajectorySampler;
 using moon_jtac_controller::TrajectoryStartState;
+using moon_jtac_controller::TrajectoryTimeKind;
 using moon_jtac_controller::TrajectoryValidationError;
 using moon_jtac_controller::TrajectoryValidator;
 using moon_jtac_controller::build_tolerance_snapshot;
@@ -65,23 +66,79 @@ using moon_jtac_controller::ToleranceDefaults;
 using moon_jtac_controller::ToleranceSource;
 using moon_jtac_controller::TrajectoryToleranceSnapshot;
 
-trajectory_msgs::msg::JointTrajectory make_trajectory()
+/// 纯层轨迹输入：对应 TrajectoryRequest 的 joint_names + points 两个字段。
+struct TestTrajectory
 {
-  trajectory_msgs::msg::JointTrajectory trajectory;
+  std::vector<std::string> joint_names;
+  std::vector<TrajectoryPoint> points;
+};
+
+struct TripleSample
+{
+  uint64_t sequence = 0;
+  double first = 0.0;
+  double second = 0.0;
+};
+
+/// 测试辅助：同时支持轨迹部分和完整纯请求，避免每个用例重复拆字段。
+struct PureTestValidator
+{
+  TrajectoryValidator inner;
+
+  bool validate(
+    const TestTrajectory & trajectory, const std::vector<std::string> & configured_joints,
+    const JointLimits & limits, PreparedTrajectory & prepared,
+    TrajectoryValidationError & error, const TrajectoryStartState * start = nullptr) const
+  {
+    return inner.validate(
+      trajectory.joint_names, trajectory.points, configured_joints, limits, prepared,
+      error, start);
+  }
+
+  bool validate(
+    const TrajectoryRequest & request, const std::vector<std::string> & configured_joints,
+    const JointLimits & limits, PreparedTrajectory & prepared,
+    TrajectoryValidationError & error, const TrajectoryStartState * start = nullptr) const
+  {
+    return inner.validate(request, configured_joints, limits, prepared, error, start);
+  }
+};
+
+void set_time(TrajectoryPoint & point, double seconds)
+{
+  const int64_t nanoseconds =
+    static_cast<int64_t>(std::llround(seconds * 1e9));
+  moon_jtac_controller::make_trajectory_time_from_nanoseconds(
+    nanoseconds, TrajectoryTimeKind::Duration, point.time_from_start);
+}
+
+TestTrajectory make_trajectory()
+{
+  TestTrajectory trajectory;
   trajectory.joint_names = {"joint_b", "joint_a"};
   auto point = [](double time, double a, double b, double va, double vb) {
-      trajectory_msgs::msg::JointTrajectoryPoint value;
-      value.time_from_start.sec = static_cast<int32_t>(time);
-      value.time_from_start.nanosec =
-        static_cast<uint32_t>((time - std::floor(time)) * 1e9);
+      TrajectoryPoint value;
+      value.time_from_start = moon_jtac_controller::TrajectoryTime{};
+      set_time(value, time);
       value.positions = {b, a};  // 输入顺序为 joint_b, joint_a
       value.velocities = {vb, va};
+      value.positions_provided = true;
+      value.velocities_provided = true;
       return value;
     };
   trajectory.points.push_back(point(0.0, 0.1, 0.2, 0.0, 0.0));
   trajectory.points.push_back(point(1.0, 0.5, 0.6, 0.4, 0.4));
   trajectory.points.push_back(point(2.0, 0.9, 1.0, 0.0, 0.0));
   return trajectory;
+}
+
+TrajectoryRequest make_request()
+{
+  TestTrajectory trajectory = make_trajectory();
+  TrajectoryRequest request;
+  request.joint_names = std::move(trajectory.joint_names);
+  request.points = std::move(trajectory.points);
+  return request;
 }
 
 JointLimits make_limits()
@@ -95,29 +152,30 @@ JointLimits make_limits()
 }
 }  // namespace
 
+
 TEST(PerformanceTest, large_goal_validation_time_is_measured)
 {
   // 5000 点、50 s、两关节，用于测量非实时准备成本；不创建 ROS 节点。
-  trajectory_msgs::msg::JointTrajectory trajectory;
+  TestTrajectory trajectory;
   trajectory.joint_names = {"joint_a", "joint_b"};
   constexpr int kPointCount = 5000;
   constexpr double kDuration = 50.0;
   for (int index = 0; index < kPointCount; ++index)
   {
-    trajectory_msgs::msg::JointTrajectoryPoint point;
+    TrajectoryPoint point;
+    point.positions_provided = true;
+    point.velocities_provided = true;
     const double fraction = static_cast<double>(index) / (kPointCount - 1);
     point.positions = {0.1 + 0.8 * fraction, 0.2 + 0.6 * fraction};
     const bool endpoint = index == 0 || index == kPointCount - 1;
     point.velocities = {endpoint ? 0.0 : 0.8 / kDuration,
                         endpoint ? 0.0 : 0.6 / kDuration};
     const double seconds = fraction * kDuration;
-    point.time_from_start.sec = static_cast<int32_t>(seconds);
-    point.time_from_start.nanosec = static_cast<uint32_t>(
-      (seconds - static_cast<double>(point.time_from_start.sec)) * 1e9);
+    set_time(point, seconds);
     trajectory.points.push_back(point);
   }
 
-  TrajectoryValidator validator;
+  PureTestValidator validator;
   PreparedTrajectory prepared;
   TrajectoryValidationError error;
   // 只测准备耗时；放宽加速度上限，避免 5000 点线性速度剖面的端点插值
@@ -138,10 +196,11 @@ TEST(PerformanceTest, large_goal_validation_time_is_measured)
   EXPECT_EQ(prepared.size(), static_cast<size_t>(kPointCount));
 }
 
+
 TEST(PerformanceTest, sampling_cost_per_cycle_is_measured)
 {
-  trajectory_msgs::msg::JointTrajectory trajectory = make_trajectory();
-  TrajectoryValidator validator;
+  TestTrajectory trajectory = make_trajectory();
+  PureTestValidator validator;
   PreparedTrajectory prepared;
   TrajectoryValidationError error;
   ASSERT_TRUE(validator.validate(
@@ -180,9 +239,10 @@ TEST(PerformanceTest, sampling_cost_per_cycle_is_measured)
   EXPECT_LT(max_s, 0.01);
 }
 
+
 TEST(TrajectoryValidatorTest, reorders_joints_and_prepares_immutable_trajectory)
 {
-  TrajectoryValidator validator;
+  PureTestValidator validator;
   PreparedTrajectory prepared;
   TrajectoryValidationError error;
   ASSERT_TRUE(validator.validate(
@@ -194,9 +254,10 @@ TEST(TrajectoryValidatorTest, reorders_joints_and_prepares_immutable_trajectory)
   EXPECT_DOUBLE_EQ(prepared.duration(), 2.0);
 }
 
+
 TEST(TrajectoryValidatorTest, rejects_missing_duplicate_and_unknown_joints)
 {
-  TrajectoryValidator validator;
+  PureTestValidator validator;
   PreparedTrajectory prepared;
   TrajectoryValidationError error;
 
@@ -217,15 +278,15 @@ TEST(TrajectoryValidatorTest, rejects_missing_duplicate_and_unknown_joints)
     unknown, {"joint_a", "joint_b"}, make_limits(), prepared, error));
 }
 
+
 TEST(TrajectoryValidatorTest, rejects_time_order_and_limit_violations)
 {
-  TrajectoryValidator validator;
+  PureTestValidator validator;
   PreparedTrajectory prepared;
   TrajectoryValidationError error;
 
   auto bad_time = make_trajectory();
-  bad_time.points[1].time_from_start.sec = 0;
-  bad_time.points[1].time_from_start.nanosec = 0;
+  set_time(bad_time.points[1], 0.0);
   EXPECT_FALSE(validator.validate(
     bad_time, {"joint_a", "joint_b"}, make_limits(), prepared, error));
   EXPECT_EQ(error.point, 1u);
@@ -258,9 +319,10 @@ TEST(TrajectoryValidatorTest, rejects_time_order_and_limit_violations)
   EXPECT_NE(error.field.find("positions"), std::string::npos);
 }
 
+
 TEST(TrajectoryValidatorTest, rejects_unbounded_point_count_and_duration)
 {
-  TrajectoryValidator validator;
+  PureTestValidator validator;
   PreparedTrajectory prepared;
   TrajectoryValidationError error;
   auto limits = make_limits();
@@ -278,14 +340,16 @@ TEST(TrajectoryValidatorTest, rejects_unbounded_point_count_and_duration)
   EXPECT_EQ(error.field, "trajectory.duration");
 }
 
+
 TEST(TrajectoryValidatorTest, rejects_effort_and_inconsistent_derivative_fields)
 {
-  TrajectoryValidator validator;
+  PureTestValidator validator;
   PreparedTrajectory prepared;
   TrajectoryValidationError error;
 
   auto effort = make_trajectory();
-  effort.points[1].effort = {0.1, 0.2};
+  effort.points[1].efforts = {0.1, 0.2};
+  effort.points[1].effort_provided = true;
   EXPECT_FALSE(validator.validate(
     effort, {"joint_a", "joint_b"}, make_limits(), prepared, error));
   EXPECT_EQ(error.point, 1u);
@@ -295,6 +359,7 @@ TEST(TrajectoryValidatorTest, rejects_effort_and_inconsistent_derivative_fields)
   for (auto & point : position_only.points)
   {
     point.velocities.clear();
+    point.velocities_provided = false;
   }
   EXPECT_FALSE(validator.validate(
     position_only, {"joint_a", "joint_b"}, make_limits(), prepared, error));
@@ -305,7 +370,9 @@ TEST(TrajectoryValidatorTest, rejects_effort_and_inconsistent_derivative_fields)
   for (auto & point : acceleration_without_velocity.points)
   {
     point.velocities.clear();
+    point.velocities_provided = false;
     point.accelerations = {0.0, 0.0};
+    point.accelerations_provided = true;
   }
   EXPECT_FALSE(validator.validate(
     acceleration_without_velocity, {"joint_a", "joint_b"}, make_limits(), prepared,
@@ -315,16 +382,19 @@ TEST(TrajectoryValidatorTest, rejects_effort_and_inconsistent_derivative_fields)
 
   auto acceleration_format = make_trajectory();
   acceleration_format.points[0].accelerations = {0.1, 0.1};
+  acceleration_format.points[0].accelerations_provided = true;
   acceleration_format.points[1].accelerations = {0.1, 0.1};
+  acceleration_format.points[1].accelerations_provided = true;
   EXPECT_FALSE(validator.validate(
     acceleration_format, {"joint_a", "joint_b"}, make_limits(), prepared, error));
   EXPECT_EQ(error.point, 2u);
   EXPECT_NE(error.field.find("accelerations"), std::string::npos);
 }
 
+
 TEST(TrajectoryValidatorTest, locates_non_finite_values_and_bad_timestamps)
 {
-  TrajectoryValidator validator;
+  PureTestValidator validator;
   PreparedTrajectory prepared;
   TrajectoryValidationError error;
 
@@ -341,15 +411,14 @@ TEST(TrajectoryValidatorTest, locates_non_finite_values_and_bad_timestamps)
   EXPECT_EQ(error.field, "trajectory.points[1].velocities");
 
   auto negative_time = make_trajectory();
-  negative_time.points[0].time_from_start.sec = -1;
-  negative_time.points[0].time_from_start.nanosec = 0;
+  set_time(negative_time.points[0], -1.0);
   EXPECT_FALSE(validator.validate(
     negative_time, {"joint_a", "joint_b"}, make_limits(), prepared, error));
   EXPECT_EQ(error.point, 0u);
   EXPECT_NE(error.field.find("time_from_start"), std::string::npos);
 
   auto bad_nanosec = make_trajectory();
-  bad_nanosec.points[1].time_from_start.nanosec = 1000000000;
+  bad_nanosec.points[1].time_from_start.valid = false;
   EXPECT_FALSE(validator.validate(
     bad_nanosec, {"joint_a", "joint_b"}, make_limits(), prepared, error));
   EXPECT_EQ(error.point, 1u);
@@ -358,19 +427,21 @@ TEST(TrajectoryValidatorTest, locates_non_finite_values_and_bad_timestamps)
 
 TEST(TrajectoryValidatorTest, rejects_cubic_interior_position_excursion)
 {
-  TrajectoryValidator validator;
+  PureTestValidator validator;
   PreparedTrajectory prepared;
   TrajectoryValidationError error;
-  trajectory_msgs::msg::JointTrajectory trajectory;
+  TestTrajectory trajectory;
   trajectory.joint_names = {"joint_a"};
-  trajectory_msgs::msg::JointTrajectoryPoint point;
+  TrajectoryPoint point;
+  point.positions_provided = true;
+  point.velocities_provided = true;
   point.positions = {0.0};
   point.velocities = {0.5};
-  point.time_from_start.sec = 0;
+  set_time(point, 0.0);
   trajectory.points.push_back(point);
   point.positions = {0.1};
   point.velocities = {0.5};
-  point.time_from_start.sec = 1;
+  set_time(point, 1.0);
   trajectory.points.push_back(point);
 
   JointLimits limits;
@@ -387,9 +458,10 @@ TEST(TrajectoryValidatorTest, rejects_cubic_interior_position_excursion)
   EXPECT_NE(error.field.find("trajectory.segments[0].positions"), std::string::npos);
 }
 
+
 TEST(TrajectoryValidatorTest, checks_cubic_interior_velocity_extreme)
 {
-  TrajectoryValidator validator;
+  PureTestValidator validator;
   PreparedTrajectory prepared;
   TrajectoryValidationError error;
   auto limits = make_limits();
@@ -407,16 +479,16 @@ TEST(TrajectoryValidatorTest, checks_cubic_interior_velocity_extreme)
   EXPECT_NE(error.field.find("trajectory.segments[0].velocities"), std::string::npos);
 }
 
+
 TEST(TrajectoryValidatorTest, validates_tolerances_and_goal_time)
 {
-  TrajectoryValidator validator;
+  PureTestValidator validator;
   PreparedTrajectory prepared;
   TrajectoryValidationError error;
-  TrajectoryValidator::Goal goal;
-  goal.trajectory = make_trajectory();
+  TrajectoryRequest goal = make_request();
 
-  control_msgs::msg::JointTolerance tolerance;
-  tolerance.name = "joint_a";
+  JointToleranceRequest tolerance;
+  tolerance.joint = "joint_a";
   tolerance.position = -1.0;  // 取消该项容差，合法
   tolerance.velocity = 0.0;   // 使用默认值，合法
   tolerance.acceleration = -1.0;  // 第一版没有加速度反馈，只能关闭
@@ -424,13 +496,13 @@ TEST(TrajectoryValidatorTest, validates_tolerances_and_goal_time)
   ASSERT_TRUE(validator.validate(
     goal, {"joint_a", "joint_b"}, make_limits(), prepared, error)) << error.format();
 
-  goal.path_tolerance[0].name = "joint_c";
+  goal.path_tolerance[0].joint = "joint_c";
   EXPECT_FALSE(validator.validate(
     goal, {"joint_a", "joint_b"}, make_limits(), prepared, error));
   EXPECT_EQ(error.field, "goal.path_tolerance[0].name");
   EXPECT_EQ(error.joint, "joint_c");
 
-  goal.path_tolerance[0].name = "joint_a";
+  goal.path_tolerance[0].joint = "joint_a";
   goal.path_tolerance.push_back(tolerance);
   EXPECT_FALSE(validator.validate(
     goal, {"joint_a", "joint_b"}, make_limits(), prepared, error));
@@ -450,15 +522,17 @@ TEST(TrajectoryValidatorTest, validates_tolerances_and_goal_time)
   EXPECT_EQ(error.field, "goal.path_tolerance[0].position");
 
   goal.path_tolerance.clear();
-  goal.goal_time_tolerance.sec = -1;
+  static_cast<void>(moon_jtac_controller::make_trajectory_time_from_nanoseconds(
+    -1000000000, TrajectoryTimeKind::Duration, goal.goal_time_tolerance));
   EXPECT_FALSE(validator.validate(
     goal, {"joint_a", "joint_b"}, make_limits(), prepared, error));
   EXPECT_EQ(error.field, "goal.goal_time_tolerance");
 }
 
+
 TEST(TrajectorySamplerTest, samples_start_middle_and_end)
 {
-  TrajectoryValidator validator;
+  PureTestValidator validator;
   PreparedTrajectory prepared;
   TrajectoryValidationError error;
   ASSERT_TRUE(validator.validate(
@@ -484,9 +558,10 @@ TEST(TrajectorySamplerTest, samples_start_middle_and_end)
   EXPECT_DOUBLE_EQ(beyond.position[0], 0.9);
 }
 
+
 TEST(TrajectorySamplerTest, sample_into_matches_precomputed_segment_and_reuses_buffers)
 {
-  TrajectoryValidator validator;
+  PureTestValidator validator;
   PreparedTrajectory prepared;
   TrajectoryValidationError error;
   ASSERT_TRUE(validator.validate(
@@ -527,13 +602,16 @@ TEST(TrajectorySamplerTest, sample_into_matches_precomputed_segment_and_reuses_b
 
 TEST(TrajectoryValidatorTest, builds_quintic_segments_and_reconstructs_endpoints)
 {
-  TrajectoryValidator validator;
+  PureTestValidator validator;
   PreparedTrajectory prepared;
   TrajectoryValidationError error;
   auto trajectory = make_trajectory();
   trajectory.points[0].accelerations = {0.0, 0.0};
+  trajectory.points[0].accelerations_provided = true;
   trajectory.points[1].accelerations = {0.2, 0.2};
+  trajectory.points[1].accelerations_provided = true;
   trajectory.points[2].accelerations = {0.0, 0.0};
+  trajectory.points[2].accelerations_provided = true;
 
   ASSERT_TRUE(validator.validate(
     trajectory, {"joint_a", "joint_b"}, make_limits(), prepared, error)) << error.format();
@@ -568,9 +646,10 @@ TEST(TrajectoryValidatorTest, builds_quintic_segments_and_reconstructs_endpoints
   }
 }
 
+
 TEST(TrajectorySamplerTest, cubic_endpoint_acceleration_comes_from_polynomial)
 {
-  TrajectoryValidator validator;
+  PureTestValidator validator;
   PreparedTrajectory prepared;
   TrajectoryValidationError error;
   ASSERT_TRUE(validator.validate(
@@ -596,9 +675,10 @@ TEST(TrajectorySamplerTest, cubic_endpoint_acceleration_comes_from_polynomial)
   EXPECT_EQ(again.acceleration, at_waypoint.acceleration);
 }
 
+
 TEST(TrajectoryValidatorTest, rejects_nonzero_terminal_velocity)
 {
-  TrajectoryValidator validator;
+  PureTestValidator validator;
   PreparedTrajectory prepared;
   TrajectoryValidationError error;
 
@@ -620,12 +700,14 @@ TEST(TrajectoryValidatorTest, rejects_nonzero_terminal_velocity)
     << error.format();
 
   // 单点保持使用同一阈值，而不是悄悄把非零速度截断为零。
-  trajectory_msgs::msg::JointTrajectory single;
+  TestTrajectory single;
   single.joint_names = {"joint_a", "joint_b"};
-  trajectory_msgs::msg::JointTrajectoryPoint point;
+  TrajectoryPoint point;
+  point.positions_provided = true;
+  point.velocities_provided = true;
   point.positions = {0.1, 0.2};
   point.velocities = {5e-4, 0.0};
-  point.time_from_start.sec = 0;
+  set_time(point, 0.0);
   single.points.push_back(point);
   EXPECT_TRUE(validator.validate(
     single, {"joint_a", "joint_b"}, make_limits(), prepared, error))
@@ -635,17 +717,20 @@ TEST(TrajectoryValidatorTest, rejects_nonzero_terminal_velocity)
     single, {"joint_a", "joint_b"}, make_limits(), prepared, error));
 }
 
+
 TEST(TrajectoryValidatorTest, single_point_is_hold_and_rejects_nonzero_derivatives)
 {
-  TrajectoryValidator validator;
+  PureTestValidator validator;
   PreparedTrajectory prepared;
   TrajectoryValidationError error;
-  trajectory_msgs::msg::JointTrajectory trajectory;
+  TestTrajectory trajectory;
   trajectory.joint_names = {"joint_a", "joint_b"};
-  trajectory_msgs::msg::JointTrajectoryPoint point;
+  TrajectoryPoint point;
+  point.positions_provided = true;
+  point.velocities_provided = true;
   point.positions = {0.1, 0.2};
   point.velocities = {0.0, 0.0};
-  point.time_from_start.sec = 0;
+  set_time(point, 0.0);
   trajectory.points.push_back(point);
 
   ASSERT_TRUE(validator.validate(
@@ -666,30 +751,32 @@ TEST(TrajectoryValidatorTest, single_point_is_hold_and_rejects_nonzero_derivativ
   EXPECT_EQ(error.point, 0u);
 }
 
+
 TEST(TrajectoryValidatorTest, delayed_first_point_requires_start_snapshot)
 {
-  TrajectoryValidator validator;
+  PureTestValidator validator;
   PreparedTrajectory prepared;
   TrajectoryValidationError error;
   auto trajectory = make_trajectory();
-  trajectory.points[0].time_from_start.sec = 1;
-  trajectory.points[1].time_from_start.sec = 2;
-  trajectory.points[2].time_from_start.sec = 3;
+  set_time(trajectory.points[0], 1.0);
+  set_time(trajectory.points[1], 2.0);
+  set_time(trajectory.points[2], 3.0);
 
   EXPECT_FALSE(validator.validate(
     trajectory, {"joint_a", "joint_b"}, make_limits(), prepared, error));
   EXPECT_EQ(error.field, "start.position");
 }
 
+
 TEST(TrajectoryValidatorTest, builds_explicit_transition_to_delayed_first_point)
 {
-  TrajectoryValidator validator;
+  PureTestValidator validator;
   PreparedTrajectory prepared;
   TrajectoryValidationError error;
   auto trajectory = make_trajectory();
-  trajectory.points[0].time_from_start.sec = 1;
-  trajectory.points[1].time_from_start.sec = 2;
-  trajectory.points[2].time_from_start.sec = 3;
+  set_time(trajectory.points[0], 1.0);
+  set_time(trajectory.points[1], 2.0);
+  set_time(trajectory.points[2], 3.0);
 
   TrajectoryStartState start;
   start.position = {0.05, 0.1};
@@ -714,9 +801,10 @@ TEST(TrajectoryValidatorTest, builds_explicit_transition_to_delayed_first_point)
   EXPECT_NEAR(at_first.position[1], 0.2, 1e-12);
 }
 
+
 TEST(TrajectoryValidatorTest, rejects_first_point_discontinuous_with_start)
 {
-  TrajectoryValidator validator;
+  PureTestValidator validator;
   PreparedTrajectory prepared;
   TrajectoryValidationError error;
   TrajectoryStartState start;
@@ -737,95 +825,23 @@ TEST(TrajectoryValidatorTest, rejects_first_point_discontinuous_with_start)
 }
 
 
-TEST(JtcReferenceTest, cubic_and_quintic_match_installed_jtc_2_54_1)
-{
-  for (const bool quintic : {false, true})
-  {
-    trajectory_msgs::msg::JointTrajectory trajectory;
-    trajectory.joint_names = {"joint_a"};
-    trajectory_msgs::msg::JointTrajectoryPoint point;
-    point.positions = {0.1};
-    point.velocities = {0.2};
-    point.time_from_start.sec = 0;
-    if (quintic)
-    {
-      point.accelerations = {0.1};
-    }
-    trajectory.points.push_back(point);
-    point.positions = {0.5};
-    point.velocities = {0.3};
-    point.time_from_start.sec = 1;
-    if (quintic)
-    {
-      point.accelerations = {-0.1};
-    }
-    trajectory.points.push_back(point);
-
-    TrajectoryValidator validator;
-    PreparedTrajectory prepared;
-    TrajectoryValidationError error;
-    // 本用例只比较插值公式，刻意使用 JTC 参考中的非零末速度；
-    // 因此显式放宽末端速度接收阈值（真实目标默认会被拒绝）。
-    JointLimits comparison_limits;
-    comparison_limits.endpoint_velocity_tolerance = 0.5;
-    ASSERT_TRUE(validator.validate(
-      trajectory, {"joint_a"}, comparison_limits, prepared, error)) << error.format();
-    EXPECT_EQ(
-      prepared.interpolation(),
-      quintic ? InterpolationType::Quintic : InterpolationType::Cubic);
-
-    joint_trajectory_controller::Trajectory jtc;
-    trajectory_msgs::msg::JointTrajectoryPoint start;
-    start.positions = {0.1};
-    start.velocities = {0.2};
-    trajectory_msgs::msg::JointTrajectoryPoint end;
-    end.positions = {0.5};
-    end.velocities = {0.3};
-    if (quintic)
-    {
-      start.accelerations = {0.1};
-      end.accelerations = {-0.1};
-    }
-    const rclcpp::Time time_a(0);
-    const rclcpp::Time time_b(1000000000LL);
-
-    TrajectorySampler sampler;
-    for (const double sample_time : {0.0, 0.25, 0.5, 0.75, 1.0})
-    {
-      trajectory_msgs::msg::JointTrajectoryPoint expected;
-      jtc.interpolate_between_points(
-        time_a, start, time_b, end,
-        rclcpp::Time(static_cast<int64_t>(sample_time * 1e9)), expected);
-      const auto actual = sampler.sample(prepared, sample_time);
-
-      ASSERT_EQ(expected.positions.size(), 1u);
-      ASSERT_EQ(expected.velocities.size(), 1u);
-      EXPECT_NEAR(actual.position[0], expected.positions[0], 1e-12);
-      EXPECT_NEAR(actual.velocity[0], expected.velocities[0], 1e-12);
-      if (expected.accelerations.size() == 1u)
-      {
-        EXPECT_NEAR(actual.acceleration[0], expected.accelerations[0], 1e-12);
-      }
-    }
-  }
-}
-
-
 TEST(TrajectoryValidatorTest, preserves_unwrapped_continuous_motion)
 {
-  TrajectoryValidator validator;
+  PureTestValidator validator;
   PreparedTrajectory prepared;
   TrajectoryValidationError error;
-  trajectory_msgs::msg::JointTrajectory trajectory;
+  TestTrajectory trajectory;
   trajectory.joint_names = {"joint_a"};
-  trajectory_msgs::msg::JointTrajectoryPoint point;
+  TrajectoryPoint point;
+  point.positions_provided = true;
+  point.velocities_provided = true;
   point.positions = {0.0};
   point.velocities = {0.0};
-  point.time_from_start.sec = 0;
+  set_time(point, 0.0);
   trajectory.points.push_back(point);
   point.positions = {7.0};  // 超过一圈，输入按展开角表达
   point.velocities = {0.0};
-  point.time_from_start.sec = 2;
+  set_time(point, 2.0);
   trajectory.points.push_back(point);
 
   ASSERT_TRUE(validator.validate(
@@ -835,23 +851,25 @@ TEST(TrajectoryValidatorTest, preserves_unwrapped_continuous_motion)
   EXPECT_NEAR(sampler.sample(prepared, 2.0).position[0], 7.0, 1e-12);
 }
 
+
 TEST(TrajectoryTolerancesTest, resolves_action_joint_and_global_defaults_per_component)
 {
-  TrajectoryValidator::Goal goal;
-  control_msgs::msg::JointTolerance path_tolerance;
-  path_tolerance.name = "joint_a";
+  TrajectoryRequest goal;
+  JointToleranceRequest path_tolerance;
+  path_tolerance.joint = "joint_a";
   path_tolerance.position = 0.5;
   path_tolerance.velocity = 0.2;
   path_tolerance.acceleration = -1.0;
   goal.path_tolerance.push_back(path_tolerance);
 
-  control_msgs::msg::JointTolerance goal_tolerance;
-  goal_tolerance.name = "joint_b";
+  JointToleranceRequest goal_tolerance;
+  goal_tolerance.joint = "joint_b";
   goal_tolerance.position = 0.06;
   goal_tolerance.velocity = -1.0;
   goal_tolerance.acceleration = 0.0;
   goal.goal_tolerance.push_back(goal_tolerance);
-  goal.goal_time_tolerance.nanosec = 500000000;
+  static_cast<void>(moon_jtac_controller::make_trajectory_time_from_nanoseconds(
+    500000000, TrajectoryTimeKind::Duration, goal.goal_time_tolerance));
 
   ToleranceDefaults defaults;
   defaults.path_position = 0.1;
@@ -913,6 +931,7 @@ TEST(TrajectoryTolerancesTest, resolves_action_joint_and_global_defaults_per_com
   EXPECT_DOUBLE_EQ(snapshot.path[1].position.value, 0.2);
 }
 
+
 TEST(TrajectoryTolerancesTest, rejects_illegal_or_unsupported_action_tolerances)
 {
   ToleranceDefaults defaults;
@@ -920,7 +939,7 @@ TEST(TrajectoryTolerancesTest, rejects_illegal_or_unsupported_action_tolerances)
   defaults.goal_position = 0.01;
   TrajectoryValidationError error;
 
-  const auto expect_reject = [&](TrajectoryValidator::Goal goal, auto mutate,
+  const auto expect_reject = [&](TrajectoryRequest goal, auto mutate,
                                  const std::string & field) {
       mutate(goal);
       TrajectoryToleranceSnapshot snapshot;
@@ -929,14 +948,14 @@ TEST(TrajectoryTolerancesTest, rejects_illegal_or_unsupported_action_tolerances)
       EXPECT_EQ(error.field, field) << error.format();
     };
 
-  TrajectoryValidator::Goal base;
-  control_msgs::msg::JointTolerance tolerance;
-  tolerance.name = "joint_a";
+  TrajectoryRequest base;
+  JointToleranceRequest tolerance;
+  tolerance.joint = "joint_a";
   base.path_tolerance.push_back(tolerance);
 
   // 未知/重复关节、非法负值、NaN 和非支持的正加速度容差都明确拒绝。
   expect_reject(base, [](auto & goal) {
-      goal.path_tolerance[0].name = "joint_c";
+      goal.path_tolerance[0].joint = "joint_c";
     }, "goal.path_tolerance[0].name");
   expect_reject(base, [](auto & goal) {
       goal.path_tolerance.push_back(goal.path_tolerance[0]);
@@ -958,6 +977,7 @@ TEST(TrajectoryTolerancesTest, rejects_illegal_or_unsupported_action_tolerances)
       goal.goal_tolerance[0].acceleration = 0.25;
     }, "goal.goal_tolerance.acceleration");
 }
+
 
 TEST(TrajectoryTolerancesTest, check_boundaries_statuses_and_worst_violation)
 {
@@ -1027,6 +1047,7 @@ TEST(TrajectoryTolerancesTest, check_boundaries_statuses_and_worst_violation)
   EXPECT_FALSE(moon_jtac_controller::any_tolerance_enabled(disabled));
 }
 
+
 TEST(TrajectoryTolerancesTest, wraps_only_continuous_joint_errors)
 {
   constexpr double kTwoPi = 6.28318530717958647692;
@@ -1037,6 +1058,7 @@ TEST(TrajectoryTolerancesTest, wraps_only_continuous_joint_errors)
   EXPECT_DOUBLE_EQ(joint_error(3.3, false), 3.3);
   EXPECT_DOUBLE_EQ(joint_error(kTwoPi + 0.1, false), kTwoPi + 0.1);
 }
+
 
 TEST(FeedbackSnapshotTest, phase_names_mark_stopping_and_fault)
 {
@@ -1061,6 +1083,7 @@ TEST(FeedbackSnapshotTest, phase_names_mark_stopping_and_fault)
   EXPECT_STREQ(feedback_stop_phase_name(1), "stopping");
   EXPECT_STREQ(feedback_stop_phase_name(2), "fault");
 }
+
 
 TEST(FeedbackSnapshotTest, status_json_separates_reference_actual_and_command)
 {
@@ -1119,6 +1142,7 @@ TEST(FeedbackSnapshotTest, status_json_separates_reference_actual_and_command)
     std::string::npos);
 }
 
+
 TEST(FeedbackSnapshotTest, unavailable_velocity_and_offset_are_null_not_zero)
 {
   moon_jtac_controller::GoalFeedbackSnapshot snapshot;
@@ -1140,6 +1164,7 @@ TEST(FeedbackSnapshotTest, unavailable_velocity_and_offset_are_null_not_zero)
   // 未配置的实际加速度不出现零数组。
   EXPECT_EQ(json.find("\"actual_acceleration_available\":true"), std::string::npos);
 }
+
 
 TEST(FeedbackSnapshotTest, contract_separates_candidate_command_commit_and_identity)
 {
@@ -1243,6 +1268,7 @@ TEST(FeedbackSnapshotTest, contract_separates_candidate_command_commit_and_ident
     json.find("\"admittance_inputs_evaluated\":true"), std::string::npos);
 }
 
+
 TEST(FeedbackSnapshotTest, event_buffer_preserves_events_in_order)
 {
   moon_jtac_controller::FeedbackEventBuffer buffer;
@@ -1263,6 +1289,7 @@ TEST(FeedbackSnapshotTest, event_buffer_preserves_events_in_order)
   // 队列满时丢弃并计数，绝不用新事件覆盖尚未交付的终态事件。
   EXPECT_EQ(buffer.dropped(), 2u);
 }
+
 
 TEST(ParameterSnapshotTest, classifies_parameters_by_effect)
 {
@@ -1348,6 +1375,7 @@ TEST(ParameterSnapshotTest, classifies_parameters_by_effect)
     classify_parameter("configuration_record_dir"), ParameterClass::Immutable);
 }
 
+
 TEST(ParameterSnapshotTest, update_policy_separates_applied_deferred_rejected)
 {
   using moon_jtac_controller::decide_parameter_update;
@@ -1381,6 +1409,7 @@ TEST(ParameterSnapshotTest, update_policy_separates_applied_deferred_rejected)
     ParameterDecision::Applied);
 }
 
+
 TEST(ParameterSnapshotTest, all_three_versions_must_match)
 {
   using moon_jtac_controller::parameter_versions_match;
@@ -1392,6 +1421,7 @@ TEST(ParameterSnapshotTest, all_three_versions_must_match)
   EXPECT_FALSE(parameter_versions_match(goal, ParameterVersions{3, 5, 5}));
   EXPECT_FALSE(parameter_versions_match(goal, ParameterVersions{3, 4, 6}));
 }
+
 
 TEST(ParameterSnapshotTest, status_json_is_latched_and_well_formed)
 {
@@ -1420,160 +1450,6 @@ TEST(ParameterSnapshotTest, status_json_is_latched_and_well_formed)
   EXPECT_NE(json.find("\"stop_version\":13"), std::string::npos);
 }
 
-TEST(ResultMappingTest, separates_terminal_state_from_error_code)
-{
-  using admittance_controller::StopReason;
-  using moon_jtac_controller::GoalOutcome;
-  using moon_jtac_controller::map_action_result;
-  using moon_jtac_controller::result_code::kProjectCompletionCondition;
-  using moon_jtac_controller::result_code::kProjectCompletionTimeout;
-  using moon_jtac_controller::result_code::kProjectDeactivated;
-  using moon_jtac_controller::result_code::kProjectForceLimit;
-  using moon_jtac_controller::result_code::kProjectNumericalFailure;
-  using moon_jtac_controller::result_code::kProjectParameterChanged;
-  using moon_jtac_controller::result_code::kProjectStopNotConfirmed;
-  constexpr int32_t kSuccessful = control_msgs::action::FollowJointTrajectory::Result::SUCCESSFUL;
-  constexpr int32_t kInvalidGoal = control_msgs::action::FollowJointTrajectory::Result::INVALID_GOAL;
-  constexpr int32_t kPath = control_msgs::action::FollowJointTrajectory::Result::PATH_TOLERANCE_VIOLATED;
-  constexpr int32_t kGoal = control_msgs::action::FollowJointTrajectory::Result::GOAL_TOLERANCE_VIOLATED;
-
-  auto result = map_action_result(GoalOutcome::Succeeded, StopReason::None, StopReason::None);
-  EXPECT_EQ(result.error_code, kSuccessful);
-  EXPECT_FALSE(result.stop_unconfirmed);
-
-  // 取消是 CANCELED 终态，error_code 仍为 0，不能借用 INVALID_GOAL。
-  result = map_action_result(GoalOutcome::Cancelled, StopReason::Cancel, StopReason::None);
-  EXPECT_EQ(result.error_code, kSuccessful);
-  EXPECT_FALSE(result.stop_unconfirmed);
-
-  result = map_action_result(
-    GoalOutcome::Aborted, StopReason::PathToleranceViolation, StopReason::None);
-  EXPECT_EQ(result.error_code, kPath);
-  result = map_action_result(
-    GoalOutcome::Aborted, StopReason::GoalToleranceViolation, StopReason::None);
-  EXPECT_EQ(result.error_code, kGoal);
-  result = map_action_result(
-    GoalOutcome::Aborted, StopReason::GoalTimeToleranceViolation, StopReason::None);
-  EXPECT_EQ(result.error_code, kGoal);
-  result = map_action_result(
-    GoalOutcome::Aborted, StopReason::StartRejected, StopReason::None);
-  EXPECT_EQ(result.error_code, kInvalidGoal);
-  result = map_action_result(
-    GoalOutcome::Aborted, StopReason::OldHeaderTimestamp, StopReason::None);
-  EXPECT_EQ(
-    result.error_code,
-    control_msgs::action::FollowJointTrajectory::Result::OLD_HEADER_TIMESTAMP);
-
-  // 官方码未覆盖的内部/硬件原因使用项目扩展码，不能冒充官方常量。
-  result = map_action_result(
-    GoalOutcome::Aborted, StopReason::ForceLimit, StopReason::None);
-  EXPECT_EQ(result.error_code, kProjectForceLimit);
-  EXPECT_TRUE(moon_jtac_controller::is_project_error_code(result.error_code));
-  result = map_action_result(
-    GoalOutcome::Aborted, StopReason::NumericalFailure, StopReason::None);
-  EXPECT_EQ(result.error_code, kProjectNumericalFailure);
-  result = map_action_result(
-    GoalOutcome::Aborted, StopReason::GoalCompletionTimeout, StopReason::None);
-  EXPECT_EQ(result.error_code, kProjectCompletionTimeout);
-  result = map_action_result(
-    GoalOutcome::Aborted, StopReason::CompletionConditionNotSatisfied, StopReason::None);
-  EXPECT_EQ(result.error_code, kProjectCompletionCondition);
-  result = map_action_result(
-    GoalOutcome::Aborted, StopReason::ParameterChanged, StopReason::None);
-  EXPECT_EQ(result.error_code, kProjectParameterChanged);
-  EXPECT_STREQ(result.code_name, "PROJECT_PARAMETER_CHANGED");
-  EXPECT_TRUE(moon_jtac_controller::is_project_error_code(result.error_code));
-  result = map_action_result(
-    GoalOutcome::Aborted, StopReason::FtInputInvalid, StopReason::None);
-  EXPECT_EQ(
-    result.error_code,
-    moon_jtac_controller::result_code::kProjectFtInputInvalid);
-  EXPECT_STREQ(result.code_name, "PROJECT_FT_INPUT_INVALID");
-  EXPECT_NE(result.error_code, kProjectForceLimit);
-
-  // 原始失败与停止失败分别保留；停止未确认优先决定扩展码和提示。
-  result = map_action_result(
-    GoalOutcome::Aborted, StopReason::PathToleranceViolation, StopReason::WriteFailure);
-  EXPECT_EQ(result.error_code, kProjectStopNotConfirmed);
-  EXPECT_TRUE(result.stop_unconfirmed);
-  result = map_action_result(
-    GoalOutcome::Aborted, StopReason::Cancel, StopReason::StopConfirmationTimeout);
-  EXPECT_EQ(result.error_code, kProjectStopNotConfirmed);
-  EXPECT_TRUE(result.stop_unconfirmed);
-  result = map_action_result(
-    GoalOutcome::Aborted, StopReason::None, StopReason::Deactivated);
-  EXPECT_EQ(result.error_code, kProjectDeactivated);
-  EXPECT_TRUE(result.stop_unconfirmed);
-}
-
-TEST(ResultMappingTest, project_codes_are_moveit_client_compatible)
-{
-  using namespace moon_jtac_controller::result_code;
-  // 模拟 MoveIt 按 FollowJointTrajectory error_code 分类的客户端行为：
-  // 只有 0 成功，官方 -4/-5 有专门语义，其余非零一律失败并记录未知码。
-  const auto classify = [](int32_t code) {
-      if (code ==
-        control_msgs::action::FollowJointTrajectory::Result::SUCCESSFUL)
-      {
-        return 0;
-      }
-      if (
-        code ==
-        control_msgs::action::FollowJointTrajectory::Result::PATH_TOLERANCE_VIOLATED)
-      {
-        return 1;
-      }
-      if (
-        code ==
-        control_msgs::action::FollowJointTrajectory::Result::GOAL_TOLERANCE_VIOLATED)
-      {
-        return 2;
-      }
-      return 3;  // 其它失败；客户端不应把它当作成功或官方容差码
-    };
-
-  const int32_t project_codes[] = {
-    kProjectForceLimit,
-    kProjectAdmittanceLimit,
-    kProjectKinematicsFailure,
-    kProjectNumericalFailure,
-    kProjectFollowingError,
-    kProjectCommandConstraint,
-    kProjectCommandWriteFailure,
-    kProjectFeedbackUnavailable,
-    kProjectExecutionNotReady,
-    kProjectStopNotConfirmed,
-    kProjectCompletionCondition,
-    kProjectCompletionTimeout,
-    kProjectPeriodAnomaly,
-    kProjectDeactivated,
-    kProjectInternalError,
-    kProjectParameterChanged,
-    kProjectFtInputInvalid,
-  };
-  for (const int32_t code : project_codes)
-  {
-    EXPECT_LT(code, -1000);
-    EXPECT_TRUE(moon_jtac_controller::is_project_error_code(code));
-    EXPECT_EQ(classify(code), 3);
-    EXPECT_NE(
-      code, control_msgs::action::FollowJointTrajectory::Result::SUCCESSFUL);
-    EXPECT_NE(
-      code, control_msgs::action::FollowJointTrajectory::Result::INVALID_GOAL);
-    EXPECT_NE(
-      code,
-      control_msgs::action::FollowJointTrajectory::Result::INVALID_JOINTS);
-    EXPECT_NE(
-      code,
-      control_msgs::action::FollowJointTrajectory::Result::OLD_HEADER_TIMESTAMP);
-    EXPECT_NE(
-      code,
-      control_msgs::action::FollowJointTrajectory::Result::PATH_TOLERANCE_VIOLATED);
-    EXPECT_NE(
-      code,
-      control_msgs::action::FollowJointTrajectory::Result::GOAL_TOLERANCE_VIOLATED);
-  }
-}
 
 TEST(GoalContextTest, phases_follow_explicit_transitions)
 {
@@ -1605,6 +1481,7 @@ TEST(GoalContextTest, phases_follow_explicit_transitions)
   context.mark_result_delivered();
   EXPECT_EQ(context.phase, GoalPhase::Succeeded);
 }
+
 
 TEST(GoalLedgerTest, finished_result_does_not_block_next_goal)
 {
@@ -1645,6 +1522,7 @@ TEST(GoalLedgerTest, finished_result_does_not_block_next_goal)
   EXPECT_FALSE(ledger.matches_active(first.goal_id, first.execution_generation));
 }
 
+
 TEST(GoalLedgerTest, stop_failure_preserves_task_reason_and_finishes_once)
 {
   GoalLedger ledger;
@@ -1684,6 +1562,7 @@ TEST(GoalLedgerTest, stop_failure_preserves_task_reason_and_finishes_once)
   EXPECT_FALSE(ledger.take_ready(ready_slot));
   ledger.release(slot);
 }
+
 
 TEST(GoalLedgerTest, finished_result_does_not_block_new_goal_or_overwrite)
 {
@@ -1726,6 +1605,7 @@ TEST(GoalLedgerTest, finished_result_does_not_block_new_goal_or_overwrite)
   EXPECT_TRUE(ledger.is_active(second_slot));
 }
 
+
 TEST(GoalLedgerTest, exactly_one_consumer_can_take_ready_result)
 {
   GoalLedger ledger;
@@ -1763,6 +1643,7 @@ TEST(GoalLedgerTest, exactly_one_consumer_can_take_ready_result)
   ledger.release(slot);
 }
 
+
 TEST(GoalLedgerTest, stale_uuid_does_not_match_active_goal)
 {
   GoalLedger ledger;
@@ -1778,6 +1659,7 @@ TEST(GoalLedgerTest, stale_uuid_does_not_match_active_goal)
   EXPECT_TRUE(GoalLedger::same_uuid(ledger.context(slot)->uuid, active.uuid));
   EXPECT_FALSE(GoalLedger::same_uuid(ledger.context(slot)->uuid, stale));
 }
+
 
 TEST(GoalLedgerTest, release_waits_for_realtime_access_to_finish)
 {
@@ -1811,15 +1693,6 @@ TEST(GoalLedgerTest, release_waits_for_realtime_access_to_finish)
   EXPECT_FALSE(ledger.is_active(slot));
 }
 
-namespace
-{
-struct TripleSample
-{
-  uint64_t sequence = 0;
-  double first = 0.0;
-  double second = 0.0;
-};
-}  // namespace
 
 TEST(TripleBufferTest, repeated_read_returns_latest_without_new_data)
 {
@@ -1837,6 +1710,7 @@ TEST(TripleBufferTest, repeated_read_returns_latest_without_new_data)
   EXPECT_EQ(latest.sequence, 2u);
   EXPECT_DOUBLE_EQ(latest.second, 2.0);
 }
+
 
 TEST(TripleBufferTest, slow_consumer_never_observes_torn_snapshot)
 {
@@ -1878,6 +1752,7 @@ TEST(TripleBufferTest, slow_consumer_never_observes_torn_snapshot)
   EXPECT_TRUE(consistent.load(std::memory_order_acquire));
   EXPECT_GT(reads.load(), 0);
 }
+
 
 TEST(TripleBufferTest, concurrent_reads_never_regress_and_final_frame_is_delivered)
 {
@@ -1937,76 +1812,6 @@ TEST(TripleBufferTest, concurrent_reads_never_regress_and_final_frame_is_deliver
   EXPECT_DOUBLE_EQ(final_sample.second, static_cast<double>(kFrames));
 }
 
-TEST(ExternalTransformBufferTest, rejects_missing_invalid_and_stale_input)
-{
-  moon_jtac_controller::ExternalTransformBuffer buffer;
-  Eigen::Isometry3d output;
-  const auto start = moon_jtac_controller::ExternalTransformBuffer::TimePoint{};
-  EXPECT_FALSE(buffer.read(start, 0.5, output));
-
-  Eigen::Isometry3d transform = Eigen::Isometry3d::Identity();
-  transform.translation().x() = 1.25;
-  buffer.update(transform, start);
-  EXPECT_TRUE(buffer.read(
-    start + std::chrono::milliseconds(100), 0.5, output));
-  EXPECT_DOUBLE_EQ(output.translation().x(), 1.25);
-  // 断流超过有效期后不能继续使用旧变换。
-  EXPECT_FALSE(buffer.read(
-    start + std::chrono::milliseconds(1000), 0.5, output));
-  EXPECT_FALSE(buffer.read(start, 0.0, output));
-
-  // 非有限输入被忽略；上一份有效样本仍按其时间戳参与过期判断。
-  const auto received = start + std::chrono::milliseconds(2000);
-  transform.translation().x() = 2.5;
-  buffer.update(transform, received);
-  Eigen::Isometry3d invalid = Eigen::Isometry3d::Identity();
-  invalid.translation().x() = std::numeric_limits<double>::quiet_NaN();
-  buffer.update(invalid, received + std::chrono::milliseconds(10));
-  EXPECT_TRUE(buffer.read(
-    received + std::chrono::milliseconds(20), 0.5, output));
-  EXPECT_DOUBLE_EQ(output.translation().x(), 2.5);
-}
-
-TEST(ExternalTransformBufferTest, concurrent_update_and_read_are_consistent)
-{
-  moon_jtac_controller::ExternalTransformBuffer buffer;
-  std::atomic<bool> writer_done{false};
-  std::atomic<bool> consistent{true};
-  std::atomic<int> reads{0};
-  constexpr int kUpdates = 5000;
-
-  std::thread writer([&buffer, &writer_done]() {
-      for (int value = 1; value <= kUpdates; ++value)
-      {
-        Eigen::Isometry3d transform = Eigen::Isometry3d::Identity();
-        transform.translation().x() = static_cast<double>(value);
-        buffer.update(transform, std::chrono::steady_clock::now());
-      }
-      writer_done.store(true, std::memory_order_release);
-    });
-  std::thread reader([&buffer, &writer_done, &consistent, &reads]() {
-      while (!writer_done.load(std::memory_order_acquire) || reads.load() < 10)
-      {
-        Eigen::Isometry3d transform;
-        if (buffer.read(
-              std::chrono::steady_clock::now(), 60.0, transform))
-        {
-          const double x = transform.translation().x();
-          if (
-            !std::isfinite(x) || x < 0.0 || x > static_cast<double>(kUpdates) ||
-            std::abs(x - std::round(x)) > 1e-9)
-          {
-            consistent.store(false, std::memory_order_release);
-          }
-          reads.fetch_add(1, std::memory_order_relaxed);
-        }
-      }
-    });
-  writer.join();
-  reader.join();
-  EXPECT_TRUE(consistent.load(std::memory_order_acquire));
-  EXPECT_GT(reads.load(), 0);
-}
 
 TEST(BrakeFeasibilityTest, position_inside_bounds_but_cannot_stop)
 {
@@ -2040,6 +1845,7 @@ TEST(BrakeFeasibilityTest, position_inside_bounds_but_cannot_stop)
   EXPECT_TRUE(admittance_controller::check_brake_feasibility(input, detail));
 }
 
+
 TEST(ConfigurationRecordTest, digest_is_order_independent_and_value_sensitive)
 {
   const std::vector<std::pair<std::string, std::string>> first = {
@@ -2056,6 +1862,7 @@ TEST(ConfigurationRecordTest, digest_is_order_independent_and_value_sensitive)
   changed[0].second = "4";
   EXPECT_NE(digest, moon_jtac_controller::configuration_digest(changed));
 }
+
 
 TEST(ConfigurationRecordTest, session_ids_are_unique_and_identity_json_is_stable)
 {
@@ -2092,3 +1899,4 @@ TEST(ConfigurationRecordTest, session_ids_are_unique_and_identity_json_is_stable
       "jtac_config_left_arm_controller-"),
     std::string::npos);
 }
+

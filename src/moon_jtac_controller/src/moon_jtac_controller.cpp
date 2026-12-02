@@ -15,6 +15,7 @@
 #include "moon_jtac_controller/moon_jtac_controller.hpp"
 
 #include "moon_jtac_controller/result_mapping.hpp"
+#include "moon_jtac_controller/ros_conversions.hpp"
 
 #include "admittance_controller/brake_feasibility.hpp"
 #include "admittance_controller/command_history_ros.hpp"
@@ -4594,13 +4595,17 @@ rclcpp_action::GoalResponse MoonJtacController::handle_goal(
     RCLCPP_WARN(get_node()->get_logger(), "已有活动/预留目标，拒绝新目标");
     return rclcpp_action::GoalResponse::REJECT;
   }
-  if (goal->trajectory.header.stamp.sec < 0)
+  // ROS 字段只在这里转换一次；后续校验和容差解析都使用纯请求。
+  TrajectoryRequest request;
+  ConversionError conversion_error;
+  static_cast<void>(
+    trajectory_request_from_ros(*goal, 0, request, conversion_error));
+  if (!request.start_time.valid)
   {
-    RCLCPP_WARN(get_node()->get_logger(), "拒绝非法目标: 启动时间戳为负");
+    RCLCPP_WARN(get_node()->get_logger(), "拒绝非法目标: 启动时间戳非法或为负");
     return rclcpp_action::GoalResponse::REJECT;
   }
-  const int64_t stamp_ns =
-    rclcpp::Time(goal->trajectory.header.stamp).nanoseconds();
+  const int64_t stamp_ns = request.start_time.nanoseconds;
   const int64_t now_ns = get_node()->now().nanoseconds();
   if (
     stamp_ns != 0 &&
@@ -4617,7 +4622,7 @@ rclcpp_action::GoalResponse MoonJtacController::handle_goal(
   }
   PreparedTrajectory prepared;
   TrajectoryValidationError error;
-  if (!validator_.validate(*goal, joint_names_, limits_, prepared, error, &start))
+  if (!validator_.validate(request, joint_names_, limits_, prepared, error, &start))
   {
     RCLCPP_WARN(
       get_node()->get_logger(), "拒绝非法目标: %s", error.format().c_str());
@@ -4753,8 +4758,14 @@ void MoonJtacController::handle_accepted(const std::shared_ptr<GoalHandle> goal_
   PreparedTrajectory prepared;
   TrajectoryValidationError error;
   const int64_t now_ns = get_node()->now().nanoseconds();
+  // ROS 字段只在这里转换一次；启动时间戳无效仍对应 OLD_HEADER_TIMESTAMP，
+  // 其余时间/字段错误由纯校验层按字段和点定位。
+  TrajectoryRequest request;
+  ConversionError conversion_error;
+  static_cast<void>(
+    trajectory_request_from_ros(*goal, 0, request, conversion_error));
   const int64_t stamp_ns =
-    rclcpp::Time(goal->trajectory.header.stamp).nanoseconds();
+    request.start_time.valid ? request.start_time.nanoseconds : -1;
   // accepted 阶段的直接终态也必须保证只发送一次并释放预留资源。
   const auto abort_direct =
     [this, &goal_handle, &release_reservation](
@@ -4789,7 +4800,7 @@ void MoonJtacController::handle_accepted(const std::shared_ptr<GoalHandle> goal_
   }
 
   if (
-    goal->trajectory.header.stamp.sec < 0 || stamp_ns < 0 ||
+    !request.start_time.valid || stamp_ns < 0 ||
     (stamp_ns != 0 &&
      static_cast<double>(now_ns - stamp_ns) / 1e9 > goal_start_lateness_tolerance_))
   {
@@ -4805,7 +4816,7 @@ void MoonJtacController::handle_accepted(const std::shared_ptr<GoalHandle> goal_
       FollowJointTrajectory::Result::INVALID_GOAL, "hold start snapshot unavailable");
     return;
   }
-  if (!validator_.validate(*goal, joint_names_, limits_, prepared, error, &start))
+  if (!validator_.validate(request, joint_names_, limits_, prepared, error, &start))
   {
     abort_direct(
       joint_error_field(error.field)
@@ -4819,7 +4830,7 @@ void MoonJtacController::handle_accepted(const std::shared_ptr<GoalHandle> goal_
   // 失败时明确拒绝目标，不静默退回另一套容差继续执行。
   TrajectoryToleranceSnapshot tolerance_snapshot;
   if (!build_tolerance_snapshot(
-        *goal, joint_names_, tolerance_defaults_, continuous_joints_,
+        request, joint_names_, tolerance_defaults_, continuous_joints_,
         tolerance_snapshot, error))
   {
     abort_direct(
@@ -4839,8 +4850,8 @@ void MoonJtacController::handle_accepted(const std::shared_ptr<GoalHandle> goal_
   context->trajectory_slot = next_trajectory_slot_++;
   context->phase = GoalPhase::Pending;
   context->trajectory = std::move(prepared);
-  context->path_tolerance = goal->path_tolerance;
-  context->goal_tolerance = goal->goal_tolerance;
+  context->path_tolerance = request.path_tolerance;
+  context->goal_tolerance = request.goal_tolerance;
   context->tolerances = std::move(tolerance_snapshot);
   // 在参数应用完成后固化三个版本；本目标只会使用这一份配置。
   capture_parameter_versions(*context);

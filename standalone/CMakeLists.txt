@@ -3,6 +3,7 @@ project(JtacPortableBaseline LANGUAGES CXX)
 find_package(Eigen3 3.3 REQUIRED NO_MODULE)
 include(CTest)
 set(admittance_source "${CMAKE_CURRENT_SOURCE_DIR}/../src/admittance_controller")
+set(moon_source "${CMAKE_CURRENT_SOURCE_DIR}/../src/moon_jtac_controller")
 add_library(jtac_portable_admittance STATIC
   "${admittance_source}/src/admittance_core.cpp"
   "${admittance_source}/src/wrench_processor.cpp")
@@ -18,6 +19,22 @@ foreach(target IN ITEMS jtac_portable_admittance jtac_portable_execution)
 endforeach()
 target_link_libraries(jtac_portable_admittance PUBLIC Eigen3::Eigen)
 
+# 纯轨迹子模块：校验、容差和采样；不包含 ROS 头或 ROS 链接依赖。
+add_library(jtac_portable_trajectory STATIC
+  "${moon_source}/src/trajectory_validator.cpp"
+  "${moon_source}/src/trajectory_tolerances.cpp"
+  "${moon_source}/src/trajectory_sampler.cpp"
+  "${moon_source}/src/configuration_record.cpp"
+  "${moon_source}/src/goal_ledger.cpp"
+  "${moon_source}/src/parameter_snapshot.cpp"
+  "${moon_source}/src/feedback_snapshot.cpp")
+target_compile_features(jtac_portable_trajectory PUBLIC cxx_std_17)
+target_include_directories(jtac_portable_trajectory PUBLIC
+  "${admittance_source}/include"
+  "${moon_source}/include")
+set_target_properties(jtac_portable_trajectory PROPERTIES POSITION_INDEPENDENT_CODE ON)
+target_link_libraries(jtac_portable_trajectory PUBLIC jtac_portable_execution)
+
 # 纯类型头编译边界：不链接旧包，也不暴露任何 ROS 头路径。
 # 若纯头意外包含 ROS，本目标在普通 CMake 构建中直接失败。
 add_library(jtac_pure_types_compile_check OBJECT
@@ -28,10 +45,15 @@ target_include_directories(jtac_pure_types_compile_check PRIVATE
   "${CMAKE_CURRENT_SOURCE_DIR}/../src/moon_jtac_controller/include")
 if(BUILD_TESTING)
   find_package(GTest REQUIRED)
+  find_package(Threads REQUIRED)
   foreach(name IN ITEMS admittance_core admittance_equivalence stop_generator execution_state_machine execution_common)
     add_executable(test_${name} "${admittance_source}/test/test_${name}.cpp")
     target_link_libraries(test_${name} PRIVATE
-      jtac_portable_admittance jtac_portable_execution GTest::gtest_main)
+      jtac_portable_admittance jtac_portable_execution GTest::gtest_main Threads::Threads)
     add_test(NAME ${name} COMMAND test_${name})
   endforeach()
+  add_executable(test_trajectory_pure "${moon_source}/test/test_trajectory_pure.cpp")
+  target_link_libraries(test_trajectory_pure PRIVATE
+    jtac_portable_trajectory GTest::gtest_main Threads::Threads)
+  add_test(NAME trajectory_pure COMMAND test_trajectory_pure)
 endif()

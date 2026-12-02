@@ -66,10 +66,21 @@ bool trajectory_request_from_ros(
   std::uint64_t request_sequence, TrajectoryRequest & request,
   ConversionError & error);
 
+/// 仅转换轨迹部分（关节名、点、原始时间编码），供轨迹层测试和 ROS 兼容入口
+/// 使用；容差与启动时间保持默认值。时间编码错误仍按字段/点定位。
+bool trajectory_request_from_ros(
+  const trajectory_msgs::msg::JointTrajectory & trajectory,
+  std::uint64_t request_sequence, TrajectoryRequest & request,
+  ConversionError & error);
+
 /// 将纯请求还原为 ROS Goal，用于兼容调用点和转换等价性测试。
-void trajectory_request_to_ros(
+/// 时间字段：valid=true 时必须由 nanoseconds 生成；valid=false 时原样写回
+/// 原始 sec/nanosec。绝对时间 valid=true 且 nanoseconds<0、或秒超出 int32
+/// 时返回 false，不生成负/溢出的 stamp。
+bool trajectory_request_to_ros(
   const TrajectoryRequest & request,
-  control_msgs::action::FollowJointTrajectory::Goal & goal);
+  control_msgs::action::FollowJointTrajectory::Goal & goal,
+  ConversionError & error);
 
 admittance_controller::JointCommand joint_command_from_ros(
   const trajectory_msgs::msg::JointTrajectoryPoint & point);

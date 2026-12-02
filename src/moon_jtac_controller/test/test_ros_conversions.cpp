@@ -80,8 +80,12 @@ ValidationOutcome validate(
   TrajectoryValidator validator;
   PreparedTrajectory prepared;
   TrajectoryValidationError error;
+  TrajectoryRequest request;
+  moon_jtac_controller::ConversionError conversion_error;
+  static_cast<void>(moon_jtac_controller::trajectory_request_from_ros(
+      goal, 1, request, conversion_error));
   const bool accepted = validator.validate(
-    goal, kConfiguredJoints, make_limits(), prepared, error, start);
+    request, kConfiguredJoints, make_limits(), prepared, error, start);
   return {accepted, error.field, error.point, error.joint};
 }
 
@@ -95,7 +99,9 @@ void expect_same_validation(
   moon_jtac_controller::trajectory_request_from_ros(
     goal, 1, request, conversion_error);
   Goal round_trip;
-  moon_jtac_controller::trajectory_request_to_ros(request, round_trip);
+  moon_jtac_controller::ConversionError reverse_error;
+  ASSERT_TRUE(
+    moon_jtac_controller::trajectory_request_to_ros(request, round_trip, reverse_error));
   const ValidationOutcome converted = validate(round_trip, start);
 
   EXPECT_EQ(direct.accepted, converted.accepted) << name;
@@ -198,6 +204,106 @@ TEST(RosConversionsTest, time_conversion_table)
   EXPECT_EQ(error.code, ConversionErrorCode::InvalidNanoseconds);
 }
 
+TEST(RosConversionsTest, pure_time_nanoseconds_is_the_reverse_conversion_source)
+{
+  using moon_jtac_controller::make_trajectory_time_from_nanoseconds;
+  using moon_jtac_controller::TrajectoryTime;
+  using moon_jtac_controller::TrajectoryTimeKind;
+
+  TrajectoryRequest request;
+  ASSERT_TRUE(make_trajectory_time_from_nanoseconds(
+    1500000000, TrajectoryTimeKind::Absolute, request.start_time));
+  EXPECT_TRUE(request.start_time.valid);
+  EXPECT_EQ(request.start_time.sec, 1);
+  EXPECT_EQ(request.start_time.nanosec, 500000000);
+
+  Goal goal;
+  moon_jtac_controller::ConversionError error;
+  ASSERT_TRUE(moon_jtac_controller::trajectory_request_to_ros(request, goal, error));
+  EXPECT_EQ(goal.trajectory.header.stamp.sec, 1);
+  EXPECT_EQ(goal.trajectory.header.stamp.nanosec, 500000000);
+
+  // 非 ROS 调用方只设置权威 nanoseconds、原始编码仍为 0：反向转换仍必须
+  // 以 nanoseconds 为准，不能输出 0 秒。
+  TrajectoryRequest manual;
+  manual.start_time.valid = true;
+  manual.start_time.sec = 0;
+  manual.start_time.nanosec = 0;
+  manual.start_time.nanoseconds = 1500000000;
+  Goal manual_goal;
+  ASSERT_TRUE(
+    moon_jtac_controller::trajectory_request_to_ros(manual, manual_goal, error));
+  EXPECT_EQ(manual_goal.trajectory.header.stamp.sec, 1);
+  EXPECT_EQ(manual_goal.trajectory.header.stamp.nanosec, 500000000);
+
+  // 时长为负时使用秒向负无穷取整的规范编码。
+  TrajectoryTime negative_duration;
+  ASSERT_TRUE(make_trajectory_time_from_nanoseconds(
+    -500000000, TrajectoryTimeKind::Duration, negative_duration));
+  EXPECT_EQ(negative_duration.sec, -1);
+  EXPECT_EQ(negative_duration.nanosec, 500000000);
+  EXPECT_EQ(negative_duration.nanoseconds, -500000000);
+}
+
+TEST(RosConversionsTest, pure_time_constructors_enforce_boundaries)
+{
+  using moon_jtac_controller::make_trajectory_time_from_nanoseconds;
+  using moon_jtac_controller::make_trajectory_time_from_parts;
+  using moon_jtac_controller::TrajectoryTime;
+  using moon_jtac_controller::TrajectoryTimeKind;
+
+  TrajectoryTime time;
+  EXPECT_FALSE(make_trajectory_time_from_nanoseconds(
+    -1, TrajectoryTimeKind::Absolute, time));
+  EXPECT_FALSE(time.valid);
+
+  // int32 秒上限 + 规范纳秒可以完整往返。
+  ASSERT_TRUE(make_trajectory_time_from_parts(
+    std::numeric_limits<std::int32_t>::max(), 999999999,
+    TrajectoryTimeKind::Absolute, time));
+  EXPECT_TRUE(time.valid);
+  EXPECT_EQ(time.nanoseconds, 2147483647999999999LL);
+  TrajectoryTime restored;
+  ASSERT_TRUE(make_trajectory_time_from_nanoseconds(
+    time.nanoseconds, TrajectoryTimeKind::Absolute, restored));
+  EXPECT_EQ(restored.sec, std::numeric_limits<std::int32_t>::max());
+  EXPECT_EQ(restored.nanosec, 999999999u);
+
+  // 非法原始编码保留原值并置 valid=false。
+  TrajectoryTime invalid;
+  EXPECT_FALSE(make_trajectory_time_from_parts(
+    0, 1000000000, TrajectoryTimeKind::Absolute, invalid));
+  EXPECT_FALSE(invalid.valid);
+  EXPECT_EQ(invalid.sec, 0);
+  EXPECT_EQ(invalid.nanosec, 1000000000u);
+
+  EXPECT_FALSE(make_trajectory_time_from_parts(
+    -1, 0, TrajectoryTimeKind::Absolute, invalid));
+  EXPECT_FALSE(invalid.valid);
+  EXPECT_EQ(invalid.sec, -1);
+
+  ASSERT_TRUE(make_trajectory_time_from_parts(
+    -1, 500000000, TrajectoryTimeKind::Duration, invalid));
+  EXPECT_TRUE(invalid.valid);
+  EXPECT_EQ(invalid.nanoseconds, -500000000);
+
+  // valid=false 的时间反向转换原样写回原始编码，供错误定位。
+  TrajectoryRequest request;
+  request.start_time = {0, 1000000000u, false, 0};
+  Goal goal;
+  moon_jtac_controller::ConversionError error;
+  ASSERT_TRUE(moon_jtac_controller::trajectory_request_to_ros(request, goal, error));
+  EXPECT_EQ(goal.trajectory.header.stamp.nanosec, 1000000000u);
+
+  // valid=true 但绝对时间为负属于构造违约，反向转换必须拒绝。
+  TrajectoryRequest negative;
+  negative.start_time = {0, 0, true, -1};
+  EXPECT_FALSE(
+    moon_jtac_controller::trajectory_request_to_ros(negative, goal, error));
+  EXPECT_EQ(error.code, ConversionErrorCode::NegativeTime);
+  EXPECT_EQ(error.field, "trajectory.header.stamp");
+}
+
 TEST(RosConversionsTest, preserves_all_raw_fields_and_presence)
 {
   Goal goal = make_goal();
@@ -250,7 +356,9 @@ TEST(RosConversionsTest, preserves_all_raw_fields_and_presence)
   EXPECT_EQ(request.goal_time_tolerance.nanoseconds, 2250000000);
 
   Goal round_trip;
-  moon_jtac_controller::trajectory_request_to_ros(request, round_trip);
+  moon_jtac_controller::ConversionError reverse_error;
+  ASSERT_TRUE(
+    moon_jtac_controller::trajectory_request_to_ros(request, round_trip, reverse_error));
   EXPECT_EQ(round_trip.trajectory.header.frame_id, "base_link");
   EXPECT_EQ(round_trip.trajectory.header.stamp.sec, 1);
   EXPECT_EQ(round_trip.trajectory.header.stamp.nanosec, 500000000);

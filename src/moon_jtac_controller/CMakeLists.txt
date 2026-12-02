@@ -68,19 +68,46 @@ generate_parameter_library(moon_jtac_controller_parameters
   src/moon_jtac_controller_parameters.yaml
 )
 
+# 无 ROS 的轨迹子模块：校验、容差快照和采样只依赖标准库与纯执行故障类型。
+# 纯测试只链接本目标，不链接 joint_trajectory_controller 或 ROS 消息。
+add_library(moon_jtac_trajectory STATIC
+  src/trajectory_validator.cpp
+  src/trajectory_tolerances.cpp
+  src/trajectory_sampler.cpp
+)
+target_compile_features(moon_jtac_trajectory PUBLIC cxx_std_17)
+set_target_properties(moon_jtac_trajectory PROPERTIES POSITION_INDEPENDENT_CODE ON)
+target_include_directories(moon_jtac_trajectory PUBLIC
+  $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/include>
+  $<INSTALL_INTERFACE:include/moon_jtac_controller>
+)
+target_link_libraries(moon_jtac_trajectory PUBLIC
+  admittance_controller::admittance_execution
+)
+
+# 无 ROS 的核心值/账本/诊断实现：供纯测试独立链接，不经过控制器共享库。
+add_library(moon_jtac_core_types STATIC
+  src/configuration_record.cpp
+  src/goal_ledger.cpp
+  src/parameter_snapshot.cpp
+  src/feedback_snapshot.cpp
+)
+target_compile_features(moon_jtac_core_types PUBLIC cxx_std_17)
+set_target_properties(moon_jtac_core_types PROPERTIES POSITION_INDEPENDENT_CODE ON)
+target_include_directories(moon_jtac_core_types PUBLIC
+  $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/include>
+  $<INSTALL_INTERFACE:include/moon_jtac_controller>
+)
+target_link_libraries(moon_jtac_core_types PUBLIC
+  admittance_controller::admittance_execution
+)
+
 add_library(moon_jtac_controller SHARED
   src/moon_jtac_controller.cpp
   src/admittance_input.cpp
-  src/configuration_record.cpp
   src/external_transform_buffer.cpp
-  src/goal_ledger.cpp
   src/ros_conversions.cpp
-  src/trajectory_validator.cpp
-  src/trajectory_sampler.cpp
-  src/trajectory_tolerances.cpp
   src/result_mapping.cpp
-  src/parameter_snapshot.cpp
-  src/feedback_snapshot.cpp
 )
 target_compile_features(moon_jtac_controller PUBLIC cxx_std_17)
 target_compile_definitions(moon_jtac_controller PRIVATE
@@ -91,6 +118,8 @@ target_include_directories(moon_jtac_controller PUBLIC
 )
 target_link_libraries(moon_jtac_controller PUBLIC
   moon_jtac_controller_parameters
+  moon_jtac_trajectory
+  moon_jtac_core_types
   admittance_controller::admittance_execution
   # 复用现有 AdmittanceRule 的运动学、力滤波与导纳公式。
   admittance_controller::admittance_controller
@@ -166,13 +195,28 @@ if(BUILD_TESTING)
   )
   set_tests_properties(test_jtac_admittance_integration PROPERTIES TIMEOUT 240)
 
-  # 轨迹层纯数值测试：不初始化 rclcpp、不创建节点。
-  ament_add_gmock(test_moon_jtac_trajectory_layers
-    test/test_trajectory_layers.cpp
+  # 纯轨迹/容差/账本测试：只链接纯库，不链接 joint_trajectory_controller，
+  # 不初始化 rclcpp、不创建节点、不使用 ROS 消息。
+  ament_add_gmock(test_moon_jtac_trajectory_pure
+    test/test_trajectory_pure.cpp
   )
-  target_link_libraries(test_moon_jtac_trajectory_layers
+  target_link_libraries(test_moon_jtac_trajectory_pure
+    moon_jtac_trajectory
+    moon_jtac_core_types)
+
+  # ROS 侧对照：保留 JTC 插值参考、结果映射、外部变换缓冲，
+  # 并验证 ROS Goal → 纯请求的转换不改变验证/容差结果。
+  ament_add_gmock(test_moon_jtac_trajectory_ros
+    test/test_trajectory_ros.cpp
+  )
+  target_link_libraries(test_moon_jtac_trajectory_ros
     moon_jtac_controller
     joint_trajectory_controller::joint_trajectory_controller)
+  ament_target_dependencies(test_moon_jtac_trajectory_ros
+    control_msgs
+    rclcpp
+    trajectory_msgs
+  )
 
   # ROS → 纯类型转换：字段保留、时间编码边界、容差原始值，
   # 以及旧 ROS 校验结果与纯请求往返后的结果一致性。
@@ -208,7 +252,7 @@ install(
   DIRECTORY include/
   DESTINATION include/moon_jtac_controller
 )
-install(TARGETS moon_jtac_controller moon_jtac_controller_parameters
+install(TARGETS moon_jtac_controller moon_jtac_trajectory moon_jtac_core_types moon_jtac_controller_parameters
   EXPORT export_moon_jtac_controller
   RUNTIME DESTINATION bin
   ARCHIVE DESTINATION lib
