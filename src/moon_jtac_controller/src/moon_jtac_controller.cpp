@@ -2076,9 +2076,8 @@ bool MoonJtacController::write_joint_positions(
   {
     position_command_[i].get().set_value(positions.data[i]);
   }
-  std::copy(
-    positions.data, positions.data + positions.size,
-    core_.last_written_positions_.begin());
+  // last_written_positions_ 由核心在出口接受并提交后统一更新；出口本身
+  // 不推进正式命令状态。
   return true;
 }
 
@@ -2125,75 +2124,33 @@ bool MoonJtacController::write_checked_command(
   const size_t joint_count = joint_names_.size();
   if (
     positions.size() != joint_count || velocities.size() != joint_count ||
-    accelerations.size() != joint_count)
+    accelerations.size() != joint_count ||
+    core_.command_positions_.size() != joint_count ||
+    core_.command_velocities_.size() != joint_count ||
+    core_.command_accelerations_.size() != joint_count)
   {
     detail.reason = admittance_controller::StopReason::InvalidInput;
     detail.status = admittance_controller::CheckStatus::InputError;
     return false;
   }
 
-  // 输出缓冲在激活时预分配，周期内只复制元素。
-  std::copy(positions.begin(), positions.end(), output_command_.positions.begin());
-  std::copy(velocities.begin(), velocities.end(), output_command_.velocities.begin());
+  // 候选命令数值进入核心纯缓冲；ROS 消息缓冲只用于出口/消息组装。
   std::copy(
-    accelerations.begin(), accelerations.end(), output_command_.accelerations.begin());
+    positions.begin(), positions.end(), core_.command_positions_.begin());
+  std::copy(
+    velocities.begin(), velocities.end(), core_.command_velocities_.begin());
+  std::copy(
+    accelerations.begin(), accelerations.end(),
+    core_.command_accelerations_.begin());
 
-  // 使用公共库的同一份命令历史与最终检查实现。
-  admittance_controller::compute_candidate_command_history(
-    admittance_controller::mutable_view(output_command_), core_.command_history_,
-    core_.command_limits_, joint_count, dt, core_.candidate_history_);
-
-  // 正常跟踪候选还必须满足“从该候选状态出发仍能在停止边界前停住”。
-  // 这是对接下来一段运动的可行性约束，不能等到越界后再停止。
-  // 停止/保持候选不重复做该检查：它们本身就是停止策略的输出。
-  if (require_normal_tracking && core_.stop_configured_)
-  {
-    admittance_controller::BrakeFeasibilityInput brake_input;
-    brake_input.num_joints = joint_count;
-    brake_input.position = &core_.candidate_history_.position;
-    brake_input.velocity = &core_.candidate_history_.velocity;
-    brake_input.lower = &core_.stop_lower_;
-    brake_input.upper = &core_.stop_upper_;
-    brake_input.deceleration = &core_.stop_deceleration_;
-    brake_input.position_margin = &core_.stop_position_margin_;
-    brake_input.following_error = &core_.stop_following_error_;
-    brake_input.acceleration_limit = &core_.limits_.max_acceleration;
-    brake_input.acceleration_limit_enabled =
-      core_.limits_.max_acceleration.size() == joint_count;
-    brake_input.velocity_step_limit = nullptr;
-    brake_input.velocity_step_limit_enabled = false;
-    brake_input.settle_duration = core_.stop_settle_duration_;
-    brake_input.timeout = core_.stop_timeout_;
-    brake_input.dt = dt;
-    if (!admittance_controller::check_brake_feasibility(brake_input, detail))
-    {
-      return false;
-    }
-  }
-
-  admittance_controller::FinalCommandCheckContext context;
-  context.num_joints = joint_count;
-  context.dt = dt;
-  context.limits = &core_.command_limits_;
-  context.last_commanded = admittance_controller::view(last_commanded_);
-  context.history = &core_.command_history_;
-  context.candidate_history = &core_.candidate_history_;
-  context.command_baseline_valid = core_.command_baseline_ready_;
-  context.normal_tracking_allowed =
-    core_.state_machine_.state() == admittance_controller::ExecutionState::Running;
-  context.require_normal_tracking = require_normal_tracking;
-  context.reference_acceleration_available = true;
-  context.command_acceleration_trustworthy = true;
-  detail = admittance_controller::check_final_command(
-    admittance_controller::view(output_command_), context);
-  if (detail.reason != admittance_controller::StopReason::None)
+  // 候选历史、制动可行性、最终命令检查全部由核心完成；检查拒绝时不调用出口。
+  if (!core_.prepare_checked_command(dt, require_normal_tracking, detail))
   {
     return false;
   }
 
   ++command_sink_calls_;
-  last_sink_result_ =
-    command_sink().write(admittance_controller::view(output_command_));
+  last_sink_result_ = command_sink().write(core_.command_view());
   if (!last_sink_result_.accepted())
   {
     // 保持原有外部失败原因 WriteFailure；更细的派发原因保存在
@@ -2206,24 +2163,39 @@ bool MoonJtacController::write_checked_command(
     detail.limit = last_sink_result_.limit;
     return false;
   }
-  // 写入成功后才提交候选历史与最后命令快照。
-  admittance_controller::copy_command_history(
-    core_.command_history_, core_.candidate_history_, joint_count);
-  // 记录“实际写入”的命令身份，供非实时诊断日志对照；不参与控制。
+  // 出口接受后由核心唯一一次提交正式历史、最后命令与最后写入位置。
+  if (!core_.commit_written_command())
+  {
+    // 命令已经写出但提交阶段失败：不能宣称未写出，也不能部分提交。
+    detail.reason = admittance_controller::StopReason::ExecutionNotReady;
+    detail.status = admittance_controller::CheckStatus::ExecutionError;
+    return false;
+  }
+  // 记录“实际写入”的命令身份，供非实时诊断日志对照；更新时点仍在成功提交后。
   written_command_sequence_ = next_command_sequence_++;
+  written_command_position0_ = core_.last_commanded_.position.empty()
+    ? 0.0 : core_.last_commanded_.position.front();
+  // ROS 消息缓冲只镜像已接受命令，不参与控制检查。
+  if (
+    output_command_.positions.size() == joint_count &&
+    output_command_.velocities.size() == joint_count &&
+    output_command_.accelerations.size() == joint_count)
+  {
+    std::copy(
+      core_.last_commanded_.position.begin(),
+      core_.last_commanded_.position.end(),
+      output_command_.positions.begin());
+    std::copy(
+      core_.last_commanded_.velocity.begin(),
+      core_.last_commanded_.velocity.end(),
+      output_command_.velocities.begin());
+    std::copy(
+      core_.last_commanded_.acceleration.begin(),
+      core_.last_commanded_.acceleration.end(),
+      output_command_.accelerations.begin());
+    last_commanded_ = output_command_;
+  }
   written_command_hash_ = command_hash(output_command_);
-  written_command_position0_ =
-    output_command_.positions.empty() ? 0.0 : output_command_.positions.front();
-  // 只复制数值向量，避免在实时线程复制消息头中的字符串。
-  std::copy(
-    output_command_.positions.begin(), output_command_.positions.end(),
-    last_commanded_.positions.begin());
-  std::copy(
-    output_command_.velocities.begin(), output_command_.velocities.end(),
-    last_commanded_.velocities.begin());
-  std::copy(
-    output_command_.accelerations.begin(), output_command_.accelerations.end(),
-    last_commanded_.accelerations.begin());
   return true;
 }
 
@@ -3436,9 +3408,9 @@ void MoonJtacController::capture_feedback_snapshot(
   // 仍持有未被接受的候选，不能把它当成本周期已写命令。
   const bool use_written_command =
     written_command_sequence_ != 0 &&
-    last_commanded_.positions.size() == joint_count &&
-    last_commanded_.velocities.size() == joint_count &&
-    last_commanded_.accelerations.size() == joint_count;
+    core_.last_commanded_.position.size() == joint_count &&
+    core_.last_commanded_.velocity.size() == joint_count &&
+    core_.last_commanded_.acceleration.size() == joint_count;
   for (size_t joint = 0; joint < joint_count; ++joint)
   {
     // Action desired 保持名义参考；error 使用同一符号约定：
@@ -3455,11 +3427,12 @@ void MoonJtacController::capture_feedback_snapshot(
     }
     // 最终命令是“已经成功写入”的命令，不是本周期的候选。
     snapshot.command_position[joint] = use_written_command
-      ? last_commanded_.positions[joint] : core_.command_positions_[joint];
+      ? core_.last_commanded_.position[joint] : core_.command_positions_[joint];
     snapshot.command_velocity[joint] = use_written_command
-      ? last_commanded_.velocities[joint] : core_.command_velocities_[joint];
+      ? core_.last_commanded_.velocity[joint] : core_.command_velocities_[joint];
     snapshot.command_acceleration[joint] = use_written_command
-      ? last_commanded_.accelerations[joint] : core_.command_accelerations_[joint];
+      ? core_.last_commanded_.acceleration[joint] :
+      core_.command_accelerations_[joint];
     if (snapshot.admittance_candidate_valid)
     {
       snapshot.candidate_position[joint] = candidate_point_.positions[joint];
@@ -5617,12 +5590,12 @@ controller_interface::return_type MoonJtacController::update(
   trace.command_hash = written_command_hash_;
   trace.command_position0 = written_command_position0_;
   trace.command_velocity0 =
-    last_commanded_.velocities.size() == joint_names_.size()
-      ? last_commanded_.velocities[0]
+    core_.last_commanded_.velocity.size() == joint_names_.size()
+      ? core_.last_commanded_.velocity[0]
       : 0.0;
   trace.command_acceleration0 =
-    last_commanded_.accelerations.size() == joint_names_.size()
-      ? last_commanded_.accelerations[0]
+    core_.last_commanded_.acceleration.size() == joint_names_.size()
+      ? core_.last_commanded_.acceleration[0]
       : 0.0;
   trace_buffer_.push(trace);
   return return_type_for(CycleStatus::Ok);

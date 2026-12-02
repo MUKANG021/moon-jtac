@@ -983,3 +983,18 @@ wrapper: take_ready → receipt → ROS result → acknowledge(receipt) → core
 - ROS 实现 `RosCommandSink` 完成关节顺序映射和接口写入，沿用原
   `write_joint_positions` 的尺寸/非有限整体校验；测试可用预分配脚本出口
   按调用次序返回拒绝/接受，并记录每次实际调用。
+
+### 13.5 最终命令检查与成功写入后的历史
+
+- `JtacCore::prepare_checked_command()` 用核心候选缓冲依次计算候选历史、
+  正常跟踪制动可行性和最终命令检查；只检查、不写命令。拒绝时返回
+  `FaultDetail`，命令出口不得被调用。
+- `JtacCore::commit_written_command()` 只在出口接受后调用一次，统一提交
+  正式命令历史、`last_commanded_` 和 `last_written_positions_`；出口拒绝或
+  提交失败时不部分提交。
+- 候选位置/速度/加速度数值进入核心缓冲；ROS 的 `output_command_` 和
+  `last_commanded_` 消息只作为出口/消息组装镜像，不再是控制历史的唯一来源。
+- `last_commanded_` 与 `command_history_` 继续分开保存：提交时位置含义一致，
+  但 history 的 velocity/acceleration 是位置差分，`last_commanded_` 保存
+  实际写入的原始命令值，不能直接合并。
+- 命令序号和诊断摘要仍在成功提交后更新，时点与旧流程一致。

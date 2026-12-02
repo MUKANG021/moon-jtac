@@ -1,0 +1,11 @@
+# 9.4 最终命令检查与历史提交的依赖说明
+
+- `jtac_core.cpp` 新增引用 `admittance_controller/brake_feasibility.hpp`；
+  该头属于纯执行库，已在普通 CMake 构建中链接，无 ROS 依赖。
+- `JtacCore` 新增 `admittance_controller::JointCommand last_commanded_`，是
+  配置/激活期预分配的纯数值缓冲；周期内只复制，不改变容量。
+- `prepare_checked_command()` 复用原 `compute_candidate_command_history`、
+  `check_brake_feasibility`、`check_final_command`，没有复制第二套检查算法。
+- ROS 消息缓冲 `output_command_`/`last_commanded_` 仅作为镜像；控制器不再
+  用它们做最终检查或控制历史来源。
+- 编译/链接依赖较 9.3 未变化；没有新增 CMake 目标、源文件或第三方库。

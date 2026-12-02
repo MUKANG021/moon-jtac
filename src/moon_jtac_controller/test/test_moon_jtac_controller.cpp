@@ -440,6 +440,12 @@ public:
     const std::vector<double> start_positions = {0.1, 0.2};
     core_.last_written_positions_ = start_positions;
     core_.hold_positions_ = start_positions;
+    core_.last_commanded_.position = start_positions;
+    core_.last_commanded_.velocity.assign(joint_names_.size(), 0.0);
+    core_.last_commanded_.acceleration.assign(joint_names_.size(), 0.0);
+    core_.last_commanded_.position_available = true;
+    core_.last_commanded_.velocity_available = true;
+    core_.last_commanded_.acceleration_available = true;
     for (size_t joint = 0; joint < joint_names_.size(); ++joint)
     {
       last_commanded_.positions[joint] = start_positions[joint];
@@ -805,19 +811,19 @@ public:
         observation.candidate_acceleration.begin());
     }
     if (
-      last_commanded_.positions.size() == joint_count &&
-      last_commanded_.velocities.size() == joint_count &&
-      last_commanded_.accelerations.size() == joint_count)
+      core_.last_commanded_.position.size() == joint_count &&
+      core_.last_commanded_.velocity.size() == joint_count &&
+      core_.last_commanded_.acceleration.size() == joint_count)
     {
       observation.command_valid = true;
       std::copy_n(
-        last_commanded_.positions.begin(), observation.joint_count,
+        core_.last_commanded_.position.begin(), observation.joint_count,
         observation.command_position.begin());
       std::copy_n(
-        last_commanded_.velocities.begin(), observation.joint_count,
+        core_.last_commanded_.velocity.begin(), observation.joint_count,
         observation.command_velocity.begin());
       std::copy_n(
-        last_commanded_.accelerations.begin(), observation.joint_count,
+        core_.last_commanded_.acceleration.begin(), observation.joint_count,
         observation.command_acceleration.begin());
     }
     if (
@@ -846,6 +852,16 @@ public:
   bool replay_candidate_prepared_for_test() const
   {
     return core_.admittance_candidate_prepared_;
+  }
+
+  const admittance_controller::CommandHistory & command_history_for_test() const
+  {
+    return core_.command_history_;
+  }
+
+  const admittance_controller::JointCommand & last_commanded_for_test() const
+  {
+    return core_.last_commanded_;
   }
 
   bool current_goal_identity_for_test(
@@ -1917,6 +1933,7 @@ TEST(MoonJtacControllerTest, scripted_command_sink_reject_then_accept)
     moon_jtac_controller::WriteOutcome::Rejected,
     moon_jtac_controller::WriteOutcome::Accepted};
   rig.controller.scripted_sink_for_test().set_outcomes(outcomes, 2);
+  const auto history_before = rig.controller.command_history_for_test();
   rig.controller.begin_replay_capture();
 
   const auto period = rclcpp::Duration::from_seconds(0.01);
@@ -1940,6 +1957,21 @@ TEST(MoonJtacControllerTest, scripted_command_sink_reject_then_accept)
   EXPECT_TRUE(checks[1].sink_called);
   EXPECT_TRUE(checks[1].accepted);
   EXPECT_TRUE(checks[1].interface_called);
+
+  // 只接受一次：正式历史前进一步，并与最后一次成功接受的命令一致。
+  const auto & history = rig.controller.command_history_for_test();
+  EXPECT_EQ(history.sequence, history_before.sequence + 1);
+  const auto & last_commanded = rig.controller.last_commanded_for_test();
+  for (size_t joint = 0; joint < 2; ++joint)
+  {
+    EXPECT_DOUBLE_EQ(history.position[joint], sink.call(1).positions[joint]);
+    EXPECT_DOUBLE_EQ(
+      last_commanded.position[joint], sink.call(1).positions[joint]);
+    // 位置含义一致；速度/加速度仍分开保存：history 是位置差分，
+    // last_commanded 是实际写入的原始命令，不能合并。
+    EXPECT_DOUBLE_EQ(last_commanded.position[joint], history.position[joint]);
+  }
+  EXPECT_EQ(last_commanded.velocity.size(), 2u);
 }
 
 TEST(MoonJtacControllerTest, scripted_command_sink_reject_reject_accept)
@@ -1953,6 +1985,7 @@ TEST(MoonJtacControllerTest, scripted_command_sink_reject_reject_accept)
     moon_jtac_controller::WriteOutcome::Rejected,
     moon_jtac_controller::WriteOutcome::Accepted};
   rig.controller.scripted_sink_for_test().set_outcomes(outcomes, 3);
+  const auto history_before = rig.controller.command_history_for_test();
   rig.controller.begin_replay_capture();
 
   const auto period = rclcpp::Duration::from_seconds(0.01);
@@ -1968,6 +2001,14 @@ TEST(MoonJtacControllerTest, scripted_command_sink_reject_reject_accept)
   EXPECT_EQ(
     rig.controller.state(), admittance_controller::ExecutionState::Fault);
   EXPECT_EQ(rig.controller.ready_result_count(), 1u);
+
+  // 前两次拒绝不提交；第三次接受后只提交一次，且对应第三次命令。
+  const auto & history = rig.controller.command_history_for_test();
+  EXPECT_EQ(history.sequence, history_before.sequence + 1);
+  for (size_t joint = 0; joint < 2; ++joint)
+  {
+    EXPECT_DOUBLE_EQ(history.position[joint], sink.call(2).positions[joint]);
+  }
 
   jtac_replay::CheckAttempt checks[jtac_replay::kMaxChecks];
   const size_t check_count = replay_check_attempts(rig.controller, checks);
@@ -1989,6 +2030,9 @@ TEST(MoonJtacControllerTest, scripted_command_sink_rejects_all_attempts)
     moon_jtac_controller::WriteOutcome::Rejected,
     moon_jtac_controller::WriteOutcome::Rejected};
   rig.controller.scripted_sink_for_test().set_outcomes(outcomes, 3);
+  const auto history_before = rig.controller.command_history_for_test();
+  const auto last_commanded_before =
+    rig.controller.last_commanded_for_test();
   rig.controller.begin_replay_capture();
 
   const auto period = rclcpp::Duration::from_seconds(0.01);
@@ -2012,6 +2056,19 @@ TEST(MoonJtacControllerTest, scripted_command_sink_rejects_all_attempts)
     EXPECT_FALSE(checks[i].accepted);
   }
   EXPECT_EQ(rig.controller.ready_result_count(), 1u);
+
+  // 所有出口调用都被拒绝：正式历史与最后命令快照不得改变。
+  const auto & history = rig.controller.command_history_for_test();
+  EXPECT_EQ(history.sequence, history_before.sequence);
+  for (size_t joint = 0; joint < 2; ++joint)
+  {
+    EXPECT_DOUBLE_EQ(history.position[joint], history_before.position[joint]);
+  }
+  const auto & last_commanded = rig.controller.last_commanded_for_test();
+  EXPECT_DOUBLE_EQ(
+    last_commanded.position[0], last_commanded_before.position[0]);
+  EXPECT_DOUBLE_EQ(
+    last_commanded.velocity[0], last_commanded_before.velocity[0]);
 }
 
 TEST(MoonJtacControllerTest, activate_holds_without_goal_and_exports_no_references)

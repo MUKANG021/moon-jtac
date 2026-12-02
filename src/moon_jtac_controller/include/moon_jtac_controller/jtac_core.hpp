@@ -237,6 +237,18 @@ public:
   bool make_start_state(TrajectoryStartState & start, StartStateCheck & check);
   /// 保持基准取最后实际写入的命令，并同步导纳保持参考。
   bool establish_hold_baseline();
+
+  // ===== 最终命令检查与提交 =====
+  /// 用核心候选缓冲计算候选历史、正常跟踪制动可行性和最终命令检查。
+  /// 只做检查，不写命令；返回 false 时 detail 给出原因。
+  bool prepare_checked_command(
+    double dt, bool require_normal_tracking,
+    admittance_controller::FaultDetail & detail);
+  /// 命令出口接受后唯一一次提交正式历史、最后命令和最后写入位置。
+  /// 失败时不部分提交，调用方必须按“已写出但提交失败”记录故障。
+  bool commit_written_command();
+  /// 核心候选命令的只读视图；只在本次周期/同步写入调用期间有效。
+  admittance_controller::JointCommandView command_view() const noexcept;
   /// 发布本周期接管快照；只写核心三缓冲，不分配。
   void publish_takeover_state();
   bool takeover_state_stationary() const;
@@ -294,6 +306,9 @@ public:
   std::vector<double> command_positions_;
   std::vector<double> command_velocities_;
   std::vector<double> command_accelerations_;
+  // 最近一次成功写入的完整命令。与 command_history_ 分开保存：
+  // history 的 velocity/acceleration 是位置差分，last_commanded 是原始命令值。
+  admittance_controller::JointCommand last_commanded_;
   std::vector<double> zero_velocity_;
   std::vector<double> zero_acceleration_;
   std::vector<double> last_written_positions_;

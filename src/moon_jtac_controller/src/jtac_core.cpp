@@ -15,6 +15,8 @@
 #include "moon_jtac_controller/jtac_core.hpp"
 
 #include <algorithm>
+
+#include "admittance_controller/brake_feasibility.hpp"
 #include <cmath>
 #include <limits>
 #include <new>
@@ -344,6 +346,12 @@ void JtacCore::allocate_buffers(size_t joint_count)
   command_positions_.assign(joint_count, 0.0);
   command_velocities_.assign(joint_count, 0.0);
   command_accelerations_.assign(joint_count, 0.0);
+  last_commanded_.position.assign(joint_count, 0.0);
+  last_commanded_.velocity.assign(joint_count, 0.0);
+  last_commanded_.acceleration.assign(joint_count, 0.0);
+  last_commanded_.position_available = true;
+  last_commanded_.velocity_available = true;
+  last_commanded_.acceleration_available = true;
   zero_velocity_.assign(joint_count, 0.0);
   zero_acceleration_.assign(joint_count, 0.0);
   last_written_positions_.assign(joint_count, 0.0);
@@ -377,6 +385,7 @@ void JtacCore::reset_allocated_buffers()
   command_positions_.clear();
   command_velocities_.clear();
   command_accelerations_.clear();
+  last_commanded_ = admittance_controller::JointCommand{};
   zero_velocity_.clear();
   zero_acceleration_.clear();
   last_written_positions_.clear();
@@ -559,6 +568,12 @@ CoreOperationResult JtacCore::activate(const JointFeedbackSample & initial_feedb
     zero_velocity_.assign(joint_count, 0.0);
     zero_acceleration_.assign(joint_count, 0.0);
     last_written_positions_ = initial_positions_;
+    last_commanded_.position = initial_positions_;
+    last_commanded_.velocity.assign(joint_count, 0.0);
+    last_commanded_.acceleration.assign(joint_count, 0.0);
+    last_commanded_.position_available = true;
+    last_commanded_.velocity_available = true;
+    last_commanded_.acceleration_available = true;
     endpoint_positions_ = initial_positions_;
     endpoint_velocities_.assign(joint_count, 0.0);
     previous_feedback_ = initial_positions_;
@@ -1115,6 +1130,133 @@ bool JtacCore::establish_hold_baseline()
   {
     return false;
   }
+  return true;
+}
+
+admittance_controller::JointCommandView JtacCore::command_view() const noexcept
+{
+  admittance_controller::JointCommandView view;
+  view.position = {command_positions_.data(), command_positions_.size()};
+  view.velocity = {command_velocities_.data(), command_velocities_.size()};
+  view.acceleration = {
+    command_accelerations_.data(), command_accelerations_.size()};
+  view.position_available = !command_positions_.empty();
+  view.velocity_available = !command_velocities_.empty();
+  view.acceleration_available = !command_accelerations_.empty();
+  return view;
+}
+
+bool JtacCore::prepare_checked_command(
+  double dt, bool require_normal_tracking,
+  admittance_controller::FaultDetail & detail)
+{
+  detail = admittance_controller::FaultDetail{};
+  const size_t joint_count = joint_names_.size();
+  if (
+    command_positions_.size() != joint_count ||
+    command_velocities_.size() != joint_count ||
+    command_accelerations_.size() != joint_count ||
+    last_commanded_.position.size() != joint_count ||
+    last_commanded_.velocity.size() != joint_count ||
+    last_commanded_.acceleration.size() != joint_count ||
+    command_limits_.size() != joint_count)
+  {
+    detail.reason = admittance_controller::StopReason::InvalidInput;
+    detail.status = admittance_controller::CheckStatus::InputError;
+    return false;
+  }
+
+  // 候选历史是独立缓冲区；检查通过前不得覆盖正式历史。
+  admittance_controller::MutableJointCommandView command;
+  command.position = {command_positions_.data(), command_positions_.size()};
+  command.velocity = {command_velocities_.data(), command_velocities_.size()};
+  command.acceleration = {
+    command_accelerations_.data(), command_accelerations_.size()};
+  command.position_available = true;
+  command.velocity_available = true;
+  command.acceleration_available = true;
+  admittance_controller::compute_candidate_command_history(
+    command, command_history_, command_limits_, joint_count, dt,
+    candidate_history_);
+
+  // 正常跟踪候选还必须满足“从该候选状态出发仍能在停止边界前停住”。
+  // 停止/保持候选不重复做该检查：它们本身就是停止策略的输出。
+  if (require_normal_tracking && stop_configured_)
+  {
+    admittance_controller::BrakeFeasibilityInput brake_input;
+    brake_input.num_joints = joint_count;
+    brake_input.position = &candidate_history_.position;
+    brake_input.velocity = &candidate_history_.velocity;
+    brake_input.lower = &stop_lower_;
+    brake_input.upper = &stop_upper_;
+    brake_input.deceleration = &stop_deceleration_;
+    brake_input.position_margin = &stop_position_margin_;
+    brake_input.following_error = &stop_following_error_;
+    brake_input.acceleration_limit = &limits_.max_acceleration;
+    brake_input.acceleration_limit_enabled =
+      limits_.max_acceleration.size() == joint_count;
+    brake_input.velocity_step_limit = nullptr;
+    brake_input.velocity_step_limit_enabled = false;
+    brake_input.settle_duration = stop_settle_duration_;
+    brake_input.timeout = stop_timeout_;
+    brake_input.dt = dt;
+    if (!admittance_controller::check_brake_feasibility(brake_input, detail))
+    {
+      return false;
+    }
+  }
+
+  admittance_controller::FinalCommandCheckContext context;
+  context.num_joints = joint_count;
+  context.dt = dt;
+  context.limits = &command_limits_;
+  context.last_commanded = admittance_controller::view(last_commanded_);
+  context.history = &command_history_;
+  context.candidate_history = &candidate_history_;
+  context.command_baseline_valid = command_baseline_ready_;
+  context.normal_tracking_allowed =
+    state_machine_.state() == admittance_controller::ExecutionState::Running;
+  context.require_normal_tracking = require_normal_tracking;
+  context.reference_acceleration_available = true;
+  context.command_acceleration_trustworthy = true;
+  detail = admittance_controller::check_final_command(
+    admittance_controller::view(command), context);
+  return detail.reason == admittance_controller::StopReason::None;
+}
+
+bool JtacCore::commit_written_command()
+{
+  const size_t joint_count = joint_names_.size();
+  if (
+    command_positions_.size() != joint_count ||
+    command_velocities_.size() != joint_count ||
+    command_accelerations_.size() != joint_count ||
+    last_commanded_.position.size() != joint_count ||
+    last_commanded_.velocity.size() != joint_count ||
+    last_commanded_.acceleration.size() != joint_count ||
+    last_written_positions_.size() != joint_count ||
+    candidate_history_.position.size() != joint_count)
+  {
+    return false;
+  }
+  admittance_controller::copy_command_history(
+    command_history_, candidate_history_, joint_count);
+  std::copy(
+    command_positions_.begin(), command_positions_.end(),
+    last_commanded_.position.begin());
+  std::copy(
+    command_velocities_.begin(), command_velocities_.end(),
+    last_commanded_.velocity.begin());
+  std::copy(
+    command_accelerations_.begin(), command_accelerations_.end(),
+    last_commanded_.acceleration.begin());
+  last_commanded_.position_available = true;
+  last_commanded_.velocity_available = true;
+  last_commanded_.acceleration_available = true;
+  // last_written_positions_ 的成功更新归核心：只在出口接受并提交后发生。
+  std::copy(
+    command_positions_.begin(), command_positions_.end(),
+    last_written_positions_.begin());
   return true;
 }
 
