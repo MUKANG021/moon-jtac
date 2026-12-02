@@ -1,0 +1,4900 @@
+// Copyright (c) 2026, swh
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+#include <gmock/gmock.h>
+
+#include <algorithm>
+#include <array>
+#include <atomic>
+#include <chrono>
+#include <cmath>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <iostream>
+#include <iterator>
+#include <limits>
+#include <memory>
+#include <mutex>
+#include <new>
+#include <string>
+#include <thread>
+#include <vector>
+
+#include "controller_interface/chainable_controller_interface.hpp"
+#include "hardware_interface/loaned_command_interface.hpp"
+#include "hardware_interface/loaned_state_interface.hpp"
+#include "moon_jtac_controller/moon_jtac_controller.hpp"
+#include "pluginlib/class_loader.hpp"
+#include "rclcpp/executors/single_threaded_executor.hpp"
+#include "rclcpp/utilities.hpp"
+#include "rcutils/logging.h"
+
+namespace
+{
+std::atomic<size_t> g_allocations{0};
+// 只统计测试主线程（也就是直接调用 update() 的线程）的分配。
+// ROS/DDS 后台线程的偶发分配不属于实时控制路径，不能污染实时性断言。
+thread_local bool g_count_allocations = false;
+using FollowJointTrajectory = control_msgs::action::FollowJointTrajectory;
+
+/// 统计所有实际输出的日志消息；用于证明实时周期只提交诊断事件、
+/// 不直接调用 ROS 日志。
+std::atomic<int> g_log_messages{0};
+void counting_log_output(
+  const rcutils_log_location_t * /*location*/, int /*severity*/,
+  const char * /*name*/, rcutils_time_point_value_t /*timestamp*/,
+  const char * /*format*/, va_list * /*args*/)
+{
+  g_log_messages.fetch_add(1, std::memory_order_relaxed);
+}
+}  // namespace
+
+void * operator new(std::size_t size)
+{
+  if (g_count_allocations)
+  {
+    g_allocations.fetch_add(1, std::memory_order_relaxed);
+  }
+  if (void * pointer = std::malloc(size == 0 ? 1 : size))
+  {
+    return pointer;
+  }
+  throw std::bad_alloc();
+}
+
+void operator delete(void * pointer) noexcept
+{
+  std::free(pointer);
+}
+
+void operator delete(void * pointer, std::size_t) noexcept
+{
+  std::free(pointer);
+}
+
+void * operator new[](std::size_t size)
+{
+  if (g_count_allocations)
+  {
+    g_allocations.fetch_add(1, std::memory_order_relaxed);
+  }
+  if (void * pointer = std::malloc(size == 0 ? 1 : size))
+  {
+    return pointer;
+  }
+  throw std::bad_alloc();
+}
+
+void operator delete[](void * pointer) noexcept
+{
+  std::free(pointer);
+}
+
+void operator delete[](void * pointer, std::size_t) noexcept
+{
+  std::free(pointer);
+}
+
+namespace
+{
+/// 测试注入的导纳实现：记录控制器传入的参考/当前状态/测量力，
+/// 并按固定修正生成候选。真实导纳公式由 admittance_controller 的测试覆盖。
+class FakeAdmittanceInput : public moon_jtac_controller::AdmittanceInput
+{
+public:
+  bool configure(
+    const std::shared_ptr<rclcpp_lifecycle::LifecycleNode> & /*node*/,
+    size_t /*num_joints*/) override
+  {
+    ++configure_count;
+    // 与 AdmittanceRule::configure 一致：重新配置清空运行期状态，但保留
+    // 参数版本。用计数模拟“旧积分/候选不得跨 configure 恢复”。
+    prepare_count = 0;
+    commit_count = 0;
+    discard_count = 0;
+    reset_count = 0;
+    last_hold.clear();
+    return true;
+  }
+
+  void update_parameters() override
+  {
+    ++update_parameters_count;
+    ++parameter_version_value;
+  }
+
+  uint64_t parameter_version() const override { return parameter_version_value; }
+
+  const std::string & ft_sensor_name() const override
+  {
+    static const std::string empty;
+    return empty;
+  }
+
+  bool reset_for_hold(const std::vector<double> & hold_reference) override
+  {
+    ++reset_count;
+    last_hold = hold_reference;
+    return true;
+  }
+
+  admittance_controller::StopReason prepare(
+    const trajectory_msgs::msg::JointTrajectoryPoint & current_joint_state,
+    const geometry_msgs::msg::Wrench & measured_wrench,
+    const trajectory_msgs::msg::JointTrajectoryPoint & reference_joint_state,
+    const rclcpp::Duration & /*period*/,
+    trajectory_msgs::msg::JointTrajectoryPoint & candidate) override
+  {
+    ++prepare_count;
+    last_current = current_joint_state;
+    last_wrench = measured_wrench;
+    last_reference = reference_joint_state;
+    if (fail_prepare)
+    {
+      detail.reason = admittance_controller::StopReason::NumericalFailure;
+      detail.status = admittance_controller::CheckStatus::InputError;
+      return detail.reason;
+    }
+    candidate = reference_joint_state;
+    if (!candidate.positions.empty())
+    {
+      candidate.positions[0] += correction_position;
+      candidate.velocities[0] += correction_velocity;
+      candidate.accelerations[0] += correction_acceleration;
+    }
+    return admittance_controller::StopReason::None;
+  }
+
+  bool commit_candidate() override
+  {
+    ++commit_count;
+    return true;
+  }
+
+  void discard_candidate() override { ++discard_count; }
+
+  const admittance_controller::FaultDetail & last_fault_detail() const override
+  {
+    return detail;
+  }
+
+  void last_wrench_sample(
+    moon_jtac_controller::AdmittanceWrenchSample & sample) const override
+  {
+    sample = moon_jtac_controller::AdmittanceWrenchSample{};
+    sample.raw_valid = true;
+    sample.compensated_valid = true;
+    sample.raw = {last_wrench.force.x, last_wrench.force.y, last_wrench.force.z,
+      last_wrench.torque.x, last_wrench.torque.y, last_wrench.torque.z};
+    sample.compensated = sample.raw;
+  }
+
+  void last_transform(
+    moon_jtac_controller::AdmittanceTransformSample & sample) const override
+  {
+    sample = moon_jtac_controller::AdmittanceTransformSample{};
+    sample.valid = true;
+  }
+
+  const std::string & raw_wrench_frame() const override
+  {
+    static const std::string frame = "fake_ft_link";
+    return frame;
+  }
+
+  const std::string & compensated_wrench_frame() const override
+  {
+    static const std::string frame = "fake_base_link";
+    return frame;
+  }
+
+  int configure_count = 0;
+  int update_parameters_count = 0;
+  int reset_count = 0;
+  uint64_t parameter_version_value = 0;
+  int prepare_count = 0;
+  int commit_count = 0;
+  int discard_count = 0;
+  bool fail_prepare = false;
+  double correction_position = 0.001;
+  double correction_velocity = 0.002;
+  double correction_acceleration = 0.003;
+  std::vector<double> last_hold;
+  trajectory_msgs::msg::JointTrajectoryPoint last_reference;
+  trajectory_msgs::msg::JointTrajectoryPoint last_current;
+  geometry_msgs::msg::Wrench last_wrench;
+  admittance_controller::FaultDetail detail;
+};
+
+std::shared_ptr<FollowJointTrajectory::Goal> make_valid_goal()
+{
+  auto goal = std::make_shared<FollowJointTrajectory::Goal>();
+  goal->trajectory.joint_names = {"joint1", "joint2"};
+  trajectory_msgs::msg::JointTrajectoryPoint point;
+  point.positions = {0.1, 0.2};
+  point.velocities = {0.0, 0.0};
+  point.time_from_start.sec = 0;
+  goal->trajectory.points.push_back(point);
+  point.positions = {0.5, 0.6};
+  // 第一版在接收阶段拒绝非零末端速度；合法目标必须以接近零的速度结束。
+  point.velocities = {0.0, 0.0};
+  point.time_from_start.sec = 2;
+  goal->trajectory.points.push_back(point);
+  return goal;
+}
+
+class TestableMoonJtacController : public moon_jtac_controller::MoonJtacController
+{
+public:
+  bool use_fake_admittance = false;
+  FakeAdmittanceInput * fake_admittance = nullptr;
+
+  admittance_controller::ExecutionState state() const
+  {
+    return state_machine_.state();
+  }
+
+  admittance_controller::StopPhase stop_phase() const
+  {
+    return state_machine_.phase();
+  }
+
+  bool stop_configured() const { return stop_configured_; }
+
+  double stop_settle_duration() const { return stop_settle_duration_; }
+
+  const std::vector<double> & stop_deceleration() const
+  {
+    return stop_deceleration_;
+  }
+
+  const StopRuntime & stop_runtime() const { return stop_runtime_; }
+
+  rclcpp_lifecycle::LifecycleNode::SharedPtr node_for_test() const
+  {
+    return get_node();
+  }
+
+  bool deactivate_for_test()
+  {
+    return on_deactivate(rclcpp_lifecycle::State()) ==
+           controller_interface::CallbackReturn::SUCCESS;
+  }
+
+  bool activate_for_test()
+  {
+    return on_activate(rclcpp_lifecycle::State()) ==
+           controller_interface::CallbackReturn::SUCCESS;
+  }
+
+  const std::vector<double> & hold_positions() const { return hold_positions_; }
+
+  /// 绕过 Action 服务器，直接向目标账本注入一个已准备目标并启动；
+  /// 仅用于验证实时路径，所有准备和分配都在调用前完成。
+  bool inject_running_goal(
+    double command_upper_limit = std::numeric_limits<double>::infinity(),
+    double duration = 2.0, double position_delta = 0.4,
+    double end_velocity = 0.0, bool with_midpoint = false,
+    double command_velocity_limit = std::numeric_limits<double>::infinity())
+  {
+    const auto set_time = [](trajectory_msgs::msg::JointTrajectoryPoint & target,
+                             double seconds) {
+        const int64_t ns = static_cast<int64_t>(std::llround(seconds * 1e9));
+        target.time_from_start.sec = static_cast<int32_t>(ns / 1000000000LL);
+        target.time_from_start.nanosec = static_cast<uint32_t>(ns % 1000000000LL);
+      };
+    trajectory_msgs::msg::JointTrajectory trajectory;
+    trajectory.joint_names = joint_names_;
+    trajectory_msgs::msg::JointTrajectoryPoint point;
+    point.positions = {0.1, 0.2};
+    point.velocities = {0.0, 0.0};
+    set_time(point, 0.0);
+    trajectory.points.push_back(point);
+    if (with_midpoint)
+    {
+      // 增加一个内部路点，用于验证段切换不会重置导纳积分。
+      point.positions = {
+        0.1 + 0.5 * position_delta, 0.2 + 0.5 * position_delta};
+      point.velocities = {0.0, 0.0};
+      set_time(point, 0.5 * duration);
+      trajectory.points.push_back(point);
+    }
+    point.positions = {0.1 + position_delta, 0.2 + position_delta};
+    point.velocities = {end_velocity, end_velocity};
+    set_time(point, duration);
+    trajectory.points.push_back(point);
+
+    moon_jtac_controller::PreparedTrajectory prepared;
+    moon_jtac_controller::TrajectoryValidationError error;
+    if (!validator_.validate(trajectory, joint_names_, limits_, prepared, error))
+    {
+      return false;
+    }
+    moon_jtac_controller::GoalContext context;
+    context.goal_id = 1;
+    context.execution_generation = 1;
+    context.trajectory_slot = 1;
+    context.phase = moon_jtac_controller::GoalPhase::Pending;
+    context.trajectory = std::move(prepared);
+    capture_parameter_versions(context);
+    FollowJointTrajectory::Goal tolerance_goal;
+    tolerance_goal.trajectory = trajectory;
+    if (!moon_jtac_controller::build_tolerance_snapshot(
+          tolerance_goal, joint_names_, tolerance_defaults_, continuous_joints_,
+          context.tolerances, error))
+    {
+      return false;
+    }
+    const size_t slot = goal_ledger_.admit(context);
+    if (slot == moon_jtac_controller::GoalLedger::kInvalidSlot)
+    {
+      return false;
+    }
+    current_goal_slot_ = slot;
+    current_trajectory_slot_ = 1;
+    // 测试注入绕过 6.8 的首点前过渡：把命令基准同步到轨迹首点，模拟已完成的起点衔接。
+    const std::vector<double> start_positions = {0.1, 0.2};
+    last_written_positions_ = start_positions;
+    hold_positions_ = start_positions;
+    for (size_t joint = 0; joint < joint_names_.size(); ++joint)
+    {
+      last_commanded_.positions[joint] = start_positions[joint];
+      last_commanded_.velocities[joint] = 0.0;
+      last_commanded_.accelerations[joint] = 0.0;
+    }
+    admittance_controller::establish_command_history_baseline(
+      command_history_, start_positions, joint_names_.size(), true);
+    if (std::isfinite(command_upper_limit))
+    {
+      // 命令上限与停止边界必须来自同一份约束；否则制动可行性会按更宽的
+      // 停止边界通过，随后最终命令检查才拒绝，停止也会越过同一上限。
+      command_limits_[0].runtime_upper = command_upper_limit;
+      if (stop_upper_.size() == joint_names_.size())
+      {
+        stop_upper_[0] = command_upper_limit;
+      }
+    }
+    if (std::isfinite(command_velocity_limit))
+    {
+      // 速度上限只影响最终命令检查，不妨碍制动可行性（位置边界仍然充足）。
+      command_limits_[0].velocity_check_enabled = true;
+      command_limits_[0].velocity_limited = true;
+      command_limits_[0].max_velocity = command_velocity_limit;
+    }
+    if (
+      admittance_input_ != nullptr &&
+      !admittance_input_->reset_for_hold(start_positions))
+    {
+      return false;
+    }
+    if (!goal_ledger_.start(slot))
+    {
+      return false;
+    }
+    admittance_controller::TransitionConditions conditions;
+    conditions.reference_synced = true;
+    conditions.blocking_fault = false;
+    state_machine_.handle(
+      admittance_controller::ExecutionEvent::StartRequested, conditions);
+    goal_active_.store(true);
+    return state_machine_.state() == admittance_controller::ExecutionState::Running;
+  }
+
+  bool inject_pending_goal(
+    int64_t start_time_ns, const std::vector<double> & start_position)
+  {
+    trajectory_msgs::msg::JointTrajectory trajectory;
+    trajectory.joint_names = joint_names_;
+    trajectory_msgs::msg::JointTrajectoryPoint point;
+    point.positions = {0.1, 0.2};
+    point.velocities = {0.0, 0.0};
+    point.time_from_start.sec = 0;
+    trajectory.points.push_back(point);
+    point.positions = {0.5, 0.6};
+    point.velocities = {0.0, 0.0};
+    point.time_from_start.sec = 2;
+    trajectory.points.push_back(point);
+
+    moon_jtac_controller::TrajectoryStartState start;
+    start.position = start_position;
+    start.velocity.assign(joint_names_.size(), 0.0);
+    start.acceleration.assign(joint_names_.size(), 0.0);
+    start.position_tolerance = start_position_tolerance_;
+    start.velocity_tolerance = start_velocity_tolerance_;
+
+    moon_jtac_controller::PreparedTrajectory prepared;
+    moon_jtac_controller::TrajectoryValidationError error;
+    if (!validator_.validate(
+          trajectory, joint_names_, limits_, prepared, error, &start))
+    {
+      return false;
+    }
+    moon_jtac_controller::GoalContext context;
+    context.goal_id = 1;
+    context.execution_generation = 1;
+    context.trajectory_slot = 1;
+    context.phase = moon_jtac_controller::GoalPhase::Pending;
+    context.trajectory = std::move(prepared);
+    capture_parameter_versions(context);
+    context.start_time_ns = start_time_ns;
+    context.start_position = start.position;
+    context.start_velocity = start.velocity;
+    context.prepared_execution_state =
+      static_cast<int32_t>(state_machine_.state());
+    FollowJointTrajectory::Goal tolerance_goal;
+    tolerance_goal.trajectory = trajectory;
+    if (!moon_jtac_controller::build_tolerance_snapshot(
+          tolerance_goal, joint_names_, tolerance_defaults_, continuous_joints_,
+          context.tolerances, error))
+    {
+      return false;
+    }
+    const size_t slot = goal_ledger_.admit(context);
+    if (slot == moon_jtac_controller::GoalLedger::kInvalidSlot)
+    {
+      return false;
+    }
+    goal_handles_[slot].reset();
+    PendingGoal pending;
+    pending.slot = slot;
+    pending.goal_id = context.goal_id;
+    pending.execution_generation = context.execution_generation;
+    pending.request_sequence = next_request_sequence_++;
+    goal_active_.store(true);
+    pending_goal_.writeFromNonRT(pending);
+    return true;
+  }
+
+  size_t ready_result_count() const
+  {
+    size_t count = 0;
+    for (size_t slot = 0; slot < moon_jtac_controller::GoalLedger::kSlotCount; ++slot)
+    {
+      if (goal_ledger_.is_ready(slot))
+      {
+        ++count;
+      }
+    }
+    return count;
+  }
+
+  rclcpp_action::GoalResponse goal_response_for_test(
+    std::shared_ptr<const FollowJointTrajectory::Goal> goal)
+  {
+    return handle_goal(rclcpp_action::GoalUUID{}, std::move(goal));
+  }
+
+  bool goal_active_for_test() const { return goal_active_.load(); }
+
+  double active_trajectory_time() const
+  {
+    const size_t slot = goal_ledger_.active_slot();
+    const auto * context = goal_ledger_.context(slot);
+    return context == nullptr ? 0.0 : context->trajectory_time;
+  }
+
+  size_t active_segment_index() const
+  {
+    const size_t slot = goal_ledger_.active_slot();
+    const auto * context = goal_ledger_.context(slot);
+    return context == nullptr ? 0 : context->segment_index;
+  }
+
+  void bump_parameter_version_for_test()
+  {
+    parameter_version_.fetch_add(1, std::memory_order_release);
+  }
+
+  void bump_admittance_parameter_version_for_test()
+  {
+    admittance_parameter_version_.fetch_add(1, std::memory_order_release);
+  }
+
+  void bump_stop_parameter_version_for_test()
+  {
+    stop_parameter_version_.fetch_add(1, std::memory_order_release);
+  }
+
+  uint64_t motion_parameter_version_for_test() const
+  {
+    return parameter_version_.load(std::memory_order_acquire);
+  }
+
+  uint64_t admittance_parameter_version_for_test() const
+  {
+    return admittance_parameter_version_.load(std::memory_order_acquire);
+  }
+
+  uint64_t stop_parameter_version_for_test() const
+  {
+    return stop_parameter_version_.load(std::memory_order_acquire);
+  }
+
+  bool trace_logging_enabled_for_test() const
+  {
+    return trace_logging_enabled_.load(std::memory_order_acquire);
+  }
+
+  double feedback_rate_for_test() const { return feedback_rate_hz_; }
+
+  double diagnostic_rate_for_test() const { return diagnostic_rate_hz_; }
+
+  std_srvs::srv::Trigger::Response::SharedPtr request_stop_and_exit_for_test()
+  {
+    auto request = std::make_shared<std_srvs::srv::Trigger::Request>();
+    auto response = std::make_shared<std_srvs::srv::Trigger::Response>();
+    handle_stop_and_exit_request(request, response);
+    return response;
+  }
+
+  static constexpr uint8_t kExitStopping =
+    static_cast<uint8_t>(ExitPhase::Stopping);
+  static constexpr uint8_t kExitStopped =
+    static_cast<uint8_t>(ExitPhase::Stopped);
+  static constexpr uint8_t kExitFault =
+    static_cast<uint8_t>(ExitPhase::Fault);
+
+  uint8_t exit_phase_for_test() const
+  {
+    return exit_phase_.load(std::memory_order_acquire);
+  }
+
+  bool exit_stop_confirmed_for_test() const
+  {
+    return exit_stop_confirmed_.load(std::memory_order_acquire);
+  }
+
+  void update_exit_state_for_test()
+  {
+    std::lock_guard<std::mutex> lock(non_realtime_mutex_);
+    update_exit_state_locked();
+  }
+
+  const std::string & configuration_name_for_test() const
+  {
+    return configuration_name_;
+  }
+
+  const std::string & configuration_source_for_test() const
+  {
+    return configuration_source_;
+  }
+
+  const std::string & configuration_session_id_for_test() const
+  {
+    return configuration_session_id_;
+  }
+
+  const std::string & configuration_parameter_digest_for_test() const
+  {
+    return configuration_parameter_digest_;
+  }
+
+  std::string configuration_identity_json_for_test() const
+  {
+    moon_jtac_controller::ConfigurationRecord record;
+    record.name = configuration_name_;
+    record.source = configuration_source_;
+    record.source_digest = configuration_source_digest_;
+    record.session_id = configuration_session_id_;
+    record.controller = get_node()->get_name();
+    record.code_version = configuration_code_version_;
+    record.parameter_digest = configuration_parameter_digest_;
+    record.fixed_configuration = fixed_configuration_;
+    return moon_jtac_controller::configuration_identity_json(record);
+  }
+
+  const std::vector<std::pair<std::string, std::string>> &
+  configuration_default_tolerances_for_test() const
+  {
+    return configuration_default_tolerances_;
+  }
+
+  bool has_pending_parameter_update_for_test() const
+  {
+    return pending_motion_parameter_update_.load(std::memory_order_acquire) ||
+           pending_stop_parameter_update_.load(std::memory_order_acquire);
+  }
+
+  bool apply_pending_parameters_for_test()
+  {
+    std::lock_guard<std::mutex> lock(non_realtime_mutex_);
+    return apply_admittance_parameters_locked();
+  }
+
+  void apply_parameters_if_idle_for_test()
+  {
+    std::lock_guard<std::mutex> lock(non_realtime_mutex_);
+    apply_parameters_if_idle_locked();
+  }
+
+  rcl_interfaces::msg::SetParametersResult set_parameters_for_test(
+    const std::vector<rclcpp::Parameter> & parameters)
+  {
+    return on_parameter_set(parameters);
+  }
+
+  void set_runtime_update_flag_for_test(bool value)
+  {
+    const std::string name =
+      "admittance_controller.enable_parameter_update_without_reactivation";
+    if (!get_node()->has_parameter(name))
+    {
+      get_node()->declare_parameter(name, value);
+    }
+    else
+    {
+      get_node()->set_parameter(rclcpp::Parameter(name, value));
+    }
+  }
+
+  /// 按当前活动目标身份排入取消请求；match_identity=false 用于模拟旧目标取消。
+  void enqueue_cancel_for_test(bool match_identity = true)
+  {
+    const size_t slot = goal_ledger_.active_slot();
+    auto * context = goal_ledger_.context(slot);
+    if (context == nullptr)
+    {
+      return;
+    }
+    PendingCancel cancel;
+    cancel.slot = slot;
+    cancel.goal_id = match_identity ? context->goal_id : context->goal_id + 1000;
+    cancel.execution_generation = context->execution_generation;
+    cancel.request_sequence = next_cancel_sequence_++;
+    pending_cancel_.writeFromNonRT(cancel);
+  }
+
+  void release_reserved_goal_for_test()
+  {
+    if (reserved_goal_slot_ != moon_jtac_controller::GoalLedger::kInvalidSlot)
+    {
+      goal_ledger_.release(reserved_goal_slot_);
+      reserved_goal_slot_ = moon_jtac_controller::GoalLedger::kInvalidSlot;
+      goal_active_.store(false);
+    }
+  }
+
+  /// 模拟陈旧 pending 请求：槽位不变，但身份与当前上下文不匹配。
+  void corrupt_pending_identity_for_test()
+  {
+    const PendingGoal * pending = pending_goal_.readFromNonRT();
+    if (pending == nullptr)
+    {
+      return;
+    }
+    PendingGoal stale = *pending;
+    stale.goal_id += 1000;
+    stale.request_sequence = next_request_sequence_++;
+    pending_goal_.writeFromNonRT(stale);
+  }
+
+  void deliver_goal_results_for_test() { deliver_goal_results(); }
+
+  /// 在写命令的精确时刻读取账本访问计数：此时 update() 正在使用
+  /// 已接管/待接管目标的上下文，未登记的槽位会读到 0。
+  struct SlotGuardObservation
+  {
+    bool valid = false;
+    size_t current_slot = moon_jtac_controller::GoalLedger::kInvalidSlot;
+    uint32_t current_access = 0;
+    size_t pending_slot = moon_jtac_controller::GoalLedger::kInvalidSlot;
+    uint32_t pending_access = 0;
+  };
+
+  const SlotGuardObservation & write_point_guard_observation() const
+  {
+    return write_point_guard_observation_;
+  }
+
+  /// 清空停止候选缓冲，使下一周期停止生成失败（模拟生成器内部失败）。
+  void clear_stop_candidate_buffers_for_test() { stop_positions_.clear(); }
+
+  void publish_traces_for_test()
+  {
+    std::lock_guard<std::mutex> lock(non_realtime_mutex_);
+    publish_traces_locked();
+  }
+
+  bool pop_trace_for_test(moon_jtac_controller::ExecutionTrace & trace)
+  {
+    return trace_buffer_.pop(trace);
+  }
+
+  void clear_traces_for_test()
+  {
+    moon_jtac_controller::ExecutionTrace trace;
+    while (trace_buffer_.pop(trace))
+    {
+    }
+  }
+
+  moon_jtac_controller::GoalContext * active_context_for_test()
+  {
+    return goal_ledger_.context(goal_ledger_.active_slot());
+  }
+
+  moon_jtac_controller::GoalContext * ready_context_for_test()
+  {
+    for (size_t slot = 0; slot < moon_jtac_controller::GoalLedger::kSlotCount; ++slot)
+    {
+      if (goal_ledger_.is_ready(slot))
+      {
+        return goal_ledger_.context(slot);
+      }
+    }
+    return nullptr;
+  }
+
+  bool has_active_goal_for_test() const { return goal_ledger_.has_active_goal(); }
+
+  bool force_endpoint_wait_for_test()
+  {
+    auto * context = active_context_for_test();
+    if (context == nullptr)
+    {
+      return false;
+    }
+    context->mark_endpoint_wait();
+    return true;
+  }
+
+  bool set_active_goal_tolerances_for_test(
+    std::vector<control_msgs::msg::JointTolerance> goal_tolerance,
+    double goal_time_tolerance)
+  {
+    auto * context = active_context_for_test();
+    if (context == nullptr)
+    {
+      return false;
+    }
+    FollowJointTrajectory::Goal goal;
+    goal.path_tolerance = context->path_tolerance;
+    goal.goal_tolerance = std::move(goal_tolerance);
+    const int64_t ns = static_cast<int64_t>(std::llround(goal_time_tolerance * 1e9));
+    goal.goal_time_tolerance.sec = static_cast<int32_t>(ns / 1000000000LL);
+    goal.goal_time_tolerance.nanosec = static_cast<uint32_t>(ns % 1000000000LL);
+    moon_jtac_controller::TrajectoryToleranceSnapshot snapshot;
+    moon_jtac_controller::TrajectoryValidationError error;
+    if (!moon_jtac_controller::build_tolerance_snapshot(
+          goal, joint_names_, tolerance_defaults_, continuous_joints_, snapshot, error))
+    {
+      return false;
+    }
+    context->goal_tolerance = goal.goal_tolerance;
+    context->tolerances = std::move(snapshot);
+    return true;
+  }
+
+  bool standard_goal_for_test(
+    const moon_jtac_controller::GoalContext & context,
+    moon_jtac_controller::ExecutionTrace & trace,
+    admittance_controller::FaultDetail & detail)
+  {
+    return standard_goal_satisfied(context, trace, detail);
+  }
+
+  bool completion_for_test(
+    const moon_jtac_controller::GoalContext & context,
+    moon_jtac_controller::ExecutionTrace & trace,
+    admittance_controller::FaultDetail & detail)
+  {
+    return completion_conditions_satisfied(context, trace, detail);
+  }
+
+  bool following_for_test(
+    const moon_jtac_controller::GoalContext & context,
+    moon_jtac_controller::ExecutionTrace & trace,
+    admittance_controller::FaultDetail & detail)
+  {
+    return check_following_protection(context, trace, detail);
+  }
+
+  bool path_for_test(
+    const moon_jtac_controller::GoalContext & context,
+    const std::vector<double> & reference_position,
+    const std::vector<double> & reference_velocity,
+    moon_jtac_controller::ExecutionTrace & trace,
+    admittance_controller::FaultDetail & detail)
+  {
+    return check_path_tolerance(
+      context, reference_position, reference_velocity, trace, detail);
+  }
+
+  void set_endpoint_for_test(
+    std::vector<double> positions, std::vector<double> velocities)
+  {
+    endpoint_positions_ = std::move(positions);
+    endpoint_velocities_ = std::move(velocities);
+  }
+
+  void set_feedback_positions_for_test(std::vector<double> positions)
+  {
+    feedback_ = std::move(positions);
+  }
+
+  void set_actual_velocity_for_test(
+    std::vector<double> velocity,
+    moon_jtac_controller::VelocitySource source =
+      moon_jtac_controller::VelocitySource::Hardware)
+  {
+    actual_velocities_ = std::move(velocity);
+    velocity_source_ = source;
+  }
+
+  void set_last_written_for_test(std::vector<double> positions)
+  {
+    last_written_positions_ = std::move(positions);
+  }
+
+  /// 同时收紧停止边界和最终命令位置边界，用于构造“位置仍在范围内，
+  /// 但已无法在边界前停止”的场景。
+  void set_stop_bounds_for_test(
+    std::vector<double> lower, std::vector<double> upper)
+  {
+    stop_lower_ = lower;
+    stop_upper_ = upper;
+    for (size_t joint = 0;
+      joint < command_limits_.size() && joint < lower.size() && joint < upper.size();
+      ++joint)
+    {
+      command_limits_[joint].position_check_enabled = true;
+      command_limits_[joint].position_limited = true;
+      command_limits_[joint].runtime_lower = lower[joint];
+      command_limits_[joint].runtime_upper = upper[joint];
+    }
+  }
+
+  moon_jtac_controller::GoalFeedbackSnapshot feedback_snapshot_for_test()
+  {
+    const auto snapshot = feedback_buffer_.read();
+    if (snapshot.sequence >= feedback_test_cache_.sequence)
+    {
+      feedback_test_cache_ = snapshot;
+    }
+    return feedback_test_cache_;
+  }
+
+  bool feedback_for_test(
+    std::vector<double> & desired, std::vector<double> & actual,
+    std::vector<double> & error)
+  {
+    const auto snapshot = feedback_snapshot_for_test();
+    if (snapshot.joint_count == 0)
+    {
+      return false;
+    }
+    desired.assign(
+      snapshot.desired_position.begin(),
+      snapshot.desired_position.begin() +
+        static_cast<std::ptrdiff_t>(snapshot.joint_count));
+    actual.assign(
+      snapshot.actual_position.begin(),
+      snapshot.actual_position.begin() +
+        static_cast<std::ptrdiff_t>(snapshot.joint_count));
+    error.assign(
+      snapshot.error.begin(),
+      snapshot.error.begin() +
+        static_cast<std::ptrdiff_t>(snapshot.joint_count));
+    return true;
+  }
+
+  /// 短时轨迹会带来较大的插值加速度；只放宽接收阶段的加速度上限，
+  /// 便于在少量周期内验证末端等待，而不改变运行时命令检查。
+  void relax_trajectory_acceleration_for_test(double limit)
+  {
+    // 短时轨迹的插值加速度同时出现在接收阶段和最终命令字段中；
+    // 测试若只放宽其中一处，另一处仍会拒绝同一轨迹。只允许放宽，
+    // 不得把先前为了假导纳阶跃设置的更宽上限降回来。
+    double effective = limit;
+    for (const auto & command_limit : command_limits_)
+    {
+      if (command_limit.acceleration_check_enabled)
+      {
+        effective = std::max(effective, command_limit.max_acceleration);
+      }
+    }
+    limits_.max_acceleration.assign(joint_names_.size(), effective);
+    for (auto & command_limit : command_limits_)
+    {
+      command_limit.acceleration_check_enabled = true;
+      command_limit.acceleration_limited = true;
+      command_limit.max_acceleration =
+        std::max(command_limit.max_acceleration, effective);
+    }
+  }
+
+  /// 同时放宽最终命令加速度检查：用于注入恒定导纳修正的假实现，
+  /// 避免常数位置/速度阶跃触发与测试目标无关的加速度拒绝。
+  void relax_command_acceleration_for_test(double limit)
+  {
+    limits_.max_acceleration.assign(joint_names_.size(), limit);
+    for (auto & command_limit : command_limits_)
+    {
+      command_limit.acceleration_check_enabled = true;
+      command_limit.acceleration_limited = true;
+      command_limit.max_acceleration = limit;
+    }
+  }
+
+  bool force_hold_for_test()
+  {
+    return_to_hold();
+    return state_machine_.state() == admittance_controller::ExecutionState::Hold;
+  }
+
+  bool force_fault_for_test()
+  {
+    admittance_controller::TransitionConditions conditions;
+    conditions.stop_capable = false;
+    conditions.blocking_fault = true;
+    state_machine_.handle(
+      admittance_controller::ExecutionEvent::ComputationFailure, conditions);
+    return state_machine_.state() == admittance_controller::ExecutionState::Fault;
+  }
+
+  void release_active_goal_for_test()
+  {
+    const size_t slot = goal_ledger_.active_slot();
+    if (slot != moon_jtac_controller::GoalLedger::kInvalidSlot)
+    {
+      goal_handles_[slot].reset();
+      goal_ledger_.release(slot);
+    }
+    current_goal_slot_ = moon_jtac_controller::GoalLedger::kInvalidSlot;
+    current_trajectory_slot_ = 0;
+    goal_active_.store(false);
+  }
+
+public:
+  bool fail_sampling = false;
+  int fail_write_calls = 0;
+  moon_jtac_controller::GoalFeedbackSnapshot feedback_test_cache_;
+  SlotGuardObservation write_point_guard_observation_;
+
+  bool takeover_verified_for_test() const
+  {
+    return takeover_stationary_verified_.load(std::memory_order_acquire);
+  }
+
+  uint64_t final_feedback_sequence_for_test(size_t slot) const
+  {
+    return slot < final_feedback_sequences_.size()
+      ? final_feedback_sequences_[slot].load(std::memory_order_acquire)
+      : 0u;
+  }
+
+  moon_jtac_controller::GoalFeedbackSnapshot final_feedback_for_test(size_t slot) const
+  {
+    return slot < final_feedback_slots_.size()
+      ? final_feedback_slots_[slot]
+      : moon_jtac_controller::GoalFeedbackSnapshot{};
+  }
+
+  bool pop_diagnostic_event_for_test(
+    moon_jtac_controller::GoalFeedbackSnapshot & snapshot)
+  {
+    return diagnostic_events_.pop(snapshot);
+  }
+
+  uint64_t diagnostic_event_drops_for_test() const
+  {
+    return diagnostic_events_.dropped();
+  }
+
+  uint64_t diagnostic_events_pending_for_test() const
+  {
+    return diagnostic_events_.pending();
+  }
+
+  moon_jtac_controller::GoalFeedbackSnapshot raw_feedback_snapshot_for_test()
+  {
+    return feedback_buffer_.read();
+  }
+
+  void publish_diagnostic_for_test()
+  {
+    std::lock_guard<std::mutex> lock(non_realtime_mutex_);
+    publish_diagnostic_status_locked();
+  }
+
+  bool read_takeover_for_test(
+    moon_jtac_controller::TakeoverStateSnapshot & snapshot)
+  {
+    return read_takeover_state(snapshot);
+  }
+
+protected:
+  std::unique_ptr<moon_jtac_controller::AdmittanceInput> create_admittance_input() override
+  {
+    if (!use_fake_admittance)
+    {
+      return moon_jtac_controller::MoonJtacController::create_admittance_input();
+    }
+    auto fake = std::make_unique<FakeAdmittanceInput>();
+    fake_admittance = fake.get();
+    return fake;
+  }
+
+  bool sample_reference(
+    const moon_jtac_controller::PreparedTrajectory & trajectory, double time,
+    std::vector<double> & position, std::vector<double> & velocity,
+    std::vector<double> & acceleration, size_t & segment_index,
+    bool & at_trajectory_end,
+    moon_jtac_controller::ReferenceAccelerationSource * acceleration_source) override
+  {
+    if (fail_sampling)
+    {
+      return false;
+    }
+    return moon_jtac_controller::MoonJtacController::sample_reference(
+      trajectory, time, position, velocity, acceleration, segment_index,
+      at_trajectory_end, acceleration_source);
+  }
+
+  bool write_joint_positions(const std::vector<double> & positions) override
+  {
+    // 先记录写点处两个相关槽位的实时访问计数，再尝试实际写入。
+    write_point_guard_observation_.valid = true;
+    write_point_guard_observation_.current_slot = current_goal_slot_;
+    write_point_guard_observation_.current_access =
+      current_goal_slot_ == moon_jtac_controller::GoalLedger::kInvalidSlot
+      ? 0u
+      : goal_ledger_.rt_access_count(current_goal_slot_);
+    const PendingGoal * pending = pending_goal_.readFromRT();
+    write_point_guard_observation_.pending_slot =
+      pending != nullptr
+      ? pending->slot
+      : moon_jtac_controller::GoalLedger::kInvalidSlot;
+    write_point_guard_observation_.pending_access =
+      pending != nullptr &&
+      pending->slot != moon_jtac_controller::GoalLedger::kInvalidSlot
+      ? goal_ledger_.rt_access_count(pending->slot)
+      : 0u;
+    if (fail_write_calls > 0)
+    {
+      --fail_write_calls;
+      return false;
+    }
+    return moon_jtac_controller::MoonJtacController::write_joint_positions(positions);
+  }
+};
+
+/// 测试用控制器与两关节硬件接口夹具。
+class MoonControllerRig
+{
+public:
+  /// 单元测试默认保留旧的延迟应用路径；固定配置用例显式设为 true。
+  bool fixed_configuration = false;
+
+  bool setup(
+    double goal_completion_timeout = 1.0, double control_period_min = 0.0,
+    double control_period_max = 0.0, bool enable_admittance = false,
+    double default_goal_position_tolerance = 0.01,
+    double default_goal_velocity_tolerance = 0.01,
+    double default_path_position_tolerance = 0.1,
+    double following_position_tolerance = 0.1,
+    double completion_position_tolerance = 0.02,
+    double completion_velocity_tolerance = 0.01,
+    const std::string & node_name = "test_moon_jtac_controller",
+    const std::string & action_name = "~/follow_joint_trajectory",
+    bool stop_available = true, double stop_deceleration = 1.9,
+    double stop_settle_duration = 0.0, double stop_timeout = 1.0,
+    double stopped_velocity_tolerance = 1e-3,
+    double stop_position_tolerance = 1e-3,
+    bool provide_velocity_state = true,
+    const std::string & configuration_name = "测试配置",
+    const std::string & configuration_source =
+      "tests/test_moon_jtac_controller.cpp#arms.test",
+    const std::string & configuration_record_dir = "")
+  {
+    rclcpp::NodeOptions options;
+    options.allow_undeclared_parameters(false);
+    options.automatically_declare_parameters_from_overrides(true);
+    const std::vector<std::string> state_interface_names =
+      provide_velocity_state
+      ? std::vector<std::string>{"position", "velocity"}
+      : std::vector<std::string>{"position"};
+    options.parameter_overrides(
+      {rclcpp::Parameter("joints", std::vector<std::string>{"joint1", "joint2"}),
+       rclcpp::Parameter("command_interfaces", std::vector<std::string>{"position"}),
+       rclcpp::Parameter("state_interfaces", state_interface_names),
+       rclcpp::Parameter("action_name", action_name),
+       rclcpp::Parameter("position_min", std::vector<double>{-3.0, -3.0}),
+       rclcpp::Parameter("position_max", std::vector<double>{3.0, 3.0}),
+       rclcpp::Parameter("max_velocity", std::vector<double>{1.0, 1.0}),
+       rclcpp::Parameter("max_acceleration", std::vector<double>{2.0, 2.0}),
+       rclcpp::Parameter("goal_completion_timeout", goal_completion_timeout),
+       rclcpp::Parameter("control_period.min", control_period_min),
+       rclcpp::Parameter("control_period.max", control_period_max),
+       rclcpp::Parameter("enable_admittance", enable_admittance),
+       rclcpp::Parameter("fixed_configuration", fixed_configuration),
+       rclcpp::Parameter("configuration_name", configuration_name),
+       rclcpp::Parameter("configuration_source", configuration_source),
+       rclcpp::Parameter("configuration_record_dir", configuration_record_dir),
+       rclcpp::Parameter(
+         "default_goal_position_tolerance", default_goal_position_tolerance),
+       rclcpp::Parameter(
+         "default_goal_velocity_tolerance", default_goal_velocity_tolerance),
+       rclcpp::Parameter(
+         "default_path_position_tolerance", default_path_position_tolerance),
+       rclcpp::Parameter(
+         "following_position_tolerance", following_position_tolerance),
+       rclcpp::Parameter(
+         "completion_position_tolerance", completion_position_tolerance),
+       rclcpp::Parameter(
+         "completion_velocity_tolerance", completion_velocity_tolerance),
+       // 受控停止是显式能力：测试默认启用，停止减速度取值保证在少量周期内完成。
+       rclcpp::Parameter(
+         "stop.stop_deceleration",
+         stop_available
+           ? std::vector<double>{stop_deceleration, stop_deceleration}
+           : std::vector<double>{}),
+       rclcpp::Parameter(
+         "stop.stopped_velocity_tolerance",
+         std::vector<double>{stopped_velocity_tolerance, stopped_velocity_tolerance}),
+       rclcpp::Parameter(
+         "stop.stop_position_tolerance",
+         std::vector<double>{stop_position_tolerance, stop_position_tolerance}),
+       rclcpp::Parameter(
+         "stop.stop_settle_duration", stop_settle_duration),
+       rclcpp::Parameter("stop.stop_timeout", stop_timeout)});
+    if (controller.init(node_name, "", options) !=
+      controller_interface::return_type::OK)
+    {
+      return false;
+    }
+
+    command_interfaces.emplace_back("joint1", "position", &command_values[0]);
+    command_interfaces.emplace_back("joint2", "position", &command_values[1]);
+    state_interfaces.emplace_back("joint1", "position", &position_values[0]);
+    if (provide_velocity_state)
+    {
+      state_interfaces.emplace_back("joint1", "velocity", &velocity_values[0]);
+    }
+    state_interfaces.emplace_back("joint2", "position", &position_values[1]);
+    if (provide_velocity_state)
+    {
+      state_interfaces.emplace_back("joint2", "velocity", &velocity_values[1]);
+    }
+    for (auto & interface : command_interfaces)
+    {
+      commands.emplace_back(interface);
+    }
+    for (auto & interface : state_interfaces)
+    {
+      states.emplace_back(interface);
+    }
+    controller.assign_interfaces(std::move(commands), std::move(states));
+    return
+      controller.on_configure(rclcpp_lifecycle::State()) ==
+        controller_interface::CallbackReturn::SUCCESS &&
+      controller.on_activate(rclcpp_lifecycle::State()) ==
+        controller_interface::CallbackReturn::SUCCESS;
+  }
+
+  /// 仿真“位置反馈跟随上一周期命令”。末端完成条件检查实际反馈，
+  /// 因此需要此开关的测试才有真实到位过程；默认关闭表示机械臂滞后。
+  bool feedback_follows_command = false;
+
+  controller_interface::return_type step(
+    const rclcpp::Time & time, const rclcpp::Duration & period)
+  {
+    const auto result = controller.update(time, period);
+    if (feedback_follows_command)
+    {
+      const auto previous = position_values;
+      position_values = command_values;
+      // 硬件速度接口与位置反馈保持一致，避免容差检查读到过期的零速度。
+      const double dt = period.seconds();
+      for (size_t joint = 0; joint < velocity_values.size(); ++joint)
+      {
+        velocity_values[joint] =
+          dt > 0.0 ? (position_values[joint] - previous[joint]) / dt : 0.0;
+      }
+    }
+    return result;
+  }
+
+  /// 以人工推进的固定周期运行，直到结果产生或达到上限。
+  /// 停止确认需要多个周期；测试不实际等待墙钟时间。
+  /// feedback_follows_after_stop 用于“先让反馈滞后触发路径/跟随故障，
+  /// 再让反馈跟随停止命令完成确认”的场景。
+  bool run_until_result(
+    int max_cycles = 2000, bool feedback_follows_after_stop = false)
+  {
+    const auto period = rclcpp::Duration::from_seconds(0.01);
+    for (int cycle = 0; cycle < max_cycles; ++cycle)
+    {
+      if (controller.ready_result_count() > 0)
+      {
+        return true;
+      }
+      if (step(rclcpp::Time(0), period) != controller_interface::return_type::OK)
+      {
+        return false;
+      }
+      if (
+        feedback_follows_after_stop &&
+        controller.state() == admittance_controller::ExecutionState::Stopping)
+      {
+        feedback_follows_command = true;
+      }
+    }
+    return controller.ready_result_count() > 0;
+  }
+
+  TestableMoonJtacController controller;
+  std::array<double, 2> command_values = {9.0, 9.0};
+  std::array<double, 2> position_values = {0.1, 0.2};
+  std::array<double, 2> velocity_values = {0.0, 0.0};
+  std::vector<hardware_interface::CommandInterface> command_interfaces;
+  std::vector<hardware_interface::StateInterface> state_interfaces;
+  std::vector<hardware_interface::LoanedCommandInterface> commands;
+  std::vector<hardware_interface::LoanedStateInterface> states;
+};
+}  // namespace
+
+TEST(PluginLoad, loads_moon_jtac_controller)
+{
+  pluginlib::ClassLoader<controller_interface::ControllerInterface> loader(
+    "controller_interface", "controller_interface::ControllerInterface");
+  auto instance = loader.createSharedInstance("moon_jtac_controller/MoonJtacController");
+  ASSERT_NE(instance, nullptr);
+}
+
+TEST(MoonJtacControllerTest, activate_holds_without_goal_and_exports_no_references)
+{
+  auto controller = std::make_unique<TestableMoonJtacController>();
+  rclcpp::NodeOptions options;
+  options.allow_undeclared_parameters(false);
+  options.automatically_declare_parameters_from_overrides(true);
+  options.parameter_overrides(
+    {rclcpp::Parameter("joints", std::vector<std::string>{"joint1", "joint2"}),
+     rclcpp::Parameter("command_interfaces", std::vector<std::string>{"position"}),
+     rclcpp::Parameter("state_interfaces", std::vector<std::string>{"position", "velocity"}),
+     rclcpp::Parameter("action_name", "~/follow_joint_trajectory"),
+     rclcpp::Parameter("position_min", std::vector<double>{-3.0, -3.0}),
+     rclcpp::Parameter("position_max", std::vector<double>{3.0, 3.0}),
+     rclcpp::Parameter("max_velocity", std::vector<double>{1.0, 1.0}),
+     rclcpp::Parameter("max_acceleration", std::vector<double>{2.0, 2.0}),
+     rclcpp::Parameter(
+       "stop.stop_deceleration", std::vector<double>{10.0, 10.0}),
+     rclcpp::Parameter("stop.stop_settle_duration", 0.0)});
+
+  ASSERT_EQ(
+    controller->init("test_moon_jtac_controller", "", options),
+    controller_interface::return_type::OK);
+
+  std::array<double, 2> command_values = {9.0, 9.0};
+  std::array<double, 2> position_values = {0.1, 0.2};
+  std::array<double, 2> velocity_values = {0.0, 0.0};
+  std::vector<hardware_interface::LoanedCommandInterface> commands;
+  std::vector<hardware_interface::LoanedStateInterface> states;
+  std::vector<hardware_interface::CommandInterface> command_interfaces;
+  std::vector<hardware_interface::StateInterface> state_interfaces;
+
+  command_interfaces.emplace_back("joint1", "position", &command_values[0]);
+  command_interfaces.emplace_back("joint2", "position", &command_values[1]);
+  state_interfaces.emplace_back("joint1", "position", &position_values[0]);
+  state_interfaces.emplace_back("joint1", "velocity", &velocity_values[0]);
+  state_interfaces.emplace_back("joint2", "position", &position_values[1]);
+  state_interfaces.emplace_back("joint2", "velocity", &velocity_values[1]);
+  for (auto & interface : command_interfaces)
+  {
+    commands.emplace_back(interface);
+  }
+  for (auto & interface : state_interfaces)
+  {
+    states.emplace_back(interface);
+  }
+  controller->assign_interfaces(std::move(commands), std::move(states));
+
+  ASSERT_EQ(
+    controller->on_configure(rclcpp_lifecycle::State()),
+    controller_interface::CallbackReturn::SUCCESS);
+  ASSERT_EQ(
+    controller->on_activate(rclcpp_lifecycle::State()),
+    controller_interface::CallbackReturn::SUCCESS);
+  EXPECT_EQ(controller->state(), admittance_controller::ExecutionState::Hold);
+  EXPECT_EQ(
+    dynamic_cast<controller_interface::ChainableControllerInterface *>(controller.get()), nullptr);
+
+  const auto period = rclcpp::Duration::from_seconds(0.01);
+  const rclcpp::Time time(0);
+
+  // 保持路径：实时周期不得分配。
+  const size_t hold_before = g_allocations.load(std::memory_order_relaxed);
+  bool hold_ok = true;
+  for (int cycle = 0; cycle < 5; ++cycle)
+  {
+    hold_ok =
+      hold_ok && controller->update(time, period) == controller_interface::return_type::OK;
+  }
+  const size_t hold_after = g_allocations.load(std::memory_order_relaxed);
+  EXPECT_EQ(hold_after, hold_before);
+  EXPECT_TRUE(hold_ok);
+  // 未接收目标：保持激活时刻的位置，不自行运动。
+  EXPECT_DOUBLE_EQ(command_values[0], 0.1);
+  EXPECT_DOUBLE_EQ(command_values[1], 0.2);
+  EXPECT_EQ(controller->state(), admittance_controller::ExecutionState::Hold);
+
+  // 无效目标在 Hold 中直接拒绝，不改变当前状态。
+  auto invalid_goal =
+    std::make_shared<FollowJointTrajectory::Goal>();
+  invalid_goal->trajectory.joint_names = {"joint1", "joint2"};
+  EXPECT_EQ(
+    controller->goal_response_for_test(invalid_goal), rclcpp_action::GoalResponse::REJECT);
+  EXPECT_FALSE(controller->goal_active_for_test());
+  EXPECT_EQ(controller->state(), admittance_controller::ExecutionState::Hold);
+
+  // 执行中的目标不会被新目标替换；非法输入也不应改变运行中的目标。
+  ASSERT_TRUE(controller->inject_running_goal());
+  auto new_goal = std::make_shared<FollowJointTrajectory::Goal>();
+  new_goal->trajectory.joint_names = {"joint1", "joint2"};
+  trajectory_msgs::msg::JointTrajectoryPoint point;
+  point.positions = {0.1, 0.2};
+  point.time_from_start.sec = 0;
+  new_goal->trajectory.points.push_back(point);
+  point.positions = {0.2, 0.3};
+  point.time_from_start.sec = 1;
+  new_goal->trajectory.points.push_back(point);
+  EXPECT_EQ(
+    controller->goal_response_for_test(new_goal), rclcpp_action::GoalResponse::REJECT);
+  EXPECT_TRUE(controller->goal_active_for_test());
+  EXPECT_EQ(controller->state(), admittance_controller::ExecutionState::Running);
+
+  const size_t run_before = g_allocations.load(std::memory_order_relaxed);
+  bool run_ok = true;
+  for (int cycle = 0; cycle < 220; ++cycle)
+  {
+    run_ok =
+      run_ok && controller->update(time, period) == controller_interface::return_type::OK;
+    // 位置反馈跟随上一周期命令，使末端完成条件可以真正满足。
+    position_values = command_values;
+  }
+  const size_t run_after = g_allocations.load(std::memory_order_relaxed);
+  EXPECT_EQ(run_after, run_before);
+  EXPECT_TRUE(run_ok);
+  EXPECT_EQ(controller->state(), admittance_controller::ExecutionState::Hold);
+  EXPECT_EQ(controller->ready_result_count(), 1u);
+  EXPECT_NEAR(command_values[0], 0.5, 1e-12);
+  EXPECT_NEAR(command_values[1], 0.6, 1e-12);
+
+  // 最终命令检查失败的周期不得提交候选轨迹进度。
+  controller->release_active_goal_for_test();
+  ASSERT_EQ(controller->state(), admittance_controller::ExecutionState::Hold);
+  // 模拟机械臂已回到新目标起点，避免旧终点触发路径容差。
+  position_values = {0.1, 0.2};
+  velocity_values = {0.0, 0.0};
+  ASSERT_TRUE(controller->inject_running_goal(0.12));
+  bool stop_started = false;
+  bool stop_failure = false;
+  bool tau_committed_on_failure = false;
+  for (int cycle = 0; cycle < 80; ++cycle)
+  {
+    const double committed_time = controller->active_trajectory_time();
+    const size_t committed_segment = controller->active_segment_index();
+    ASSERT_EQ(
+      controller->update(time, period), controller_interface::return_type::OK);
+    if (!stop_started &&
+      controller->state() == admittance_controller::ExecutionState::Stopping)
+    {
+      stop_started = true;
+      tau_committed_on_failure =
+        controller->active_trajectory_time() != committed_time ||
+        controller->active_segment_index() != committed_segment;
+    }
+    stop_failure =
+      stop_failure ||
+      controller->state() == admittance_controller::ExecutionState::Fault;
+    if (controller->ready_result_count() > 0)
+    {
+      break;
+    }
+    // 反馈跟随命令，使停止确认可以完成。
+    position_values = command_values;
+  }
+  // 制动可行性/停止可能在触发周期内完成并直接结案；也可能先进入 Stopping
+  // 或 Fault。三种情况都不能提交触发失败的那一周期候选。
+  EXPECT_TRUE(stop_started || stop_failure || controller->ready_result_count() > 0);
+  EXPECT_FALSE(tau_committed_on_failure);
+  EXPECT_EQ(controller->ready_result_count(), 1u);
+
+  // 参数版本变化后，旧目标不得继续采样。Fault 需要重新激活才能接受目标。
+  if (controller->state() == admittance_controller::ExecutionState::Fault)
+  {
+    ASSERT_TRUE(controller->deactivate_for_test());
+    ASSERT_TRUE(controller->activate_for_test());
+  }
+  else
+  {
+    controller->release_active_goal_for_test();
+  }
+  position_values = {0.1, 0.2};
+  velocity_values = {0.0, 0.0};
+  ASSERT_EQ(controller->state(), admittance_controller::ExecutionState::Hold);
+  ASSERT_TRUE(controller->inject_running_goal());
+  controller->bump_parameter_version_for_test();
+  const double time_before_version_change = controller->active_trajectory_time();
+  ASSERT_EQ(
+    controller->update(time, period), controller_interface::return_type::OK);
+  EXPECT_EQ(controller->state(), admittance_controller::ExecutionState::Hold);
+  EXPECT_EQ(controller->active_trajectory_time(), time_before_version_change);
+  EXPECT_EQ(controller->ready_result_count(), 1u);
+}
+
+
+TEST(MoonJtacControllerTest, future_stamp_waits_and_starts_at_stamp)
+{
+  MoonControllerRig rig;
+  ASSERT_TRUE(rig.setup());
+  ASSERT_TRUE(rig.controller.inject_pending_goal(1000000000LL, {0.1, 0.2}));
+  const auto period = rclcpp::Duration::from_seconds(0.01);
+
+  ASSERT_EQ(
+    rig.controller.update(rclcpp::Time(0), period), controller_interface::return_type::OK);
+  EXPECT_EQ(rig.controller.state(), admittance_controller::ExecutionState::Hold);
+  EXPECT_DOUBLE_EQ(rig.command_values[0], 0.1);
+  EXPECT_DOUBLE_EQ(rig.command_values[1], 0.2);
+  EXPECT_DOUBLE_EQ(rig.controller.active_trajectory_time(), 0.0);
+
+  ASSERT_EQ(
+    rig.controller.update(rclcpp::Time(1000000000LL), period),
+    controller_interface::return_type::OK);
+  EXPECT_EQ(rig.controller.state(), admittance_controller::ExecutionState::Running);
+}
+
+TEST(MoonJtacControllerTest, expired_stamp_is_rejected_without_motion)
+{
+  MoonControllerRig rig;
+  ASSERT_TRUE(rig.setup());
+  ASSERT_TRUE(rig.controller.inject_pending_goal(-200000000LL, {0.1, 0.2}));
+  const auto period = rclcpp::Duration::from_seconds(0.01);
+
+  ASSERT_EQ(
+    rig.controller.update(rclcpp::Time(0), period), controller_interface::return_type::OK);
+  EXPECT_EQ(rig.controller.state(), admittance_controller::ExecutionState::Hold);
+  EXPECT_EQ(rig.controller.ready_result_count(), 1u);
+  EXPECT_DOUBLE_EQ(rig.command_values[0], 0.1);
+  EXPECT_DOUBLE_EQ(rig.command_values[1], 0.2);
+  EXPECT_DOUBLE_EQ(rig.controller.active_trajectory_time(), 0.0);
+  auto * context = rig.controller.active_context_for_test();
+  ASSERT_NE(context, nullptr);
+  EXPECT_EQ(
+    context->original_reason,
+    admittance_controller::StopReason::OldHeaderTimestamp);
+}
+
+TEST(MoonJtacControllerTest, start_snapshot_is_rechecked_at_takeover)
+{
+  MoonControllerRig rig;
+  ASSERT_TRUE(rig.setup());
+  ASSERT_TRUE(rig.controller.inject_pending_goal(0, {0.1, 0.2}));
+  const auto period = rclcpp::Duration::from_seconds(0.01);
+
+  // 准备后反馈发生变化：接管时必须拒绝，不能带着过期起点启动。
+  rig.position_values = {0.5, 0.6};
+  ASSERT_EQ(
+    rig.controller.update(rclcpp::Time(0), period), controller_interface::return_type::OK);
+  EXPECT_EQ(rig.controller.state(), admittance_controller::ExecutionState::Hold);
+  EXPECT_EQ(rig.controller.ready_result_count(), 1u);
+  EXPECT_EQ(rig.controller.active_trajectory_time(), 0.0);
+  EXPECT_DOUBLE_EQ(rig.command_values[0], 0.1);
+  EXPECT_DOUBLE_EQ(rig.command_values[1], 0.2);
+}
+
+TEST(MoonJtacControllerTest, trajectory_time_starts_at_zero_and_commits_after_write)
+{
+  MoonControllerRig rig;
+  ASSERT_TRUE(rig.setup());
+  ASSERT_TRUE(rig.controller.inject_running_goal());
+  rig.controller.clear_traces_for_test();
+  const auto period = rclcpp::Duration::from_seconds(0.01);
+
+  // 第一个周期必须采样 tau=0，写入成功后才提交 tau=0；不能直接跳到 dt。
+  ASSERT_EQ(
+    rig.controller.update(rclcpp::Time(0), period), controller_interface::return_type::OK);
+  moon_jtac_controller::ExecutionTrace trace;
+  ASSERT_TRUE(rig.controller.pop_trace_for_test(trace));
+  EXPECT_EQ(trace.kind, moon_jtac_controller::TraceKind::FirstCommit);
+  EXPECT_EQ(
+    trace.output_source,
+    static_cast<uint8_t>(moon_jtac_controller::OutputSource::Trajectory));
+  EXPECT_TRUE(trace.sampled);
+  EXPECT_TRUE(trace.first_sample);
+  EXPECT_DOUBLE_EQ(trace.sampled_time, 0.0);
+  EXPECT_TRUE(trace.write_attempted);
+  EXPECT_TRUE(trace.write_ok);
+  EXPECT_TRUE(trace.committed);
+  EXPECT_DOUBLE_EQ(trace.committed_before, 0.0);
+  EXPECT_DOUBLE_EQ(trace.committed_after, 0.0);
+  EXPECT_EQ(
+    trace.execution_state,
+    static_cast<int32_t>(admittance_controller::ExecutionState::Running));
+  EXPECT_DOUBLE_EQ(rig.controller.active_trajectory_time(), 0.0);
+  EXPECT_DOUBLE_EQ(rig.command_values[0], 0.1);
+  // 导纳关闭：候选就是同一时刻的采样参考，但加速度必须来自多项式，
+  // 不能是未初始化的零值。末端速度为零时该三次段在 tau=0 的参考加速度为 0.6。
+  EXPECT_FALSE(trace.admittance_enabled);
+  EXPECT_TRUE(trace.reference_acceleration_valid);
+  EXPECT_EQ(
+    trace.reference_acceleration_source,
+    static_cast<uint8_t>(moon_jtac_controller::ReferenceAccelerationSource::Polynomial));
+  EXPECT_NEAR(trace.reference_acceleration0, 0.6, 1e-12);
+  EXPECT_DOUBLE_EQ(trace.correction_position0, 0.0);
+  EXPECT_DOUBLE_EQ(trace.correction_velocity0, 0.0);
+  EXPECT_DOUBLE_EQ(trace.correction_acceleration0, 0.0);
+  EXPECT_DOUBLE_EQ(trace.command_position0, 0.1);
+  EXPECT_NEAR(trace.command_acceleration0, 0.6, 1e-12);
+  // 关闭导纳时最终命令与参考完全相同，二者摘要一致。
+  EXPECT_EQ(trace.reference_hash, trace.command_hash);
+
+  // 第二个周期才推进到 dt，并同样在写入成功后提交。
+  ASSERT_EQ(
+    rig.controller.update(rclcpp::Time(0), period), controller_interface::return_type::OK);
+  ASSERT_TRUE(rig.controller.pop_trace_for_test(trace));
+  EXPECT_EQ(trace.kind, moon_jtac_controller::TraceKind::Cycle);
+  EXPECT_FALSE(trace.first_sample);
+  EXPECT_DOUBLE_EQ(trace.sampled_time, 0.01);
+  EXPECT_TRUE(trace.committed);
+  EXPECT_DOUBLE_EQ(trace.committed_after, 0.01);
+  EXPECT_DOUBLE_EQ(rig.controller.active_trajectory_time(), 0.01);
+}
+
+TEST(MoonJtacControllerTest, trajectory_time_is_clamped_at_duration)
+{
+  MoonControllerRig rig;
+  ASSERT_TRUE(rig.setup());
+  // 短轨迹、微小位移和零端点速度：段内速度和加速度都在限值内，
+  // 便于只观察 tau 的夹取行为。
+  ASSERT_TRUE(rig.controller.inject_running_goal(
+    std::numeric_limits<double>::infinity(), 0.02, 1e-4, 0.0));
+  rig.controller.clear_traces_for_test();
+  const auto first_period = rclcpp::Duration::from_seconds(0.01);
+  // 0.015 仍在命令历史允许的周期变化范围内，但 0.01 + 0.015 会超过轨迹时长。
+  const auto next_period = rclcpp::Duration::from_seconds(0.015);
+
+  ASSERT_EQ(
+    rig.controller.update(rclcpp::Time(0), first_period),
+    controller_interface::return_type::OK);
+  ASSERT_EQ(
+    rig.controller.update(rclcpp::Time(0), next_period),
+    controller_interface::return_type::OK);
+  ASSERT_EQ(
+    rig.controller.update(rclcpp::Time(0), next_period),
+    controller_interface::return_type::OK);
+
+  moon_jtac_controller::ExecutionTrace trace;
+  bool found_end = false;
+  while (rig.controller.pop_trace_for_test(trace))
+  {
+    if (trace.kind == moon_jtac_controller::TraceKind::End)
+    {
+      found_end = true;
+      // 已提交 0.015 + dt 0.015 = 0.03，但候选必须夹到轨迹终点 0.02。
+      EXPECT_DOUBLE_EQ(trace.sampled_time, 0.02);
+      EXPECT_TRUE(trace.committed);
+      EXPECT_DOUBLE_EQ(trace.committed_after, 0.02);
+      EXPECT_TRUE(trace.write_ok);
+      // 到达末端只进入等待，不冻结、不产生结果。
+      EXPECT_FALSE(trace.frozen);
+    }
+  }
+  EXPECT_TRUE(found_end);
+  EXPECT_EQ(rig.controller.state(), admittance_controller::ExecutionState::Running);
+  EXPECT_EQ(rig.controller.ready_result_count(), 0u);
+  EXPECT_DOUBLE_EQ(rig.controller.active_trajectory_time(), 0.02);
+  auto * context = rig.controller.active_context_for_test();
+  ASSERT_NE(context, nullptr);
+  EXPECT_EQ(context->phase, moon_jtac_controller::GoalPhase::EndpointWait);
+  EXPECT_NEAR(rig.command_values[0], 0.1001, 1e-12);
+  EXPECT_NEAR(rig.command_values[1], 0.2001, 1e-12);
+
+  // 下一周期不采样、不外推：即使进入完成检查，也绝不重新采样 tau。
+  rig.controller.clear_traces_for_test();
+  ASSERT_EQ(
+    rig.controller.update(rclcpp::Time(0), next_period),
+    controller_interface::return_type::OK);
+  ASSERT_TRUE(rig.controller.pop_trace_for_test(trace));
+  EXPECT_FALSE(trace.sampled);
+  EXPECT_DOUBLE_EQ(trace.sampled_time, 0.02);
+  EXPECT_DOUBLE_EQ(rig.controller.active_trajectory_time(), 0.02);
+  EXPECT_NEAR(rig.command_values[0], 0.1001, 1e-12);
+}
+
+TEST(MoonJtacControllerTest, stop_confirmation_timeout_enters_fault_without_result)
+{
+  MoonControllerRig rig;
+  // 停止位移容差极严，反馈永远无法确认；stop_timeout 是唯一绑定限制。
+  ASSERT_TRUE(rig.setup(
+    1.0, 0.0, 0.0, false, 0.01, 0.01, 0.1, 0.1, 0.02, 0.01,
+    "test_moon_jtac_controller", "~/follow_joint_trajectory",
+    true, 1.9, 0.0, 0.025, 1e-3, 1e-9));
+  ASSERT_TRUE(rig.controller.inject_running_goal());
+  const auto period = rclcpp::Duration::from_seconds(0.01);
+
+  ASSERT_EQ(
+    rig.controller.update(rclcpp::Time(0), period), controller_interface::return_type::OK);
+  const double frozen_time = rig.controller.active_trajectory_time();
+  // 反馈停在远离停止终点的位置：命令曲线完成也不能确认停止。
+  rig.position_values = {0.5, 0.6};
+  rig.controller.clear_traces_for_test();
+  rig.controller.enqueue_cancel_for_test(true);
+
+  // 超时前：Stopping 持续多个周期，轨迹冻结，不产生任何结果。
+  for (int cycle = 0; cycle < 2; ++cycle)
+  {
+    ASSERT_EQ(
+      rig.controller.update(rclcpp::Time(0), period),
+      controller_interface::return_type::OK);
+    EXPECT_EQ(
+      rig.controller.state(), admittance_controller::ExecutionState::Stopping);
+    EXPECT_EQ(rig.controller.ready_result_count(), 0u);
+    EXPECT_DOUBLE_EQ(rig.controller.active_trajectory_time(), frozen_time);
+  }
+  moon_jtac_controller::ExecutionTrace trace;
+  ASSERT_TRUE(rig.controller.pop_trace_for_test(trace));
+  EXPECT_EQ(
+    trace.execution_state,
+    static_cast<int32_t>(admittance_controller::ExecutionState::Stopping));
+  EXPECT_FALSE(trace.sampled);
+  EXPECT_TRUE(trace.frozen);
+
+  // 超过 stop_timeout：停止未确认，进入 Fault 并给出故障结果。
+  ASSERT_EQ(
+    rig.controller.update(rclcpp::Time(0), period),
+    controller_interface::return_type::OK);
+  EXPECT_EQ(rig.controller.state(), admittance_controller::ExecutionState::Fault);
+  EXPECT_EQ(rig.controller.ready_result_count(), 1u);
+  EXPECT_DOUBLE_EQ(rig.controller.active_trajectory_time(), frozen_time);
+  auto * context = rig.controller.active_context_for_test();
+  ASSERT_NE(context, nullptr);
+  EXPECT_EQ(context->outcome, moon_jtac_controller::GoalOutcome::Aborted);
+  EXPECT_EQ(context->original_reason, admittance_controller::StopReason::Cancel);
+  EXPECT_EQ(
+    context->stop_failure_reason,
+    admittance_controller::StopReason::StopConfirmationTimeout);
+  EXPECT_TRUE(context->stop_unconfirmed);
+
+  bool found_timeout = false;
+  while (rig.controller.pop_trace_for_test(trace))
+  {
+    if (trace.kind == moon_jtac_controller::TraceKind::Timeout)
+    {
+      found_timeout = true;
+      EXPECT_EQ(
+        trace.stop_failure_reason,
+        static_cast<int32_t>(
+          admittance_controller::StopReason::StopConfirmationTimeout));
+    }
+  }
+  EXPECT_TRUE(found_timeout);
+}
+
+TEST(MoonJtacControllerTest, invalid_control_period_never_advances_time)
+{
+  MoonControllerRig rig;
+  ASSERT_TRUE(rig.setup(1.0, 0.0, 0.05));
+  ASSERT_TRUE(rig.controller.inject_running_goal());
+  rig.controller.clear_traces_for_test();
+
+  const auto expect_period_fault = [&rig](double dt) {
+      rig.controller.clear_traces_for_test();
+      EXPECT_EQ(
+        rig.controller.update(
+          rclcpp::Time(0), rclcpp::Duration::from_seconds(dt)),
+        controller_interface::return_type::ERROR);
+      moon_jtac_controller::ExecutionTrace trace;
+      ASSERT_TRUE(rig.controller.pop_trace_for_test(trace));
+      EXPECT_EQ(trace.kind, moon_jtac_controller::TraceKind::PeriodAnomaly);
+      EXPECT_FALSE(trace.sampled);
+      EXPECT_FALSE(trace.committed);
+      EXPECT_DOUBLE_EQ(rig.controller.active_trajectory_time(), 0.0);
+    };
+  expect_period_fault(0.0);
+  expect_period_fault(-0.01);
+  expect_period_fault(0.06);
+
+  // 异常周期不推进任何时间；随后合法周期仍从 tau=0 开始。
+  ASSERT_EQ(
+    rig.controller.update(rclcpp::Time(0), rclcpp::Duration::from_seconds(0.01)),
+    controller_interface::return_type::OK);
+  moon_jtac_controller::ExecutionTrace trace;
+  ASSERT_TRUE(rig.controller.pop_trace_for_test(trace));
+  EXPECT_EQ(trace.kind, moon_jtac_controller::TraceKind::FirstCommit);
+  EXPECT_TRUE(trace.first_sample);
+  EXPECT_DOUBLE_EQ(trace.sampled_time, 0.0);
+  EXPECT_DOUBLE_EQ(rig.controller.active_trajectory_time(), 0.0);
+}
+
+TEST(MoonJtacControllerTest, hold_and_fault_do_not_sample_old_goal)
+{
+  const auto period = rclcpp::Duration::from_seconds(0.01);
+
+  {
+    MoonControllerRig rig;
+    ASSERT_TRUE(rig.setup());
+    ASSERT_TRUE(rig.controller.inject_running_goal());
+    ASSERT_EQ(
+      rig.controller.update(rclcpp::Time(0), period),
+      controller_interface::return_type::OK);
+    const double committed = rig.controller.active_trajectory_time();
+    ASSERT_TRUE(rig.controller.force_hold_for_test());
+    rig.controller.clear_traces_for_test();
+
+    ASSERT_EQ(
+      rig.controller.update(rclcpp::Time(0), period),
+      controller_interface::return_type::OK);
+    moon_jtac_controller::ExecutionTrace trace;
+    ASSERT_TRUE(rig.controller.pop_trace_for_test(trace));
+    EXPECT_EQ(
+      trace.execution_state,
+      static_cast<int32_t>(admittance_controller::ExecutionState::Hold));
+    EXPECT_FALSE(trace.sampled);
+    EXPECT_TRUE(trace.frozen);
+    EXPECT_FALSE(trace.committed);
+    EXPECT_DOUBLE_EQ(rig.controller.active_trajectory_time(), committed);
+  }
+
+  {
+    MoonControllerRig rig;
+    ASSERT_TRUE(rig.setup());
+    ASSERT_TRUE(rig.controller.inject_running_goal());
+    ASSERT_EQ(
+      rig.controller.update(rclcpp::Time(0), period),
+      controller_interface::return_type::OK);
+    const double committed = rig.controller.active_trajectory_time();
+    ASSERT_TRUE(rig.controller.force_fault_for_test());
+    rig.controller.clear_traces_for_test();
+
+    ASSERT_EQ(
+      rig.controller.update(rclcpp::Time(0), period),
+      controller_interface::return_type::OK);
+    moon_jtac_controller::ExecutionTrace trace;
+    ASSERT_TRUE(rig.controller.pop_trace_for_test(trace));
+    EXPECT_EQ(
+      trace.execution_state,
+      static_cast<int32_t>(admittance_controller::ExecutionState::Fault));
+    EXPECT_EQ(
+      trace.output_source,
+      static_cast<uint8_t>(moon_jtac_controller::OutputSource::Fault));
+    EXPECT_FALSE(trace.sampled);
+    EXPECT_TRUE(trace.frozen);
+    EXPECT_FALSE(trace.committed);
+    EXPECT_DOUBLE_EQ(rig.controller.active_trajectory_time(), committed);
+    // 故障策略为保持：写入成功后才产生中止结果。
+    EXPECT_EQ(rig.controller.ready_result_count(), 1u);
+    EXPECT_DOUBLE_EQ(rig.command_values[0], 0.1);
+  }
+}
+
+TEST(MoonJtacControllerTest, backward_ros_clock_keeps_waiting_without_negative_time)
+{
+  MoonControllerRig rig;
+  ASSERT_TRUE(rig.setup());
+  ASSERT_TRUE(rig.controller.inject_pending_goal(2000000000LL, {0.1, 0.2}));
+  const auto period = rclcpp::Duration::from_seconds(0.01);
+
+  ASSERT_EQ(
+    rig.controller.update(rclcpp::Time(1000000000LL), period),
+    controller_interface::return_type::OK);
+  EXPECT_EQ(rig.controller.state(), admittance_controller::ExecutionState::Hold);
+
+  // ROS 时间回退：仍然等待未来启动时刻，不产生负时间积分，也不提前启动。
+  ASSERT_EQ(
+    rig.controller.update(rclcpp::Time(500000000LL), period),
+    controller_interface::return_type::OK);
+  EXPECT_EQ(rig.controller.state(), admittance_controller::ExecutionState::Hold);
+  EXPECT_DOUBLE_EQ(rig.controller.active_trajectory_time(), 0.0);
+  EXPECT_EQ(rig.controller.ready_result_count(), 0u);
+  EXPECT_DOUBLE_EQ(rig.command_values[0], 0.1);
+  EXPECT_DOUBLE_EQ(rig.command_values[1], 0.2);
+
+  ASSERT_EQ(
+    rig.controller.update(rclcpp::Time(2000000000LL), period),
+    controller_interface::return_type::OK);
+  EXPECT_EQ(rig.controller.state(), admittance_controller::ExecutionState::Running);
+  EXPECT_DOUBLE_EQ(rig.controller.active_trajectory_time(), 0.0);
+}
+
+TEST(MoonJtacControllerTest, admittance_uses_sampled_reference_and_commits_after_write)
+{
+  MoonControllerRig rig;
+  rig.controller.use_fake_admittance = true;
+  ASSERT_TRUE(rig.setup(1.0, 0.0, 0.0, true));
+  rig.feedback_follows_command = true;
+  auto * fake = rig.controller.fake_admittance;
+  rig.controller.relax_command_acceleration_for_test(100.0);
+  ASSERT_NE(fake, nullptr);
+  EXPECT_EQ(fake->configure_count, 1);
+  EXPECT_EQ(fake->update_parameters_count, 1);
+
+  // 内部路点在 t=1s，用于确认段切换不会重置导纳积分。
+  ASSERT_TRUE(rig.controller.inject_running_goal(
+    std::numeric_limits<double>::infinity(), 2.0, 0.4, 0.0, true));
+  EXPECT_EQ(fake->reset_count, 1);
+  rig.controller.clear_traces_for_test();
+  const auto period = rclcpp::Duration::from_seconds(0.01);
+
+  ASSERT_EQ(
+    rig.step(rclcpp::Time(0), period),
+    controller_interface::return_type::OK);
+  EXPECT_EQ(fake->prepare_count, 1);
+  EXPECT_EQ(fake->commit_count, 1);
+  EXPECT_EQ(fake->discard_count, 0);
+
+  ASSERT_GE(fake->last_reference.positions.size(), 2u);
+  EXPECT_DOUBLE_EQ(fake->last_reference.positions[0], 0.1);
+  EXPECT_DOUBLE_EQ(fake->last_reference.velocities[0], 0.0);
+  // 首段 q(0)=0.1、q(1)=0.3、v(0)=v(1)=0，因此参考加速度 a(0)=1.2；
+  // 它来自同一个插值多项式，而不是初始化零值。
+  EXPECT_NEAR(fake->last_reference.accelerations[0], 1.2, 1e-12);
+  EXPECT_DOUBLE_EQ(fake->last_current.positions[0], 0.1);
+  EXPECT_DOUBLE_EQ(fake->last_wrench.force.x, 0.0);
+
+  // 最终命令 = 参考 + 修正。
+  EXPECT_NEAR(rig.command_values[0], 0.101, 1e-12);
+
+  moon_jtac_controller::ExecutionTrace trace;
+  ASSERT_TRUE(rig.controller.pop_trace_for_test(trace));
+  EXPECT_TRUE(trace.admittance_enabled);
+  EXPECT_TRUE(trace.admittance_candidate_prepared);
+  EXPECT_TRUE(trace.reference_acceleration_valid);
+  EXPECT_EQ(
+    trace.reference_acceleration_source,
+    static_cast<uint8_t>(moon_jtac_controller::ReferenceAccelerationSource::Polynomial));
+  EXPECT_NEAR(trace.reference_position0, 0.1, 1e-12);
+  EXPECT_NEAR(trace.reference_acceleration0, 1.2, 1e-12);
+  EXPECT_NEAR(trace.correction_position0, 0.001, 1e-12);
+  EXPECT_NEAR(trace.correction_velocity0, 0.002, 1e-12);
+  EXPECT_NEAR(trace.correction_acceleration0, 0.003, 1e-12);
+  EXPECT_NEAR(trace.command_position0, 0.101, 1e-12);
+  EXPECT_TRUE(trace.committed);
+  // 开启导纳后最终命令包含修正，摘要与参考不同。
+  EXPECT_NE(trace.reference_hash, trace.command_hash);
+
+  // 越过内部路点后继续执行；导纳积分不因段切换清零。
+  for (int cycle = 0; cycle < 150; ++cycle)
+  {
+    ASSERT_EQ(
+      rig.step(rclcpp::Time(0), period),
+      controller_interface::return_type::OK);
+  }
+  EXPECT_EQ(fake->reset_count, 1);
+  EXPECT_GT(fake->prepare_count, 100);
+  EXPECT_EQ(rig.controller.state(), admittance_controller::ExecutionState::Running);
+}
+
+TEST(MoonJtacControllerTest, final_command_acceleration_rejects_admittance_excess)
+{
+  MoonControllerRig rig;
+  rig.controller.use_fake_admittance = true;
+  ASSERT_TRUE(rig.setup(1.0, 0.0, 0.0, true));
+  auto * fake = rig.controller.fake_admittance;
+  ASSERT_NE(fake, nullptr);
+  // 名义轨迹首段加速度 0.6，仍在 max_acceleration=2 内；导纳修正再叠加 2.0，
+  // 最终命令加速度 2.6 超限。只检查名义轨迹不能发现这个问题。
+  fake->correction_position = 0.0;
+  fake->correction_velocity = 0.0;
+  fake->correction_acceleration = 2.0;
+  ASSERT_TRUE(rig.controller.inject_running_goal());
+  rig.controller.clear_traces_for_test();
+  const auto period = rclcpp::Duration::from_seconds(0.01);
+
+  ASSERT_EQ(rig.step(rclcpp::Time(0), period), controller_interface::return_type::OK);
+  ASSERT_TRUE(rig.run_until_result());
+  EXPECT_EQ(rig.controller.state(), admittance_controller::ExecutionState::Hold);
+  auto * context = rig.controller.active_context_for_test();
+  ASSERT_NE(context, nullptr);
+  EXPECT_EQ(context->outcome, moon_jtac_controller::GoalOutcome::Aborted);
+  EXPECT_EQ(
+    context->original_reason,
+    admittance_controller::StopReason::AccelerationLimit);
+
+  moon_jtac_controller::ExecutionTrace trace;
+  bool found = false;
+  while (rig.controller.pop_trace_for_test(trace))
+  {
+    if (
+      trace.kind == moon_jtac_controller::TraceKind::Abort &&
+      trace.candidate_write_attempted && !trace.candidate_write_ok)
+    {
+      found = true;
+      EXPECT_EQ(
+        trace.reason,
+        static_cast<int32_t>(admittance_controller::StopReason::AccelerationLimit));
+      EXPECT_EQ(
+        trace.check_component,
+        static_cast<int32_t>(
+          admittance_controller::ConstraintType::CommandAcceleration));
+    }
+  }
+  EXPECT_TRUE(found);
+}
+
+TEST(MoonJtacControllerTest, brake_infeasible_inside_position_bounds)
+{
+  MoonControllerRig rig;
+  ASSERT_TRUE(rig.setup());
+  rig.feedback_follows_command = true;
+  ASSERT_TRUE(rig.controller.inject_running_goal());
+  const auto period = rclcpp::Duration::from_seconds(0.01);
+  for (int cycle = 0; cycle < 20; ++cycle)
+  {
+    ASSERT_EQ(rig.step(rclcpp::Time(0), period), controller_interface::return_type::OK);
+  }
+  const double position_before = rig.command_values[0];
+  const double upper = position_before + 0.005;
+  ASSERT_GT(std::abs(rig.velocity_values[0]), 1e-3);
+  // 位置仍在边界内，但按当前速度、减速度和跟随余量已无法在边界前停止。
+  rig.controller.set_stop_bounds_for_test({-3.0, -3.0}, {upper, 3.0});
+  rig.controller.clear_traces_for_test();
+
+  ASSERT_EQ(rig.step(rclcpp::Time(0), period), controller_interface::return_type::OK);
+  EXPECT_LT(position_before, upper);
+  EXPECT_EQ(rig.controller.ready_result_count(), 0u);
+
+  moon_jtac_controller::ExecutionTrace trace;
+  bool found_brake_abort = false;
+  while (rig.controller.pop_trace_for_test(trace))
+  {
+    if (
+      trace.kind == moon_jtac_controller::TraceKind::Abort &&
+      trace.reason ==
+        static_cast<int32_t>(admittance_controller::StopReason::BrakeInfeasible))
+    {
+      found_brake_abort = true;
+      EXPECT_TRUE(trace.candidate_write_attempted);
+      EXPECT_FALSE(trace.candidate_write_ok);
+    }
+  }
+  EXPECT_TRUE(found_brake_abort);
+
+  ASSERT_TRUE(rig.run_until_result());
+  EXPECT_EQ(rig.controller.state(), admittance_controller::ExecutionState::Hold);
+  auto * context = rig.controller.active_context_for_test();
+  ASSERT_NE(context, nullptr);
+  EXPECT_EQ(context->outcome, moon_jtac_controller::GoalOutcome::Aborted);
+  EXPECT_EQ(
+    context->original_reason,
+    admittance_controller::StopReason::BrakeInfeasible);
+}
+
+TEST(MoonJtacControllerTest, admittance_discards_candidate_when_final_check_rejects)
+{
+  MoonControllerRig rig;
+  rig.controller.use_fake_admittance = true;
+  ASSERT_TRUE(rig.setup(1.0, 0.0, 0.0, true));
+  auto * fake = rig.controller.fake_admittance;
+  rig.controller.relax_command_acceleration_for_test(100.0);
+  ASSERT_NE(fake, nullptr);
+  // 位置边界充足，但最终命令速度上限极低：导纳候选在最终检查处被拒绝。
+  ASSERT_TRUE(rig.controller.inject_running_goal(
+    std::numeric_limits<double>::infinity(), 2.0, 0.4, 0.0, false, 1e-4));
+  rig.controller.clear_traces_for_test();
+  const auto period = rclcpp::Duration::from_seconds(0.01);
+
+  bool stop_started = false;
+  bool finished = false;
+  for (int cycle = 0; cycle < 220; ++cycle)
+  {
+    ASSERT_EQ(
+      rig.step(rclcpp::Time(0), period),
+      controller_interface::return_type::OK);
+    if (rig.controller.state() == admittance_controller::ExecutionState::Stopping)
+    {
+      stop_started = true;
+      // 反馈从停止开始起跟随停止命令，完成反馈确认。
+      rig.feedback_follows_command = true;
+    }
+    if (rig.controller.ready_result_count() > 0)
+    {
+      finished = true;
+      break;
+    }
+  }
+  // 停止可能因同一命令位置边界不可行而直接进入 Fault；两种情况都不得
+  // 把被拒绝的正常候选写入或提交。
+  EXPECT_TRUE(finished);
+  // 停止可能在本周期内完成并回到 Hold，也可能先进入 Stopping/Fault。
+  EXPECT_TRUE(
+    stop_started ||
+    rig.controller.state() == admittance_controller::ExecutionState::Hold ||
+    rig.controller.state() == admittance_controller::ExecutionState::Fault);
+  EXPECT_GE(fake->discard_count, 1);
+  EXPECT_LE(fake->commit_count, fake->prepare_count);
+  EXPECT_EQ(rig.controller.ready_result_count(), 1u);
+
+  // 记录了“候选已生成但最终写入失败”，且轨迹进度未提交。
+  moon_jtac_controller::ExecutionTrace trace;
+  bool found_abort = false;
+  while (rig.controller.pop_trace_for_test(trace))
+  {
+    if (
+      trace.kind == moon_jtac_controller::TraceKind::Abort &&
+      trace.candidate_write_attempted)
+    {
+      found_abort = true;
+      EXPECT_TRUE(trace.sampled);
+      EXPECT_TRUE(trace.admittance_candidate_prepared);
+      EXPECT_FALSE(trace.candidate_write_ok);
+      EXPECT_FALSE(trace.committed);
+      // 最终写入的是停止/保持命令，因此最终写入本身成功。
+      EXPECT_TRUE(trace.write_ok);
+    }
+  }
+  EXPECT_TRUE(found_abort);
+}
+
+TEST(MoonJtacControllerTest, enabling_admittance_requires_admittance_parameter_block)
+{
+  // 真实导纳规则需要 admittance_controller.* 参数块；缺失时初始化必须明确失败，
+  // 不能带着默认零质量/零刚度继续运行。
+  MoonControllerRig rig;
+  EXPECT_FALSE(rig.setup(1.0, 0.0, 0.0, true));
+}
+
+TEST(MoonJtacControllerTest, admittance_prepare_failure_aborts_without_commit)
+{
+  MoonControllerRig rig;
+  rig.controller.use_fake_admittance = true;
+  ASSERT_TRUE(rig.setup(1.0, 0.0, 0.0, true));
+  auto * fake = rig.controller.fake_admittance;
+  rig.controller.relax_command_acceleration_for_test(100.0);
+  ASSERT_NE(fake, nullptr);
+  ASSERT_TRUE(rig.controller.inject_running_goal());
+  fake->fail_prepare = true;
+  rig.controller.clear_traces_for_test();
+  const auto period = rclcpp::Duration::from_seconds(0.01);
+  const double committed_before = rig.controller.active_trajectory_time();
+
+  ASSERT_EQ(
+    rig.controller.update(rclcpp::Time(0), period),
+    controller_interface::return_type::OK);
+  EXPECT_EQ(fake->prepare_count, 1);
+  EXPECT_EQ(fake->discard_count, 1);
+  EXPECT_EQ(fake->commit_count, 0);
+  EXPECT_EQ(rig.controller.state(), admittance_controller::ExecutionState::Hold);
+  EXPECT_EQ(rig.controller.ready_result_count(), 1u);
+  EXPECT_EQ(rig.controller.active_trajectory_time(), committed_before);
+  EXPECT_DOUBLE_EQ(rig.command_values[0], 0.1);
+
+  moon_jtac_controller::ExecutionTrace trace;
+  bool found_abort = false;
+  while (rig.controller.pop_trace_for_test(trace))
+  {
+    if (trace.kind == moon_jtac_controller::TraceKind::Abort)
+    {
+      found_abort = true;
+      EXPECT_EQ(
+        trace.reason,
+        static_cast<int32_t>(admittance_controller::StopReason::NumericalFailure));
+      EXPECT_FALSE(trace.committed);
+    }
+  }
+  EXPECT_TRUE(found_abort);
+}
+
+TEST(MoonJtacControllerTest, cancel_at_speed_stops_multiple_cycles_before_result)
+{
+  MoonControllerRig rig;
+  ASSERT_TRUE(rig.setup());
+  rig.feedback_follows_command = true;
+  ASSERT_TRUE(rig.controller.inject_running_goal());
+  const auto period = rclcpp::Duration::from_seconds(0.01);
+
+  // 先累积非零命令速度：取消必须从真实速度开始减速，而不是写一次保持位置。
+  for (int cycle = 0; cycle < 20; ++cycle)
+  {
+    ASSERT_EQ(rig.step(rclcpp::Time(0), period), controller_interface::return_type::OK);
+  }
+  const double committed_before_cancel = rig.controller.active_trajectory_time();
+  const double command_before_cancel = rig.command_values[0];
+  ASSERT_GT(committed_before_cancel, 0.0);
+  ASSERT_GT(std::abs(rig.velocity_values[0]), 1e-3);
+  rig.controller.clear_traces_for_test();
+
+  rig.controller.enqueue_cancel_for_test();
+  ASSERT_EQ(rig.step(rclcpp::Time(0), period), controller_interface::return_type::OK);
+  // 取消请求只进入 Stopping：第一段减速命令已写入，但反馈尚未确认停止。
+  EXPECT_EQ(rig.controller.state(), admittance_controller::ExecutionState::Stopping);
+  EXPECT_EQ(rig.controller.ready_result_count(), 0u);
+  EXPECT_DOUBLE_EQ(rig.controller.active_trajectory_time(), committed_before_cancel);
+  EXPECT_GT(rig.command_values[0], command_before_cancel);
+  EXPECT_GT(std::abs(rig.velocity_values[0]), 0.0);
+
+  int stop_cycles = 1;
+  while (rig.controller.ready_result_count() == 0 && stop_cycles < 200)
+  {
+    ASSERT_EQ(rig.step(rclcpp::Time(0), period), controller_interface::return_type::OK);
+    ++stop_cycles;
+  }
+  // 非零速度停止必须跨多个控制周期，反馈确认后才产生取消结果。
+  EXPECT_GT(stop_cycles, 1);
+  EXPECT_EQ(rig.controller.ready_result_count(), 1u);
+  EXPECT_EQ(rig.controller.state(), admittance_controller::ExecutionState::Hold);
+  EXPECT_DOUBLE_EQ(rig.controller.active_trajectory_time(), committed_before_cancel);
+  auto * context = rig.controller.active_context_for_test();
+  ASSERT_NE(context, nullptr);
+  EXPECT_EQ(context->outcome, moon_jtac_controller::GoalOutcome::Cancelled);
+  EXPECT_FALSE(context->stop_unconfirmed);
+
+  // 停止终点保持：再走一个周期命令位置不再变化。
+  const double stop_endpoint = rig.command_values[0];
+  ASSERT_EQ(rig.step(rclcpp::Time(0), period), controller_interface::return_type::OK);
+  EXPECT_DOUBLE_EQ(rig.command_values[0], stop_endpoint);
+
+  moon_jtac_controller::ExecutionTrace trace;
+  bool found_cancel = false;
+  while (rig.controller.pop_trace_for_test(trace))
+  {
+    if (
+      trace.kind == moon_jtac_controller::TraceKind::Cancel &&
+      trace.output_source ==
+        static_cast<uint8_t>(moon_jtac_controller::OutputSource::Stopping))
+    {
+      found_cancel = true;
+      EXPECT_TRUE(trace.write_ok);
+      EXPECT_FALSE(trace.committed);
+      EXPECT_EQ(
+        trace.reason,
+        static_cast<int32_t>(admittance_controller::StopReason::Cancel));
+    }
+  }
+  EXPECT_TRUE(found_cancel);
+}
+
+TEST(MoonJtacControllerTest, sampling_failure_at_speed_stops_before_result)
+{
+  MoonControllerRig rig;
+  ASSERT_TRUE(rig.setup());
+  rig.feedback_follows_command = true;
+  ASSERT_TRUE(rig.controller.inject_running_goal());
+  const auto period = rclcpp::Duration::from_seconds(0.01);
+  for (int cycle = 0; cycle < 20; ++cycle)
+  {
+    ASSERT_EQ(rig.step(rclcpp::Time(0), period), controller_interface::return_type::OK);
+  }
+  const double committed_before_failure = rig.controller.active_trajectory_time();
+  ASSERT_GT(committed_before_failure, 0.0);
+  ASSERT_GT(std::abs(rig.velocity_values[0]), 1e-3);
+  rig.controller.clear_traces_for_test();
+
+  // 非零速度下计算失败：进入多周期停止，当周期不产生结果。
+  rig.controller.fail_sampling = true;
+  ASSERT_EQ(rig.step(rclcpp::Time(0), period), controller_interface::return_type::OK);
+  EXPECT_EQ(rig.controller.state(), admittance_controller::ExecutionState::Stopping);
+  EXPECT_EQ(rig.controller.ready_result_count(), 0u);
+  EXPECT_DOUBLE_EQ(rig.controller.active_trajectory_time(), committed_before_failure);
+
+  moon_jtac_controller::ExecutionTrace trace;
+  bool found_abort = false;
+  while (rig.controller.pop_trace_for_test(trace))
+  {
+    if (
+      trace.kind == moon_jtac_controller::TraceKind::Abort &&
+      trace.stop_failure_reason == 0)
+    {
+      found_abort = true;
+      EXPECT_TRUE(trace.sampled);
+      EXPECT_FALSE(trace.committed);
+      EXPECT_TRUE(trace.write_attempted);
+      EXPECT_TRUE(trace.write_ok);
+      EXPECT_FALSE(trace.candidate_write_attempted);
+    }
+  }
+  EXPECT_TRUE(found_abort);
+
+  // 反馈跟随停止命令，确认后才产生中止结果；非零速度必须跨多个周期。
+  int stop_cycles = 0;
+  while (rig.controller.ready_result_count() == 0 && stop_cycles < 200)
+  {
+    ASSERT_EQ(
+      rig.step(rclcpp::Time(0), period),
+      controller_interface::return_type::OK);
+    ++stop_cycles;
+  }
+  EXPECT_GT(stop_cycles, 1);
+  EXPECT_EQ(rig.controller.state(), admittance_controller::ExecutionState::Hold);
+  EXPECT_EQ(rig.controller.ready_result_count(), 1u);
+  EXPECT_DOUBLE_EQ(rig.controller.active_trajectory_time(), committed_before_failure);
+  auto * context = rig.controller.active_context_for_test();
+  ASSERT_NE(context, nullptr);
+  EXPECT_EQ(context->outcome, moon_jtac_controller::GoalOutcome::Aborted);
+  EXPECT_EQ(
+    context->original_reason,
+    admittance_controller::StopReason::NumericalFailure);
+  EXPECT_FALSE(context->stop_unconfirmed);
+}
+
+TEST(MoonJtacControllerTest, final_check_failure_writes_stop_from_last_committed)
+{
+  MoonControllerRig rig;
+  ASSERT_TRUE(rig.setup());
+  // 位置边界充足，但最终命令速度上限极低：第一周期速度为 0 通过，
+  // 第二周期速度超限，触发同周期受控停止。
+  ASSERT_TRUE(rig.controller.inject_running_goal(
+    std::numeric_limits<double>::infinity(), 2.0, 0.4, 0.0, false, 1e-4));
+  const auto period = rclcpp::Duration::from_seconds(0.01);
+  ASSERT_EQ(
+    rig.controller.update(rclcpp::Time(0), period),
+    controller_interface::return_type::OK);
+  const double last_committed_command = rig.command_values[0];
+  EXPECT_NEAR(last_committed_command, 0.1, 1e-12);
+  EXPECT_DOUBLE_EQ(rig.controller.active_trajectory_time(), 0.0);
+  rig.controller.clear_traces_for_test();
+
+  ASSERT_EQ(
+    rig.controller.update(rclcpp::Time(0), period),
+    controller_interface::return_type::OK);
+  EXPECT_EQ(rig.controller.state(), admittance_controller::ExecutionState::Hold);
+  EXPECT_EQ(rig.controller.ready_result_count(), 1u);
+  // 正常候选被拒绝；停止候选从最后已写命令衔接，轨迹时间不推进。
+  EXPECT_NEAR(rig.command_values[0], last_committed_command, 1e-6);
+  EXPECT_DOUBLE_EQ(rig.controller.active_trajectory_time(), 0.0);
+
+  moon_jtac_controller::ExecutionTrace trace;
+  bool found_abort = false;
+  while (rig.controller.pop_trace_for_test(trace))
+  {
+    if (trace.kind == moon_jtac_controller::TraceKind::Abort)
+    {
+      found_abort = true;
+      EXPECT_EQ(
+        trace.output_source,
+        static_cast<uint8_t>(moon_jtac_controller::OutputSource::Stopping));
+      EXPECT_TRUE(trace.sampled);
+      EXPECT_TRUE(trace.candidate_write_attempted);
+      EXPECT_FALSE(trace.candidate_write_ok);
+      EXPECT_TRUE(trace.write_attempted);
+      EXPECT_TRUE(trace.write_ok);
+      EXPECT_FALSE(trace.committed);
+      EXPECT_EQ(
+        trace.reason,
+        static_cast<int32_t>(admittance_controller::StopReason::VelocityLimit));
+    }
+  }
+  EXPECT_TRUE(found_abort);
+}
+
+TEST(MoonJtacControllerTest, candidate_rejection_event_reports_candidate_and_commit)
+{
+  MoonControllerRig rig;
+  rig.controller.use_fake_admittance = true;
+  ASSERT_TRUE(rig.setup(1.0, 0.0, 0.0, true));
+  auto * fake = rig.controller.fake_admittance;
+  ASSERT_NE(fake, nullptr);
+  // 不注入恒定修正：第一周期命令历史速度仍为零，第二周期轨迹速度才会
+  // 超过 1e-4 并被最终检查拒绝。
+  fake->correction_position = 0.0;
+  fake->correction_velocity = 0.0;
+  fake->correction_acceleration = 0.0;
+  rig.controller.relax_command_acceleration_for_test(100.0);
+  // 第一周期速度为 0 通过；第二周期正常候选速度超过 1e-4，最终检查拒绝。
+  ASSERT_TRUE(rig.controller.inject_running_goal(
+    std::numeric_limits<double>::infinity(), 2.0, 0.4, 0.0, false, 1e-4));
+  const auto period = rclcpp::Duration::from_seconds(0.01);
+  ASSERT_EQ(
+    rig.controller.update(rclcpp::Time(0), period),
+    controller_interface::return_type::OK);
+  const double last_written_command = rig.command_values[0];
+  ASSERT_NEAR(last_written_command, 0.1, 1e-12);
+  ASSERT_EQ(
+    rig.controller.update(rclcpp::Time(0), period),
+    controller_interface::return_type::OK);
+
+  moon_jtac_controller::GoalFeedbackSnapshot event;
+  bool found_rejection = false;
+  bool found_result = false;
+  while (rig.controller.pop_diagnostic_event_for_test(event))
+  {
+    if (
+      event.event_kind == static_cast<uint8_t>(
+        moon_jtac_controller::DiagnosticEventKind::CandidateRejected))
+    {
+      found_rejection = true;
+      EXPECT_TRUE(event.event);
+      EXPECT_FALSE(event.final);
+      EXPECT_EQ(event.goal_id, 1u);
+      EXPECT_TRUE(event.admittance_candidate_valid);
+      EXPECT_FALSE(event.admittance_candidate_committed);
+      EXPECT_EQ(
+        event.candidate_commit_result,
+        static_cast<uint8_t>(
+          moon_jtac_controller::CandidateCommitResult::Rejected));
+      EXPECT_TRUE(event.candidate_rejected);
+      EXPECT_EQ(
+        event.candidate_rejection.reason,
+        static_cast<int32_t>(
+          admittance_controller::StopReason::VelocityLimit));
+      EXPECT_EQ(
+        event.trigger.reason,
+        static_cast<int32_t>(
+          admittance_controller::StopReason::VelocityLimit));
+      // 候选已算出，但最终命令仍是最后成功写入的值。
+      EXPECT_GT(event.candidate_position[0], event.command_position[0]);
+      EXPECT_NEAR(event.command_position[0], last_written_command, 1e-12);
+      EXPECT_TRUE(event.stop_requested);
+      EXPECT_FALSE(event.stop_confirmed);
+      EXPECT_EQ(
+        event.original_reason,
+        static_cast<int32_t>(admittance_controller::StopReason::None));
+
+      const auto json = moon_jtac_controller::feedback_status_json(event, 123);
+      EXPECT_NE(json.find("\"kind\":\"event\""), std::string::npos);
+      EXPECT_NE(
+        json.find("\"event_kind\":\"candidate_rejected\""), std::string::npos);
+      EXPECT_NE(
+        json.find("\"candidate\":{\"available\":true,\"positions\":["),
+        std::string::npos);
+      EXPECT_NE(json.find("\"commit_result\":\"rejected\""), std::string::npos);
+      EXPECT_NE(
+        json.find("\"candidate_rejection\":{\"rejected\":true"), std::string::npos);
+      EXPECT_NE(json.find("\"reason\":\"VelocityLimit\""), std::string::npos);
+      EXPECT_NE(
+        json.find("\"command\":{\"positions\":["), std::string::npos);
+      EXPECT_NE(json.find("\"source\":\"last_written_command\""), std::string::npos);
+      EXPECT_NE(json.find("\"stop\":{\"requested\":true"), std::string::npos);
+    }
+    else if (
+      event.event_kind == static_cast<uint8_t>(
+        moon_jtac_controller::DiagnosticEventKind::Result))
+    {
+      found_result = true;
+      EXPECT_TRUE(event.final);
+      EXPECT_TRUE(event.stop_confirmed);
+      EXPECT_EQ(
+        event.original_reason,
+        static_cast<int32_t>(
+          admittance_controller::StopReason::VelocityLimit));
+      EXPECT_EQ(
+        event.outcome,
+        static_cast<uint8_t>(moon_jtac_controller::GoalOutcome::Aborted));
+    }
+  }
+  EXPECT_TRUE(found_rejection);
+  EXPECT_TRUE(found_result);
+  EXPECT_EQ(rig.controller.diagnostic_event_drops_for_test(), 0u);
+}
+
+TEST(MoonJtacControllerTest, write_failure_falls_back_to_stop_in_same_cycle)
+{
+  MoonControllerRig rig;
+  ASSERT_TRUE(rig.setup());
+  ASSERT_TRUE(rig.controller.inject_running_goal());
+  const auto period = rclcpp::Duration::from_seconds(0.01);
+  ASSERT_EQ(
+    rig.controller.update(rclcpp::Time(0), period),
+    controller_interface::return_type::OK);
+  const double last_committed_command = rig.command_values[0];
+  ASSERT_EQ(rig.controller.active_trajectory_time(), 0.0);
+  rig.controller.clear_traces_for_test();
+
+  rig.controller.fail_write_calls = 1;
+  ASSERT_EQ(
+    rig.controller.update(rclcpp::Time(0), period),
+    controller_interface::return_type::OK);
+  EXPECT_EQ(rig.controller.state(), admittance_controller::ExecutionState::Hold);
+  EXPECT_EQ(rig.controller.ready_result_count(), 1u);
+  EXPECT_DOUBLE_EQ(rig.command_values[0], last_committed_command);
+  EXPECT_DOUBLE_EQ(rig.controller.active_trajectory_time(), 0.0);
+
+  moon_jtac_controller::ExecutionTrace trace;
+  bool found_abort = false;
+  while (rig.controller.pop_trace_for_test(trace))
+  {
+    if (trace.kind == moon_jtac_controller::TraceKind::Abort)
+    {
+      found_abort = true;
+      EXPECT_TRUE(trace.candidate_write_attempted);
+      EXPECT_FALSE(trace.candidate_write_ok);
+      EXPECT_TRUE(trace.write_attempted);
+      EXPECT_TRUE(trace.write_ok);
+      EXPECT_FALSE(trace.committed);
+      EXPECT_EQ(
+        trace.reason,
+        static_cast<int32_t>(admittance_controller::StopReason::WriteFailure));
+    }
+  }
+  EXPECT_TRUE(found_abort);
+}
+
+TEST(MoonJtacControllerTest, stop_write_failure_reports_unconfirmed_fault)
+{
+  MoonControllerRig rig;
+  ASSERT_TRUE(rig.setup());
+  ASSERT_TRUE(rig.controller.inject_running_goal());
+  rig.controller.clear_traces_for_test();
+  const auto period = rclcpp::Duration::from_seconds(0.01);
+
+  // 正常候选与停止候选的写入都失败：不提交轨迹或停止状态；本周期改为写入
+  // 故障保持命令，并产生“停止未确认”的故障结果，控制器进入 Fault。
+  rig.controller.fail_write_calls = 2;
+  ASSERT_EQ(
+    rig.controller.update(rclcpp::Time(0), period),
+    controller_interface::return_type::OK);
+  EXPECT_EQ(rig.controller.state(), admittance_controller::ExecutionState::Fault);
+  EXPECT_DOUBLE_EQ(rig.controller.active_trajectory_time(), 0.0);
+  EXPECT_EQ(rig.controller.ready_result_count(), 1u);
+  auto * failed_context = rig.controller.active_context_for_test();
+  ASSERT_NE(failed_context, nullptr);
+  EXPECT_EQ(failed_context->outcome, moon_jtac_controller::GoalOutcome::Aborted);
+  EXPECT_TRUE(failed_context->stop_unconfirmed);
+
+  moon_jtac_controller::ExecutionTrace trace;
+  bool found_abort = false;
+  while (rig.controller.pop_trace_for_test(trace))
+  {
+    if (trace.kind == moon_jtac_controller::TraceKind::Abort)
+    {
+      found_abort = true;
+      EXPECT_TRUE(trace.candidate_write_attempted);
+      EXPECT_FALSE(trace.candidate_write_ok);
+      EXPECT_FALSE(trace.committed);
+      EXPECT_EQ(
+        trace.reason,
+        static_cast<int32_t>(admittance_controller::StopReason::WriteFailure));
+      EXPECT_EQ(
+        trace.stop_failure_reason,
+        static_cast<int32_t>(admittance_controller::StopReason::WriteFailure));
+    }
+  }
+  EXPECT_TRUE(found_abort);
+
+  // Fault 状态不接受新目标；必须重新配置/激活后才能恢复。
+  EXPECT_EQ(
+    rig.controller.goal_response_for_test(make_valid_goal()),
+    rclcpp_action::GoalResponse::REJECT);
+}
+
+TEST(MoonJtacControllerTest, goal_reception_rejects_moving_arm)
+{
+  MoonControllerRig rig;
+  ASSERT_TRUE(rig.setup());
+  const auto period = rclcpp::Duration::from_seconds(0.01);
+  // 发布一份包含实际非零速度的接管快照。
+  rig.velocity_values = {0.2, 0.2};
+  ASSERT_EQ(
+    rig.controller.update(rclcpp::Time(0), period),
+    controller_interface::return_type::OK);
+  EXPECT_FALSE(rig.controller.takeover_verified_for_test());
+  // 实际仍在运动时不能把目标当作静止起点接收。
+  EXPECT_EQ(
+    rig.controller.goal_response_for_test(make_valid_goal()),
+    rclcpp_action::GoalResponse::REJECT);
+  EXPECT_FALSE(rig.controller.goal_active_for_test());
+}
+
+TEST(MoonJtacControllerTest, goal_takeover_rejects_velocity_mismatch)
+{
+  MoonControllerRig rig;
+  ASSERT_TRUE(rig.setup());
+  ASSERT_TRUE(rig.controller.inject_pending_goal(0, {0.1, 0.2}));
+  // 准备时快照速度为零，接管前实际速度变为 0.2，超过 start_velocity_tolerance。
+  rig.velocity_values = {0.2, 0.2};
+  const auto period = rclcpp::Duration::from_seconds(0.01);
+
+  ASSERT_EQ(
+    rig.controller.update(rclcpp::Time(0), period),
+    controller_interface::return_type::OK);
+  EXPECT_EQ(rig.controller.state(), admittance_controller::ExecutionState::Hold);
+  EXPECT_EQ(rig.controller.ready_result_count(), 1u);
+  EXPECT_DOUBLE_EQ(rig.controller.active_trajectory_time(), 0.0);
+  EXPECT_DOUBLE_EQ(rig.command_values[0], 0.1);
+  auto * context = rig.controller.active_context_for_test();
+  ASSERT_NE(context, nullptr);
+  EXPECT_EQ(context->outcome, moon_jtac_controller::GoalOutcome::Aborted);
+  EXPECT_EQ(
+    context->original_reason, admittance_controller::StopReason::StartRejected);
+}
+
+TEST(MoonJtacControllerTest, velocity_unavailable_blocks_takeover_until_history)
+{
+  MoonControllerRig rig;
+  // 不声明硬件速度状态接口，只能使用反馈差分；首周期没有差分历史。
+  ASSERT_TRUE(rig.setup(
+    1.0, 0.0, 0.0, false, 0.01, 0.01, 0.1, 0.1, 0.02, 0.01,
+    "test_moon_jtac_controller", "~/follow_joint_trajectory",
+    true, 1.9, 0.0, 1.0, 1e-3, 1e-3, false));
+  const auto period = rclcpp::Duration::from_seconds(0.01);
+
+  // 激活快照没有有效速度，目标接收必须拒绝。
+  EXPECT_EQ(
+    rig.controller.goal_response_for_test(make_valid_goal()),
+    rclcpp_action::GoalResponse::REJECT);
+
+  // 第一个周期没有上一帧差分，仍不可用。
+  ASSERT_EQ(
+    rig.controller.update(rclcpp::Time(0), period),
+    controller_interface::return_type::OK);
+  EXPECT_FALSE(rig.controller.takeover_verified_for_test());
+  EXPECT_EQ(
+    rig.controller.goal_response_for_test(make_valid_goal()),
+    rclcpp_action::GoalResponse::REJECT);
+
+  // 第二个周期已有完整差分历史且仍静止，接管条件成立。
+  ASSERT_EQ(
+    rig.controller.update(rclcpp::Time(0), period),
+    controller_interface::return_type::OK);
+  EXPECT_TRUE(rig.controller.takeover_verified_for_test());
+  EXPECT_EQ(
+    rig.controller.goal_response_for_test(make_valid_goal()),
+    rclcpp_action::GoalResponse::ACCEPT_AND_EXECUTE);
+  rig.controller.release_reserved_goal_for_test();
+}
+
+TEST(MoonJtacControllerTest, goal_reception_reserves_slot_and_rejects_concurrent)
+{
+  MoonControllerRig rig;
+  ASSERT_TRUE(rig.setup());
+
+  EXPECT_EQ(
+    rig.controller.goal_response_for_test(make_valid_goal()),
+    rclcpp_action::GoalResponse::ACCEPT_AND_EXECUTE);
+  EXPECT_TRUE(rig.controller.goal_active_for_test());
+  // 第一个目标已预留账本槽位；第二个并发目标必须被拒绝。
+  EXPECT_EQ(
+    rig.controller.goal_response_for_test(make_valid_goal()),
+    rclcpp_action::GoalResponse::REJECT);
+
+  rig.controller.release_reserved_goal_for_test();
+  EXPECT_FALSE(rig.controller.goal_active_for_test());
+  EXPECT_EQ(
+    rig.controller.goal_response_for_test(make_valid_goal()),
+    rclcpp_action::GoalResponse::ACCEPT_AND_EXECUTE);
+  rig.controller.release_reserved_goal_for_test();
+}
+
+TEST(MoonJtacControllerTest, cancel_request_identity_ignores_old_goal)
+{
+  MoonControllerRig rig;
+  ASSERT_TRUE(rig.setup());
+  ASSERT_TRUE(rig.controller.inject_running_goal());
+  const auto period = rclcpp::Duration::from_seconds(0.01);
+  ASSERT_EQ(
+    rig.controller.update(rclcpp::Time(0), period),
+    controller_interface::return_type::OK);
+  const double committed = rig.controller.active_trajectory_time();
+  ASSERT_EQ(committed, 0.0);
+
+  // 身份不匹配的旧取消：只消费，不影响当前目标。
+  rig.controller.enqueue_cancel_for_test(false);
+  ASSERT_EQ(
+    rig.controller.update(rclcpp::Time(0), period),
+    controller_interface::return_type::OK);
+  EXPECT_EQ(rig.controller.state(), admittance_controller::ExecutionState::Running);
+  EXPECT_EQ(rig.controller.ready_result_count(), 0u);
+  EXPECT_DOUBLE_EQ(rig.controller.active_trajectory_time(), 0.01);
+
+  // 身份匹配后进入取消处理，停止写入成功并回到 Hold 后才产生结果。
+  rig.controller.enqueue_cancel_for_test(true);
+  ASSERT_EQ(
+    rig.controller.update(rclcpp::Time(0), period),
+    controller_interface::return_type::OK);
+  EXPECT_EQ(rig.controller.state(), admittance_controller::ExecutionState::Hold);
+  EXPECT_EQ(rig.controller.ready_result_count(), 1u);
+  EXPECT_DOUBLE_EQ(rig.controller.active_trajectory_time(), 0.01);
+  auto * context = rig.controller.active_context_for_test();
+  ASSERT_NE(context, nullptr);
+  EXPECT_EQ(context->outcome, moon_jtac_controller::GoalOutcome::Cancelled);
+}
+
+TEST(MoonJtacControllerTest, cancel_before_start_generates_no_motion)
+{
+  MoonControllerRig rig;
+  ASSERT_TRUE(rig.setup());
+  // 未来启动时间戳，目标尚未接管。
+  ASSERT_TRUE(rig.controller.inject_pending_goal(10000000000LL, {0.1, 0.2}));
+  rig.controller.enqueue_cancel_for_test(true);
+  const auto period = rclcpp::Duration::from_seconds(0.01);
+
+  ASSERT_EQ(
+    rig.controller.update(rclcpp::Time(0), period),
+    controller_interface::return_type::OK);
+  EXPECT_EQ(rig.controller.state(), admittance_controller::ExecutionState::Hold);
+  EXPECT_EQ(rig.controller.ready_result_count(), 1u);
+  EXPECT_DOUBLE_EQ(rig.controller.active_trajectory_time(), 0.0);
+  EXPECT_DOUBLE_EQ(rig.command_values[0], 0.1);
+  EXPECT_DOUBLE_EQ(rig.command_values[1], 0.2);
+  auto * context = rig.controller.active_context_for_test();
+  ASSERT_NE(context, nullptr);
+  EXPECT_EQ(context->outcome, moon_jtac_controller::GoalOutcome::Cancelled);
+}
+
+TEST(MoonJtacControllerTest, pending_goal_slot_is_registered_before_context_access)
+{
+  MoonControllerRig rig;
+  ASSERT_TRUE(rig.setup());
+  // 未来时间戳：目标保持 Pending，本周期只读取其上下文，不启动。
+  ASSERT_TRUE(rig.controller.inject_pending_goal(10000000000LL, {0.1, 0.2}));
+  const auto period = rclcpp::Duration::from_seconds(0.01);
+
+  ASSERT_EQ(
+    rig.controller.update(rclcpp::Time(0), period),
+    controller_interface::return_type::OK);
+  EXPECT_EQ(rig.controller.state(), admittance_controller::ExecutionState::Hold);
+  EXPECT_EQ(rig.controller.ready_result_count(), 0u);
+
+  // 写命令时刻仍在访问待接管槽位：必须先登记，release() 才能等待本周期结束。
+  const auto & observation = rig.controller.write_point_guard_observation();
+  ASSERT_TRUE(observation.valid);
+  EXPECT_EQ(observation.pending_slot, 0u);
+  EXPECT_GT(observation.pending_access, 0u);
+}
+
+TEST(MoonJtacControllerTest, newly_taken_over_goal_is_registered_in_first_update)
+{
+  MoonControllerRig rig;
+  ASSERT_TRUE(rig.setup());
+  ASSERT_TRUE(rig.controller.inject_pending_goal(0, {0.1, 0.2}));
+  const auto period = rclcpp::Duration::from_seconds(0.01);
+
+  ASSERT_EQ(
+    rig.controller.update(rclcpp::Time(0), period),
+    controller_interface::return_type::OK);
+  EXPECT_EQ(rig.controller.state(), admittance_controller::ExecutionState::Running);
+
+  // 首次接管在本周期把 current_goal_slot_ 切换到 pending 槽位；
+  // 该槽位在命令写入点必须已有实时访问登记，而不是等到下一周期。
+  const auto & observation = rig.controller.write_point_guard_observation();
+  ASSERT_TRUE(observation.valid);
+  EXPECT_EQ(observation.current_slot, observation.pending_slot);
+  EXPECT_GT(observation.current_access, 0u);
+}
+
+TEST(MoonJtacControllerTest, stop_generation_failure_emits_diagnostic_without_rt_log)
+{
+  MoonControllerRig rig;
+  ASSERT_TRUE(rig.setup());
+  rig.feedback_follows_command = true;
+  // 停止生成失败后故障路径要写入保持命令；放宽最终加速度检查，
+  // 让“保持命令从非零速度阶跃到零”不影响本用例要验证的诊断路径。
+  rig.controller.relax_command_acceleration_for_test(100.0);
+  ASSERT_TRUE(rig.controller.inject_running_goal());
+  const auto period = rclcpp::Duration::from_seconds(0.01);
+  for (int cycle = 0; cycle < 20; ++cycle)
+  {
+    ASSERT_EQ(rig.step(rclcpp::Time(0), period), controller_interface::return_type::OK);
+  }
+  // 停止生成失败：候选缓冲尺寸失效，下一周期无法生成停止命令。
+  rig.controller.clear_stop_candidate_buffers_for_test();
+  rig.controller.enqueue_cancel_for_test(true);
+  rig.controller.clear_traces_for_test();
+
+  const rcutils_logging_output_handler_t previous_handler =
+    rcutils_logging_get_output_handler();
+  g_log_messages.store(0, std::memory_order_release);
+  rcutils_logging_set_output_handler(counting_log_output);
+  const auto update_result = rig.controller.update(rclcpp::Time(0), period);
+  const int rt_log_messages = g_log_messages.load(std::memory_order_acquire);
+
+  // 实时线程只提交诊断事件，不直接打印日志。
+  EXPECT_EQ(update_result, controller_interface::return_type::OK);
+  EXPECT_EQ(rt_log_messages, 0);
+  EXPECT_EQ(rig.controller.state(), admittance_controller::ExecutionState::Fault);
+  EXPECT_EQ(rig.controller.ready_result_count(), 1u);
+  auto * context = rig.controller.active_context_for_test();
+  ASSERT_NE(context, nullptr);
+  EXPECT_TRUE(context->stop_unconfirmed);
+  EXPECT_EQ(
+    context->original_reason, admittance_controller::StopReason::Cancel);
+  EXPECT_EQ(
+    context->stop_failure_reason,
+    admittance_controller::StopReason::StopNotAvailable);
+
+  // 非实时消费者取出 trace 后才输出日志。
+  g_log_messages.store(0, std::memory_order_release);
+  rig.controller.publish_traces_for_test();
+  const int non_rt_log_messages = g_log_messages.load(std::memory_order_acquire);
+  rcutils_logging_set_output_handler(previous_handler);
+  EXPECT_GT(non_rt_log_messages, 0);
+}
+
+TEST(MoonJtacControllerTest, stop_write_failure_emits_diagnostic_without_rt_log)
+{
+  MoonControllerRig rig;
+  ASSERT_TRUE(rig.setup());
+  ASSERT_TRUE(rig.controller.inject_running_goal());
+  const auto period = rclcpp::Duration::from_seconds(0.01);
+  ASSERT_EQ(
+    rig.controller.update(rclcpp::Time(0), period),
+    controller_interface::return_type::OK);
+  rig.controller.clear_traces_for_test();
+
+  // 正常候选、停止候选和最终故障保持命令的写入全部失败：
+  // 本周期以“停止未确认”结案，但实时线程不得直接打印。
+  rig.controller.fail_write_calls = 3;
+  const rcutils_logging_output_handler_t previous_handler =
+    rcutils_logging_get_output_handler();
+  g_log_messages.store(0, std::memory_order_release);
+  rcutils_logging_set_output_handler(counting_log_output);
+  const auto update_result = rig.controller.update(rclcpp::Time(0), period);
+  const int rt_log_messages = g_log_messages.load(std::memory_order_acquire);
+  rcutils_logging_set_output_handler(previous_handler);
+
+  EXPECT_EQ(update_result, controller_interface::return_type::ERROR);
+  EXPECT_EQ(rt_log_messages, 0);
+  EXPECT_EQ(rig.controller.ready_result_count(), 1u);
+  auto * context = rig.controller.active_context_for_test();
+  ASSERT_NE(context, nullptr);
+  EXPECT_TRUE(context->stop_unconfirmed);
+  EXPECT_EQ(
+    context->original_reason,
+    admittance_controller::StopReason::WriteFailure);
+
+  bool found = false;
+  moon_jtac_controller::ExecutionTrace trace;
+  while (rig.controller.pop_trace_for_test(trace))
+  {
+    if (
+      trace.kind == moon_jtac_controller::TraceKind::Anomaly &&
+      trace.stop_failure_reason != 0)
+    {
+      found = true;
+      EXPECT_EQ(
+        trace.stop_failure_reason,
+        static_cast<int32_t>(admittance_controller::StopReason::WriteFailure));
+    }
+  }
+  EXPECT_TRUE(found);
+}
+
+TEST(MoonJtacControllerTest, cancel_at_first_takeover_does_not_start)
+{
+  MoonControllerRig rig;
+  ASSERT_TRUE(rig.setup());
+  // stamp=0 表示本周期即可接管；取消先于启动处理。
+  ASSERT_TRUE(rig.controller.inject_pending_goal(0, {0.1, 0.2}));
+  rig.controller.enqueue_cancel_for_test(true);
+  const auto period = rclcpp::Duration::from_seconds(0.01);
+
+  ASSERT_EQ(
+    rig.controller.update(rclcpp::Time(0), period),
+    controller_interface::return_type::OK);
+  EXPECT_EQ(rig.controller.state(), admittance_controller::ExecutionState::Hold);
+  EXPECT_EQ(rig.controller.ready_result_count(), 1u);
+  EXPECT_DOUBLE_EQ(rig.controller.active_trajectory_time(), 0.0);
+  EXPECT_DOUBLE_EQ(rig.command_values[0], 0.1);
+  auto * context = rig.controller.active_context_for_test();
+  ASSERT_NE(context, nullptr);
+  EXPECT_EQ(context->outcome, moon_jtac_controller::GoalOutcome::Cancelled);
+}
+
+TEST(MoonJtacControllerTest, cancel_during_endpoint_wait_stops_and_cancels)
+{
+  MoonControllerRig rig;
+  ASSERT_TRUE(rig.setup());
+  ASSERT_TRUE(rig.controller.inject_running_goal());
+  const auto period = rclcpp::Duration::from_seconds(0.01);
+  ASSERT_EQ(
+    rig.controller.update(rclcpp::Time(0), period),
+    controller_interface::return_type::OK);
+  ASSERT_TRUE(rig.controller.force_endpoint_wait_for_test());
+  const double committed = rig.controller.active_trajectory_time();
+
+  rig.controller.enqueue_cancel_for_test(true);
+  ASSERT_EQ(
+    rig.controller.update(rclcpp::Time(0), period),
+    controller_interface::return_type::OK);
+  EXPECT_EQ(rig.controller.state(), admittance_controller::ExecutionState::Hold);
+  EXPECT_EQ(rig.controller.ready_result_count(), 1u);
+  EXPECT_DOUBLE_EQ(rig.controller.active_trajectory_time(), committed);
+  auto * context = rig.controller.active_context_for_test();
+  ASSERT_NE(context, nullptr);
+  EXPECT_EQ(context->outcome, moon_jtac_controller::GoalOutcome::Cancelled);
+  EXPECT_FALSE(context->stop_unconfirmed);
+}
+
+TEST(MoonJtacControllerTest, cancel_during_stop_keeps_first_stop_cause)
+{
+  MoonControllerRig rig;
+  ASSERT_TRUE(rig.setup());
+  rig.feedback_follows_command = true;
+  ASSERT_TRUE(rig.controller.inject_running_goal());
+  const auto period = rclcpp::Duration::from_seconds(0.01);
+  // 先累积非零命令速度，确保停止需要多个周期。
+  for (int cycle = 0; cycle < 10; ++cycle)
+  {
+    ASSERT_EQ(
+      rig.step(rclcpp::Time(0), period),
+      controller_interface::return_type::OK);
+  }
+  const double committed = rig.controller.active_trajectory_time();
+
+  // 参数版本变化先触发停止；停止尚未完成时又收到取消。
+  rig.controller.bump_parameter_version_for_test();
+  ASSERT_EQ(
+    rig.controller.update(rclcpp::Time(0), period),
+    controller_interface::return_type::OK);
+  ASSERT_EQ(rig.controller.state(), admittance_controller::ExecutionState::Stopping);
+  ASSERT_EQ(rig.controller.ready_result_count(), 0u);
+
+  rig.controller.enqueue_cancel_for_test(true);
+  ASSERT_TRUE(rig.run_until_result());
+  EXPECT_EQ(rig.controller.state(), admittance_controller::ExecutionState::Hold);
+  EXPECT_EQ(rig.controller.ready_result_count(), 1u);
+  EXPECT_DOUBLE_EQ(rig.controller.active_trajectory_time(), committed);
+  auto * context = rig.controller.active_context_for_test();
+  ASSERT_NE(context, nullptr);
+  // 第一次停止原因优先：取消不能把已开始的异常停止改写成正常取消。
+  EXPECT_EQ(context->outcome, moon_jtac_controller::GoalOutcome::Aborted);
+  EXPECT_EQ(
+    context->original_reason,
+    admittance_controller::StopReason::ParameterChanged);
+  EXPECT_FALSE(context->stop_unconfirmed);
+}
+
+TEST(MoonJtacControllerTest, cancel_stop_failure_reports_aborted_not_cancelled)
+{
+  MoonControllerRig rig;
+  ASSERT_TRUE(rig.setup());
+  ASSERT_TRUE(rig.controller.inject_running_goal());
+  const auto period = rclcpp::Duration::from_seconds(0.01);
+  ASSERT_EQ(
+    rig.controller.update(rclcpp::Time(0), period),
+    controller_interface::return_type::OK);
+  rig.controller.enqueue_cancel_for_test(true);
+  rig.controller.fail_write_calls = 1;
+
+  ASSERT_EQ(
+    rig.controller.update(rclcpp::Time(0), period),
+    controller_interface::return_type::OK);
+  // 停止命令写入失败：不能报告正常取消完成，必须进入 Fault 并给出故障结果。
+  EXPECT_EQ(rig.controller.state(), admittance_controller::ExecutionState::Fault);
+  EXPECT_EQ(rig.controller.ready_result_count(), 1u);
+  EXPECT_DOUBLE_EQ(rig.controller.active_trajectory_time(), 0.0);
+  auto * context = rig.controller.active_context_for_test();
+  ASSERT_NE(context, nullptr);
+  EXPECT_EQ(context->outcome, moon_jtac_controller::GoalOutcome::Aborted);
+  EXPECT_EQ(context->original_reason, admittance_controller::StopReason::Cancel);
+  EXPECT_TRUE(context->stop_unconfirmed);
+}
+
+TEST(MoonJtacControllerTest, stale_pending_identity_does_not_start_goal)
+{
+  MoonControllerRig rig;
+  ASSERT_TRUE(rig.setup());
+  ASSERT_TRUE(rig.controller.inject_pending_goal(0, {0.1, 0.2}));
+  rig.controller.corrupt_pending_identity_for_test();
+  const auto period = rclcpp::Duration::from_seconds(0.01);
+
+  ASSERT_EQ(
+    rig.controller.update(rclcpp::Time(0), period),
+    controller_interface::return_type::OK);
+  EXPECT_EQ(rig.controller.state(), admittance_controller::ExecutionState::Hold);
+  EXPECT_EQ(rig.controller.ready_result_count(), 0u);
+  EXPECT_DOUBLE_EQ(rig.controller.active_trajectory_time(), 0.0);
+  auto * context = rig.controller.active_context_for_test();
+  ASSERT_NE(context, nullptr);
+  EXPECT_EQ(context->phase, moon_jtac_controller::GoalPhase::Pending);
+}
+
+TEST(MoonJtacControllerTest, parameter_version_change_before_start_aborts_goal)
+{
+  MoonControllerRig rig;
+  ASSERT_TRUE(rig.setup());
+  ASSERT_TRUE(rig.controller.inject_pending_goal(0, {0.1, 0.2}));
+  // 准备阶段结束时固化了版本；接管前出现任何运动配置变化都必须拒绝启动，
+  // 不能出现“按旧限值验证、按新参数执行”。
+  rig.controller.bump_parameter_version_for_test();
+  const auto period = rclcpp::Duration::from_seconds(0.01);
+
+  ASSERT_EQ(
+    rig.controller.update(rclcpp::Time(0), period),
+    controller_interface::return_type::OK);
+  EXPECT_EQ(rig.controller.state(), admittance_controller::ExecutionState::Hold);
+  EXPECT_EQ(rig.controller.ready_result_count(), 1u);
+  EXPECT_DOUBLE_EQ(rig.controller.active_trajectory_time(), 0.0);
+  EXPECT_DOUBLE_EQ(rig.command_values[0], 0.1);
+  auto * context = rig.controller.active_context_for_test();
+  ASSERT_NE(context, nullptr);
+  EXPECT_EQ(context->outcome, moon_jtac_controller::GoalOutcome::Aborted);
+  EXPECT_EQ(
+    context->original_reason, admittance_controller::StopReason::ParameterChanged);
+}
+
+TEST(MoonJtacControllerTest, admittance_version_change_before_start_aborts_goal)
+{
+  MoonControllerRig rig;
+  rig.controller.use_fake_admittance = true;
+  ASSERT_TRUE(rig.setup(1.0, 0.0, 0.0, true));
+  ASSERT_TRUE(rig.controller.inject_pending_goal(0, {0.1, 0.2}));
+  rig.controller.bump_admittance_parameter_version_for_test();
+  const auto period = rclcpp::Duration::from_seconds(0.01);
+
+  ASSERT_EQ(
+    rig.controller.update(rclcpp::Time(0), period),
+    controller_interface::return_type::OK);
+  EXPECT_EQ(rig.controller.state(), admittance_controller::ExecutionState::Hold);
+  EXPECT_EQ(rig.controller.ready_result_count(), 1u);
+  auto * context = rig.controller.active_context_for_test();
+  ASSERT_NE(context, nullptr);
+  EXPECT_EQ(context->outcome, moon_jtac_controller::GoalOutcome::Aborted);
+  EXPECT_EQ(
+    context->original_reason, admittance_controller::StopReason::ParameterChanged);
+}
+
+TEST(MoonJtacControllerTest, stop_version_change_before_start_aborts_goal)
+{
+  MoonControllerRig rig;
+  ASSERT_TRUE(rig.setup());
+  ASSERT_TRUE(rig.controller.inject_pending_goal(0, {0.1, 0.2}));
+  rig.controller.bump_stop_parameter_version_for_test();
+  const auto period = rclcpp::Duration::from_seconds(0.01);
+
+  ASSERT_EQ(
+    rig.controller.update(rclcpp::Time(0), period),
+    controller_interface::return_type::OK);
+  EXPECT_EQ(rig.controller.state(), admittance_controller::ExecutionState::Hold);
+  EXPECT_EQ(rig.controller.ready_result_count(), 1u);
+  auto * context = rig.controller.active_context_for_test();
+  ASSERT_NE(context, nullptr);
+  EXPECT_EQ(context->outcome, moon_jtac_controller::GoalOutcome::Aborted);
+  EXPECT_EQ(
+    context->original_reason, admittance_controller::StopReason::ParameterChanged);
+}
+
+TEST(MoonJtacControllerTest, fixed_configuration_rejects_motion_and_stop_in_hold)
+{
+  MoonControllerRig rig;
+  rig.fixed_configuration = true;
+  ASSERT_TRUE(rig.setup());
+  const uint64_t motion_before =
+    rig.controller.motion_parameter_version_for_test();
+  const uint64_t stop_before =
+    rig.controller.stop_parameter_version_for_test();
+  const double settle_before = rig.controller.stop_settle_duration();
+
+  const auto motion = rig.controller.set_parameters_for_test(
+    {rclcpp::Parameter(
+      "max_velocity", std::vector<double>{2.0, 2.0})});
+  EXPECT_FALSE(motion.successful);
+  EXPECT_NE(motion.reason.find("固定配置"), std::string::npos);
+  EXPECT_FALSE(rig.controller.has_pending_parameter_update_for_test());
+  EXPECT_EQ(
+    rig.controller.motion_parameter_version_for_test(), motion_before);
+
+  const auto stop = rig.controller.set_parameters_for_test(
+    {rclcpp::Parameter("stop.stop_settle_duration", 0.05)});
+  EXPECT_FALSE(stop.successful);
+  EXPECT_NE(stop.reason.find("停止并重新加载"), std::string::npos);
+  EXPECT_FALSE(rig.controller.has_pending_parameter_update_for_test());
+  EXPECT_EQ(rig.controller.stop_parameter_version_for_test(), stop_before);
+  EXPECT_DOUBLE_EQ(rig.controller.stop_settle_duration(), settle_before);
+}
+
+TEST(MoonJtacControllerTest, fixed_configuration_rejects_updates_while_running_and_stopping)
+{
+  MoonControllerRig rig;
+  rig.fixed_configuration = true;
+  ASSERT_TRUE(rig.setup(
+    1.0, 0.0, 0.0, false, 0.01, 0.01, 0.1, 0.1, 0.02, 0.01,
+    "test_moon_jtac_controller", "~/follow_joint_trajectory",
+    true, 1.9, 0.1));
+  ASSERT_TRUE(rig.controller.inject_running_goal());
+  const auto period = rclcpp::Duration::from_seconds(0.01);
+  ASSERT_EQ(
+    rig.controller.update(rclcpp::Time(0), period),
+    controller_interface::return_type::OK);
+  ASSERT_EQ(
+    rig.controller.state(), admittance_controller::ExecutionState::Running);
+  const uint64_t motion_before =
+    rig.controller.motion_parameter_version_for_test();
+  const auto running = rig.controller.set_parameters_for_test(
+    {rclcpp::Parameter(
+      "max_velocity", std::vector<double>{2.0, 2.0})});
+  EXPECT_FALSE(running.successful);
+  EXPECT_NE(running.reason.find("固定配置"), std::string::npos);
+  EXPECT_EQ(
+    rig.controller.state(), admittance_controller::ExecutionState::Running);
+  EXPECT_FALSE(rig.controller.has_pending_parameter_update_for_test());
+  EXPECT_EQ(
+    rig.controller.motion_parameter_version_for_test(), motion_before);
+
+  rig.controller.enqueue_cancel_for_test(true);
+  ASSERT_EQ(
+    rig.controller.update(rclcpp::Time(0), period),
+    controller_interface::return_type::OK);
+  ASSERT_EQ(
+    rig.controller.state(), admittance_controller::ExecutionState::Stopping);
+  const auto stopping = rig.controller.set_parameters_for_test(
+    {rclcpp::Parameter("stop.stop_settle_duration", 0.2)});
+  EXPECT_FALSE(stopping.successful);
+  EXPECT_NE(stopping.reason.find("固定配置"), std::string::npos);
+  EXPECT_EQ(
+    rig.controller.state(), admittance_controller::ExecutionState::Stopping);
+  EXPECT_FALSE(rig.controller.has_pending_parameter_update_for_test());
+}
+
+TEST(MoonJtacControllerTest, fixed_configuration_rejects_mixed_atomic_request)
+{
+  MoonControllerRig rig;
+  rig.fixed_configuration = true;
+  rig.controller.use_fake_admittance = true;
+  ASSERT_TRUE(rig.setup(1.0, 0.0, 0.0, true));
+  auto * fake = rig.controller.fake_admittance;
+  ASSERT_NE(fake, nullptr);
+  const int admittance_updates_before = fake->update_parameters_count;
+  ASSERT_TRUE(rig.controller.trace_logging_enabled_for_test());
+  const uint64_t motion_before =
+    rig.controller.motion_parameter_version_for_test();
+
+  // 同一原子事务混入诊断与运动参数：整次失败，诊断项也不能部分生效。
+  const auto mixed = rig.controller.set_parameters_for_test(
+    {rclcpp::Parameter("trace_logging_enabled", false),
+     rclcpp::Parameter("max_velocity", std::vector<double>{2.0, 2.0})});
+  EXPECT_FALSE(mixed.successful);
+  EXPECT_TRUE(rig.controller.trace_logging_enabled_for_test());
+  EXPECT_EQ(
+    rig.controller.motion_parameter_version_for_test(), motion_before);
+  EXPECT_FALSE(rig.controller.has_pending_parameter_update_for_test());
+  EXPECT_EQ(fake->update_parameters_count, admittance_updates_before);
+
+  // 纯诊断项允许，但仍不改变任何运动/导纳/停止版本，也不重建导纳状态。
+  const auto diagnostic = rig.controller.set_parameters_for_test(
+    {rclcpp::Parameter("trace_logging_enabled", false)});
+  EXPECT_TRUE(diagnostic.successful);
+  EXPECT_FALSE(rig.controller.trace_logging_enabled_for_test());
+  EXPECT_EQ(
+    rig.controller.motion_parameter_version_for_test(), motion_before);
+  EXPECT_FALSE(rig.controller.has_pending_parameter_update_for_test());
+  EXPECT_EQ(fake->update_parameters_count, admittance_updates_before);
+}
+
+TEST(MoonJtacControllerTest, reload_after_cleanup_applies_new_fixed_configuration)
+{
+  MoonControllerRig rig;
+  rig.fixed_configuration = true;
+  ASSERT_TRUE(rig.setup());
+  ASSERT_DOUBLE_EQ(rig.controller.stop_settle_duration(), 0.0);
+  const uint64_t stop_version_before =
+    rig.controller.stop_parameter_version_for_test();
+
+  // 固定模式下运行中拒绝；cleanup 后配置期允许修改，重新 configure 读取新值。
+  ASSERT_EQ(
+    rig.controller.on_cleanup(rclcpp_lifecycle::State()),
+    controller_interface::CallbackReturn::SUCCESS);
+  const auto changed = rig.controller.node_for_test()->set_parameter(
+    rclcpp::Parameter("stop.stop_settle_duration", 0.02));
+  EXPECT_TRUE(changed.successful);
+  ASSERT_EQ(
+    rig.controller.on_configure(rclcpp_lifecycle::State()),
+    controller_interface::CallbackReturn::SUCCESS);
+  EXPECT_DOUBLE_EQ(rig.controller.stop_settle_duration(), 0.02);
+  EXPECT_GT(
+    rig.controller.stop_parameter_version_for_test(), stop_version_before);
+  ASSERT_EQ(
+    rig.controller.on_activate(rclcpp_lifecycle::State()),
+    controller_interface::CallbackReturn::SUCCESS);
+  EXPECT_EQ(
+    rig.controller.state(), admittance_controller::ExecutionState::Hold);
+  EXPECT_FALSE(rig.controller.goal_active_for_test());
+}
+
+TEST(MoonJtacControllerTest, configuration_record_is_bound_to_each_configure)
+{
+  const auto directory = std::filesystem::temp_directory_path() /
+    ("moon_jtac_config_" + std::to_string(
+      std::chrono::steady_clock::now().time_since_epoch().count()));
+  std::filesystem::remove_all(directory);
+  MoonControllerRig rig;
+  rig.fixed_configuration = true;
+  ASSERT_TRUE(rig.setup(
+    1.0, 0.0, 0.0, false, 0.01, 0.01, 0.1, 0.1, 0.02, 0.01,
+    "test_moon_jtac_controller", "~/follow_joint_trajectory",
+    true, 1.9, 0.0, 1.0, 1e-3, 1e-3, true,
+    "单臂低速验证配置", "config/jtac_mode.yaml#arms.left",
+    directory.string()));
+
+  EXPECT_EQ(
+    rig.controller.configuration_name_for_test(), "单臂低速验证配置");
+  EXPECT_EQ(
+    rig.controller.configuration_source_for_test(),
+    "config/jtac_mode.yaml#arms.left");
+  EXPECT_FALSE(rig.controller.configuration_session_id_for_test().empty());
+  EXPECT_EQ(
+    rig.controller.configuration_parameter_digest_for_test().rfind("fnv1a64:", 0),
+    0u);
+  EXPECT_FALSE(rig.controller.configuration_default_tolerances_for_test().empty());
+  const std::string identity =
+    rig.controller.configuration_identity_json_for_test();
+  EXPECT_NE(identity.find("\"name\":\"单臂低速验证配置\""), std::string::npos);
+  EXPECT_NE(identity.find("\"session_id\":\""), std::string::npos);
+
+  size_t record_files = 0;
+  std::string record_text;
+  for (const auto & entry : std::filesystem::directory_iterator(directory))
+  {
+    if (entry.path().extension() != ".json")
+    {
+      continue;
+    }
+    ++record_files;
+    std::ifstream stream(entry.path());
+    record_text.assign(
+      std::istreambuf_iterator<char>(stream), std::istreambuf_iterator<char>());
+  }
+  ASSERT_EQ(record_files, 1u);
+  EXPECT_NE(
+    record_text.find("\"configuration_name\":\"单臂低速验证配置\""),
+    std::string::npos);
+  EXPECT_NE(record_text.find("\"parameter_digest\":\"fnv1a64:"), std::string::npos);
+  EXPECT_NE(record_text.find("\"default_tolerances\":{"), std::string::npos);
+  EXPECT_NE(record_text.find("\"parameters\":{"), std::string::npos);
+  EXPECT_NE(record_text.find("\"fixed_configuration\":true"), std::string::npos);
+  EXPECT_NE(record_text.find("\"code_version\":\""), std::string::npos);
+
+  const std::string first_session =
+    rig.controller.configuration_session_id_for_test();
+  const std::string first_digest =
+    rig.controller.configuration_parameter_digest_for_test();
+
+  // 磁盘配置在运行中“改变”只能通过重新加载体现：cleanup 后修改并重新 configure。
+  ASSERT_EQ(
+    rig.controller.on_cleanup(rclcpp_lifecycle::State()),
+    controller_interface::CallbackReturn::SUCCESS);
+  const auto changed = rig.controller.node_for_test()->set_parameter(
+    rclcpp::Parameter("stop.stop_settle_duration", 0.02));
+  ASSERT_TRUE(changed.successful);
+  ASSERT_EQ(
+    rig.controller.on_configure(rclcpp_lifecycle::State()),
+    controller_interface::CallbackReturn::SUCCESS);
+
+  EXPECT_NE(
+    rig.controller.configuration_session_id_for_test(), first_session);
+  EXPECT_NE(
+    rig.controller.configuration_parameter_digest_for_test(), first_digest);
+  EXPECT_EQ(
+    rig.controller.configuration_name_for_test(), "单臂低速验证配置");
+  record_files = 0;
+  for (const auto & entry : std::filesystem::directory_iterator(directory))
+  {
+    if (entry.path().extension() == ".json")
+    {
+      ++record_files;
+    }
+  }
+  EXPECT_EQ(record_files, 2u);
+  std::filesystem::remove_all(directory);
+}
+
+TEST(MoonJtacControllerTest, stop_and_exit_cancels_goal_and_confirms_stop)
+{
+  MoonControllerRig rig;
+  rig.fixed_configuration = true;
+  ASSERT_TRUE(rig.setup());
+  ASSERT_TRUE(rig.controller.inject_running_goal());
+  const auto period = rclcpp::Duration::from_seconds(0.01);
+  ASSERT_EQ(
+    rig.controller.update(rclcpp::Time(0), period),
+    controller_interface::return_type::OK);
+  ASSERT_EQ(
+    rig.controller.state(), admittance_controller::ExecutionState::Running);
+
+  const auto response = rig.controller.request_stop_and_exit_for_test();
+  EXPECT_TRUE(response->success);
+  EXPECT_NE(response->message.find("goal_id=1"), std::string::npos);
+  EXPECT_EQ(
+    rig.controller.exit_phase_for_test(),
+    TestableMoonJtacController::kExitStopping);
+  EXPECT_FALSE(rig.controller.exit_stop_confirmed_for_test());
+
+  // 退出请求后拒绝新目标，即使随后已经回到 Hold。
+  EXPECT_EQ(
+    rig.controller.goal_response_for_test(make_valid_goal()),
+    rclcpp_action::GoalResponse::REJECT);
+
+  ASSERT_TRUE(rig.run_until_result());
+  rig.controller.update_exit_state_for_test();
+  EXPECT_EQ(
+    rig.controller.exit_phase_for_test(),
+    TestableMoonJtacController::kExitStopped);
+  EXPECT_TRUE(rig.controller.exit_stop_confirmed_for_test());
+  EXPECT_EQ(
+    rig.controller.state(), admittance_controller::ExecutionState::Hold);
+}
+
+TEST(MoonJtacControllerTest, stop_and_exit_does_not_claim_confirmation_while_moving)
+{
+  MoonControllerRig rig;
+  rig.fixed_configuration = true;
+  ASSERT_TRUE(rig.setup());
+  ASSERT_TRUE(rig.controller.inject_running_goal());
+  const auto period = rclcpp::Duration::from_seconds(0.01);
+  ASSERT_EQ(
+    rig.controller.update(rclcpp::Time(0), period),
+    controller_interface::return_type::OK);
+  ASSERT_EQ(
+    rig.controller.state(), admittance_controller::ExecutionState::Running);
+  const auto response = rig.controller.request_stop_and_exit_for_test();
+  ASSERT_TRUE(response->success);
+  // 只发出取消，不立即宣称停止；停止确认必须来自后续多周期停止。
+  rig.controller.update_exit_state_for_test();
+  EXPECT_FALSE(rig.controller.exit_stop_confirmed_for_test());
+}
+
+TEST(MoonJtacControllerTest, stop_and_exit_rejects_pending_goal_before_takeover)
+{
+  MoonControllerRig rig;
+  rig.fixed_configuration = true;
+  ASSERT_TRUE(rig.setup());
+  ASSERT_TRUE(rig.controller.inject_pending_goal(0, {0.1, 0.2}));
+  ASSERT_TRUE(rig.controller.request_stop_and_exit_for_test()->success);
+  const auto period = rclcpp::Duration::from_seconds(0.01);
+  ASSERT_EQ(
+    rig.controller.update(rclcpp::Time(0), period),
+    controller_interface::return_type::OK);
+  EXPECT_EQ(
+    rig.controller.state(), admittance_controller::ExecutionState::Hold);
+  EXPECT_EQ(rig.controller.ready_result_count(), 1u);
+  auto * context = rig.controller.ready_context_for_test();
+  ASSERT_NE(context, nullptr);
+  EXPECT_EQ(
+    context->outcome, moon_jtac_controller::GoalOutcome::Aborted);
+  EXPECT_EQ(
+    context->original_reason,
+    admittance_controller::StopReason::Deactivated);
+}
+
+TEST(MoonJtacControllerTest, stop_and_exit_fault_is_not_reported_as_confirmed)
+{
+  MoonControllerRig rig;
+  rig.fixed_configuration = true;
+  ASSERT_TRUE(rig.setup());
+  ASSERT_TRUE(rig.controller.inject_running_goal());
+  const auto period = rclcpp::Duration::from_seconds(0.01);
+  ASSERT_EQ(
+    rig.controller.update(rclcpp::Time(0), period),
+    controller_interface::return_type::OK);
+  ASSERT_TRUE(rig.controller.request_stop_and_exit_for_test()->success);
+  ASSERT_TRUE(rig.controller.force_fault_for_test());
+  rig.controller.update_exit_state_for_test();
+  EXPECT_EQ(
+    rig.controller.exit_phase_for_test(),
+    TestableMoonJtacController::kExitFault);
+  EXPECT_FALSE(rig.controller.exit_stop_confirmed_for_test());
+  // Fault 后不自动回退，也不接受新目标恢复运动。
+  EXPECT_EQ(
+    rig.controller.goal_response_for_test(make_valid_goal()),
+    rclcpp_action::GoalResponse::REJECT);
+}
+
+TEST(MoonJtacControllerTest, action_tolerance_override_is_goal_scoped)
+{
+  MoonControllerRig rig;
+  rig.fixed_configuration = true;
+  ASSERT_TRUE(rig.setup());
+  const std::string digest_before =
+    rig.controller.configuration_parameter_digest_for_test();
+  double default_goal_position = -1.0;
+  for (const auto & entry :
+    rig.controller.configuration_default_tolerances_for_test())
+  {
+    if (entry.first == "goal.default_position")
+    {
+      default_goal_position = std::stod(entry.second);
+    }
+  }
+  EXPECT_DOUBLE_EQ(default_goal_position, 0.01);
+
+  ASSERT_TRUE(rig.controller.inject_running_goal());
+  const auto period = rclcpp::Duration::from_seconds(0.01);
+  ASSERT_EQ(
+    rig.controller.update(rclcpp::Time(0), period),
+    controller_interface::return_type::OK);
+  const auto before = rig.controller.feedback_snapshot_for_test();
+  ASSERT_TRUE(before.goal_tolerances_available);
+  EXPECT_EQ(before.goal_action_override_count, 0u);
+  EXPECT_EQ(
+    std::string(before.configuration_parameter_digest.data()), digest_before);
+
+  control_msgs::msg::JointTolerance tolerance;
+  tolerance.name = "joint1";
+  tolerance.position = 0.02;
+  tolerance.velocity = 0.0;
+  ASSERT_TRUE(
+    rig.controller.set_active_goal_tolerances_for_test({tolerance}, 0.5));
+  ASSERT_EQ(
+    rig.controller.update(rclcpp::Time(0), period),
+    controller_interface::return_type::OK);
+  const auto after = rig.controller.feedback_snapshot_for_test();
+  ASSERT_TRUE(after.goal_tolerances_available);
+  EXPECT_EQ(after.goal_action_override_count, 1u);
+  EXPECT_DOUBLE_EQ(after.goal_position_tolerance[0], 0.02);
+  EXPECT_EQ(
+    after.goal_position_tolerance_source[0],
+    static_cast<uint8_t>(
+      moon_jtac_controller::ToleranceSource::Action));
+  EXPECT_DOUBLE_EQ(after.action_goal_time_tolerance, 0.5);
+  EXPECT_EQ(
+    rig.controller.configuration_parameter_digest_for_test(), digest_before);
+  EXPECT_DOUBLE_EQ(default_goal_position, 0.01);
+
+  // 纯诊断参数更新仍允许，但不改变配置身份或参数摘要。
+  const auto diagnostic = rig.controller.set_parameters_for_test(
+    {rclcpp::Parameter("trace_logging_enabled", false)});
+  EXPECT_TRUE(diagnostic.successful);
+  EXPECT_EQ(
+    rig.controller.configuration_parameter_digest_for_test(), digest_before);
+}
+
+TEST(MoonJtacControllerTest, stop_parameter_update_is_deferred_until_idle)
+{
+  MoonControllerRig rig;
+  ASSERT_TRUE(rig.setup());
+  ASSERT_TRUE(rig.controller.inject_running_goal());
+  const auto period = rclcpp::Duration::from_seconds(0.01);
+  ASSERT_EQ(
+    rig.controller.update(rclcpp::Time(0), period),
+    controller_interface::return_type::OK);
+  const uint64_t stop_version_before =
+    rig.controller.stop_parameter_version_for_test();
+  ASSERT_DOUBLE_EQ(rig.controller.stop_settle_duration(), 0.0);
+
+  // 通过节点写入会同时触发控制器的边界回调和 generated ParamListener；
+  // 有活动目标时只记录为延迟，不改变实时停止参数。
+  const auto result = rig.controller.node_for_test()->set_parameter(
+    rclcpp::Parameter("stop.stop_settle_duration", 0.02));
+  EXPECT_TRUE(result.successful);
+  EXPECT_TRUE(rig.controller.has_pending_parameter_update_for_test());
+  EXPECT_EQ(
+    rig.controller.stop_parameter_version_for_test(), stop_version_before);
+  rig.controller.apply_parameters_if_idle_for_test();
+  EXPECT_EQ(
+    rig.controller.stop_parameter_version_for_test(), stop_version_before);
+  EXPECT_DOUBLE_EQ(rig.controller.stop_settle_duration(), 0.0);
+
+  // 目标结束后空闲时才应用，并提升停止参数版本。
+  rig.controller.release_active_goal_for_test();
+  ASSERT_TRUE(rig.controller.force_hold_for_test());
+  rig.controller.apply_parameters_if_idle_for_test();
+  EXPECT_EQ(
+    rig.controller.stop_parameter_version_for_test(), stop_version_before + 1);
+  EXPECT_DOUBLE_EQ(rig.controller.stop_settle_duration(), 0.02);
+}
+
+TEST(MoonJtacControllerTest, invalid_stop_array_is_reported_rejected)
+{
+  MoonControllerRig rig;
+  ASSERT_TRUE(rig.setup());
+  const uint64_t stop_version_before =
+    rig.controller.stop_parameter_version_for_test();
+  ASSERT_EQ(rig.controller.stop_deceleration().size(), 2u);
+  const double previous_deceleration = rig.controller.stop_deceleration()[0];
+
+  // 长度与关节数不一致的停止数组：事务本身可以写入参数服务器，但控制器
+  // 在非实时应用时拒绝它，保留旧快照并明确报告 rejected；版本不递增。
+  const auto result = rig.controller.node_for_test()->set_parameter(
+    rclcpp::Parameter(
+      "stop.stop_deceleration", std::vector<double>{1.0, 1.0, 1.0}));
+  EXPECT_TRUE(result.successful);
+  EXPECT_TRUE(rig.controller.has_pending_parameter_update_for_test());
+  rig.controller.apply_parameters_if_idle_for_test();
+  EXPECT_EQ(
+    rig.controller.stop_parameter_version_for_test(), stop_version_before);
+  ASSERT_EQ(rig.controller.stop_deceleration().size(), 2u);
+  EXPECT_DOUBLE_EQ(
+    rig.controller.stop_deceleration()[0], previous_deceleration);
+}
+
+TEST(MoonJtacControllerTest, motion_parameter_update_while_running_is_deferred)
+{
+  MoonControllerRig rig;
+  rig.controller.use_fake_admittance = true;
+  ASSERT_TRUE(rig.setup(1.0, 0.0, 0.0, true));
+  auto * fake = rig.controller.fake_admittance;
+  rig.controller.relax_command_acceleration_for_test(100.0);
+  ASSERT_NE(fake, nullptr);
+  ASSERT_TRUE(rig.controller.inject_running_goal());
+  const int updates_before = fake->update_parameters_count;
+  const uint64_t motion_version_before =
+    rig.controller.motion_parameter_version_for_test();
+
+  const auto result = rig.controller.set_parameters_for_test(
+    {rclcpp::Parameter(
+      "admittance_controller.admittance.mass", std::vector<double>{1.0, 2.0})});
+  EXPECT_TRUE(result.successful);
+  // 执行中只记录，不触碰导纳规则，也不改变当前目标的版本。
+  EXPECT_TRUE(rig.controller.has_pending_parameter_update_for_test());
+  EXPECT_EQ(fake->update_parameters_count, updates_before);
+  EXPECT_EQ(
+    rig.controller.motion_parameter_version_for_test(), motion_version_before);
+
+  // 下一个目标接收时才真正应用；应用后运动版本递增，旧目标不会被改写。
+  ASSERT_TRUE(rig.controller.apply_pending_parameters_for_test());
+  EXPECT_EQ(fake->update_parameters_count, updates_before + 1);
+  EXPECT_GT(
+    rig.controller.motion_parameter_version_for_test(), motion_version_before);
+  EXPECT_FALSE(rig.controller.has_pending_parameter_update_for_test());
+}
+
+TEST(MoonJtacControllerTest, idle_motion_parameter_update_applies_on_next_non_realtime_cycle)
+{
+  MoonControllerRig rig;
+  rig.controller.use_fake_admittance = true;
+  ASSERT_TRUE(rig.setup(1.0, 0.0, 0.0, true));
+  auto * fake = rig.controller.fake_admittance;
+  rig.controller.relax_command_acceleration_for_test(100.0);
+  ASSERT_NE(fake, nullptr);
+  const int updates_before = fake->update_parameters_count;
+  const uint64_t motion_version_before =
+    rig.controller.motion_parameter_version_for_test();
+
+  const auto result = rig.controller.set_parameters_for_test(
+    {rclcpp::Parameter("admittance_controller.admittance.stiffness",
+                       std::vector<double>{10.0, 20.0})});
+  EXPECT_TRUE(result.successful);
+  // 参数回调运行时新值尚未提交到参数服务器，不能在回调内同步应用。
+  EXPECT_TRUE(rig.controller.has_pending_parameter_update_for_test());
+  EXPECT_EQ(fake->update_parameters_count, updates_before);
+
+  // 下一个非实时周期：空闲，应用并递增运动版本。
+  rig.controller.apply_parameters_if_idle_for_test();
+  EXPECT_EQ(fake->update_parameters_count, updates_before + 1);
+  EXPECT_GT(
+    rig.controller.motion_parameter_version_for_test(), motion_version_before);
+  EXPECT_FALSE(rig.controller.has_pending_parameter_update_for_test());
+}
+
+TEST(MoonJtacControllerTest, runtime_update_disabled_rejects_admittance_motion_change)
+{
+  MoonControllerRig rig;
+  rig.controller.use_fake_admittance = true;
+  ASSERT_TRUE(rig.setup(1.0, 0.0, 0.0, true));
+  rig.controller.set_runtime_update_flag_for_test(false);
+
+  const auto result = rig.controller.set_parameters_for_test(
+    {rclcpp::Parameter(
+      "admittance_controller.admittance.mass", std::vector<double>{1.0, 2.0})});
+  EXPECT_FALSE(result.successful);
+  EXPECT_NE(
+    result.reason.find("enable_parameter_update_without_reactivation"),
+    std::string::npos);
+  EXPECT_FALSE(rig.controller.has_pending_parameter_update_for_test());
+}
+
+TEST(MoonJtacControllerTest, immutable_parameter_update_is_rejected_after_configure)
+{
+  MoonControllerRig rig;
+  ASSERT_TRUE(rig.setup());
+  const auto result = rig.controller.set_parameters_for_test(
+    {rclcpp::Parameter("action_name", std::string("other"))});
+  EXPECT_FALSE(result.successful);
+  EXPECT_NE(result.reason.find("结构性"), std::string::npos);
+}
+
+TEST(MoonJtacControllerTest, diagnostic_parameter_update_applies_immediately)
+{
+  MoonControllerRig rig;
+  ASSERT_TRUE(rig.setup());
+  EXPECT_TRUE(rig.controller.trace_logging_enabled_for_test());
+  const uint64_t motion_before =
+    rig.controller.motion_parameter_version_for_test();
+  const uint64_t admittance_before =
+    rig.controller.admittance_parameter_version_for_test();
+  const uint64_t stop_before = rig.controller.stop_parameter_version_for_test();
+
+  const auto result = rig.controller.set_parameters_for_test(
+    {rclcpp::Parameter("trace_logging_enabled", false),
+     rclcpp::Parameter("feedback_rate_hz", 12.5),
+     rclcpp::Parameter("diagnostic_rate_hz", 7.5)});
+  EXPECT_TRUE(result.successful);
+  // 诊断参数立即生效，但不会改变任何运动/停止版本。
+  EXPECT_FALSE(rig.controller.trace_logging_enabled_for_test());
+  EXPECT_DOUBLE_EQ(rig.controller.feedback_rate_for_test(), 12.5);
+  EXPECT_DOUBLE_EQ(rig.controller.diagnostic_rate_for_test(), 7.5);
+  EXPECT_EQ(rig.controller.motion_parameter_version_for_test(), motion_before);
+  EXPECT_EQ(
+    rig.controller.admittance_parameter_version_for_test(), admittance_before);
+  EXPECT_EQ(rig.controller.stop_parameter_version_for_test(), stop_before);
+
+  // 频率必须非负有限；非法请求不改变当前诊断值。
+  const auto invalid = rig.controller.set_parameters_for_test(
+    {rclcpp::Parameter("diagnostic_rate_hz", -1.0)});
+  EXPECT_FALSE(invalid.successful);
+  EXPECT_DOUBLE_EQ(rig.controller.diagnostic_rate_for_test(), 7.5);
+}
+
+TEST(MoonJtacControllerTest, feedback_status_reports_admittance_offset_and_command)
+{
+  MoonControllerRig rig;
+  rig.controller.use_fake_admittance = true;
+  ASSERT_TRUE(rig.setup(1.0, 0.0, 0.0, true));
+  auto * fake = rig.controller.fake_admittance;
+  rig.controller.relax_command_acceleration_for_test(100.0);
+  ASSERT_NE(fake, nullptr);
+  ASSERT_TRUE(rig.controller.inject_running_goal());
+  const auto period = rclcpp::Duration::from_seconds(0.01);
+  ASSERT_EQ(
+    rig.controller.update(rclcpp::Time(0), period),
+    controller_interface::return_type::OK);
+
+  const auto snapshot = rig.controller.feedback_snapshot_for_test();
+  EXPECT_TRUE(snapshot.admittance_offset_valid);
+  EXPECT_TRUE(snapshot.velocity_valid);
+  EXPECT_NEAR(
+    snapshot.offset_position[0], fake->correction_position, 1e-12);
+  EXPECT_NEAR(
+    snapshot.command_position[0] - snapshot.desired_position[0],
+    fake->correction_position, 1e-12);
+
+  const auto status = moon_jtac_controller::feedback_status_json(snapshot);
+  EXPECT_NE(status.find("\"admittance_offset\":{\"available\":true"),
+            std::string::npos);
+  EXPECT_NE(status.find("\"command\":{\"positions\":"), std::string::npos);
+  EXPECT_NE(status.find("\"actual_acceleration_available\":false"),
+            std::string::npos);
+}
+
+TEST(MoonJtacControllerTest, final_feedback_marks_stopping_and_carries_goal_id)
+{
+  MoonControllerRig rig;
+  ASSERT_TRUE(rig.setup());
+  ASSERT_TRUE(rig.controller.inject_running_goal());
+  const auto period = rclcpp::Duration::from_seconds(0.01);
+  ASSERT_EQ(
+    rig.controller.update(rclcpp::Time(0), period),
+    controller_interface::return_type::OK);
+  rig.controller.enqueue_cancel_for_test(true);
+  ASSERT_EQ(
+    rig.controller.update(rclcpp::Time(0), period),
+    controller_interface::return_type::OK);
+  EXPECT_EQ(rig.controller.state(), admittance_controller::ExecutionState::Hold);
+
+  const auto snapshot = rig.controller.feedback_snapshot_for_test();
+  EXPECT_TRUE(snapshot.final);
+  EXPECT_EQ(snapshot.stop_phase, 1u);
+  EXPECT_EQ(
+    snapshot.execution_state,
+    static_cast<uint8_t>(admittance_controller::ExecutionState::Stopping));
+  EXPECT_EQ(snapshot.goal_id, 1u);
+  EXPECT_GT(snapshot.joint_count, 0u);
+
+  const auto status = moon_jtac_controller::feedback_status_json(snapshot);
+  EXPECT_NE(status.find("\"phase\":\"stopping\""), std::string::npos);
+  EXPECT_NE(status.find("\"stop_phase\":\"stopping\""), std::string::npos);
+  EXPECT_NE(status.find("\"state\":\"Stopping\""), std::string::npos);
+  EXPECT_NE(status.find("\"goal_id\":1"), std::string::npos);
+  // 实际加速度不可用：诊断明确标记，不输出零数组冒充测量。
+  EXPECT_NE(
+    status.find("\"actual_acceleration_available\":false"), std::string::npos);
+}
+
+TEST(MoonJtacControllerTest, final_feedback_is_latched_until_goal_release)
+{
+  MoonControllerRig rig;
+  ASSERT_TRUE(rig.setup());
+  rig.feedback_follows_command = true;
+  ASSERT_TRUE(rig.controller.inject_running_goal());
+  const auto period = rclcpp::Duration::from_seconds(0.01);
+  for (int cycle = 0; cycle < 240 &&
+    rig.controller.ready_result_count() == 0; ++cycle)
+  {
+    ASSERT_EQ(rig.step(rclcpp::Time(0), period), controller_interface::return_type::OK);
+  }
+  ASSERT_EQ(rig.controller.ready_result_count(), 1u);
+  auto * context = rig.controller.ready_context_for_test();
+  ASSERT_NE(context, nullptr);
+  const uint64_t old_goal_id = context->goal_id;
+  size_t final_slot = moon_jtac_controller::GoalLedger::kInvalidSlot;
+  for (size_t slot = 0; slot < moon_jtac_controller::GoalLedger::kSlotCount; ++slot)
+  {
+    if (rig.controller.final_feedback_sequence_for_test(slot) != 0)
+    {
+      final_slot = slot;
+      break;
+    }
+  }
+  ASSERT_NE(final_slot, moon_jtac_controller::GoalLedger::kInvalidSlot);
+  const uint64_t final_sequence =
+    rig.controller.final_feedback_sequence_for_test(final_slot);
+  EXPECT_EQ(
+    rig.controller.final_feedback_for_test(final_slot).goal_id, old_goal_id);
+  EXPECT_TRUE(rig.controller.final_feedback_for_test(final_slot).final);
+
+  // 发布线程尚未交付旧 final 时，新目标可以在另一个槽位开始并持续更新
+  // 周期快照；旧槽位的 final 不能被覆盖或清除。
+  ASSERT_TRUE(rig.controller.inject_running_goal());
+  for (int cycle = 0; cycle < 10; ++cycle)
+  {
+    ASSERT_EQ(rig.step(rclcpp::Time(0), period), controller_interface::return_type::OK);
+  }
+  EXPECT_EQ(
+    rig.controller.final_feedback_sequence_for_test(final_slot), final_sequence);
+  EXPECT_EQ(
+    rig.controller.final_feedback_for_test(final_slot).goal_id, old_goal_id);
+  EXPECT_EQ(
+    rig.controller.final_feedback_for_test(final_slot).sequence, final_sequence);
+}
+
+TEST(MoonJtacControllerTest, endpoint_wait_does_not_succeed_while_feedback_lags)
+{
+  MoonControllerRig rig;
+  // 关闭任务级路径/跟随保护以单独观察末端等待；0.05 s 控制器超时
+  // 与 0.02 s Action 时间容差同时存在，较小的 Action 时限应触发。
+  ASSERT_TRUE(rig.setup(0.05, 0.0, 0.0, false, 0.01, 0.01, 0.0, 0.0));
+  rig.controller.relax_trajectory_acceleration_for_test(10.0);
+  ASSERT_TRUE(rig.controller.inject_running_goal(
+    std::numeric_limits<double>::infinity(), 0.5, 0.2));
+  ASSERT_TRUE(rig.controller.set_active_goal_tolerances_for_test({}, 0.02));
+  const auto period = rclcpp::Duration::from_seconds(0.01);
+
+  bool reached_endpoint = false;
+  for (int cycle = 0; cycle < 80 && !reached_endpoint; ++cycle)
+  {
+    ASSERT_EQ(
+      rig.controller.update(rclcpp::Time(0), period),
+      controller_interface::return_type::OK);
+    const auto * context = rig.controller.active_context_for_test();
+    reached_endpoint =
+      context != nullptr &&
+      context->phase == moon_jtac_controller::GoalPhase::EndpointWait;
+  }
+  ASSERT_TRUE(reached_endpoint);
+  EXPECT_EQ(rig.controller.state(), admittance_controller::ExecutionState::Running);
+  EXPECT_DOUBLE_EQ(rig.controller.active_trajectory_time(), 0.5);
+  EXPECT_EQ(rig.controller.ready_result_count(), 0u);
+  // 反馈仍停在 {0.1, 0.2}，只是名义轨迹到达末端。
+  EXPECT_DOUBLE_EQ(rig.position_values[0], 0.1);
+  rig.controller.clear_traces_for_test();
+
+  // 超时后同样进入受控停止；反馈从停止开始起跟随停止命令，确认后才结案。
+  ASSERT_TRUE(rig.run_until_result(2000, true));
+  EXPECT_EQ(rig.controller.state(), admittance_controller::ExecutionState::Hold);
+  EXPECT_EQ(rig.controller.ready_result_count(), 1u);
+  EXPECT_DOUBLE_EQ(rig.controller.active_trajectory_time(), 0.5);
+  auto * context = rig.controller.active_context_for_test();
+  ASSERT_NE(context, nullptr);
+  EXPECT_EQ(context->outcome, moon_jtac_controller::GoalOutcome::Aborted);
+  EXPECT_EQ(
+    context->original_reason,
+    admittance_controller::StopReason::GoalTimeToleranceViolation);
+  // 停止命令从最后已写命令继续制动，不沿用未提交的轨迹候选。
+  EXPECT_NEAR(rig.command_values[0], 0.3, 1e-4);
+
+  moon_jtac_controller::ExecutionTrace trace;
+  bool found_timeout = false;
+  bool found_false_success = false;
+  while (rig.controller.pop_trace_for_test(trace))
+  {
+    if (trace.kind == moon_jtac_controller::TraceKind::Complete)
+    {
+      found_false_success = true;
+    }
+    if (
+      trace.kind == moon_jtac_controller::TraceKind::Timeout &&
+      trace.goal_check == 2)
+    {
+      found_timeout = true;
+      EXPECT_EQ(
+        trace.reason,
+        static_cast<int32_t>(
+          admittance_controller::StopReason::GoalTimeToleranceViolation));
+      EXPECT_FALSE(trace.sampled);
+    }
+  }
+  EXPECT_TRUE(found_timeout);
+  EXPECT_FALSE(found_false_success);
+}
+
+TEST(MoonJtacControllerTest, endpoint_wait_waits_for_actual_motion_to_stop)
+{
+  MoonControllerRig rig;
+  ASSERT_TRUE(rig.setup(1.0));
+  rig.feedback_follows_command = true;
+  rig.controller.relax_trajectory_acceleration_for_test(10.0);
+  ASSERT_TRUE(rig.controller.inject_running_goal(
+    std::numeric_limits<double>::infinity(), 0.5, 0.2));
+  const auto period = rclcpp::Duration::from_seconds(0.01);
+
+  bool reached_endpoint = false;
+  for (int cycle = 0; cycle < 80 && !reached_endpoint; ++cycle)
+  {
+    ASSERT_EQ(rig.step(rclcpp::Time(0), period), controller_interface::return_type::OK);
+    const auto * context = rig.controller.active_context_for_test();
+    reached_endpoint =
+      context != nullptr &&
+      context->phase == moon_jtac_controller::GoalPhase::EndpointWait;
+  }
+  ASSERT_TRUE(reached_endpoint);
+  rig.controller.clear_traces_for_test();
+
+  // 到达末端的下一周期：实际位置已经到达，但反馈差分速度仍非零，
+  // 不能因为名义速度为零就报告成功。
+  ASSERT_EQ(rig.step(rclcpp::Time(0), period), controller_interface::return_type::OK);
+  EXPECT_EQ(rig.controller.state(), admittance_controller::ExecutionState::Running);
+  EXPECT_EQ(rig.controller.ready_result_count(), 0u);
+  moon_jtac_controller::ExecutionTrace trace;
+  ASSERT_TRUE(rig.controller.pop_trace_for_test(trace));
+  EXPECT_EQ(
+    trace.goal_phase,
+    static_cast<int32_t>(moon_jtac_controller::GoalPhase::EndpointWait));
+  EXPECT_FALSE(trace.sampled);
+  EXPECT_DOUBLE_EQ(trace.sampled_time, 0.5);
+  EXPECT_EQ(trace.goal_check, 2);
+  EXPECT_GT(trace.goal_velocity_error, 0.01);
+
+  // 实际运动停止后才进入停止确认，并产生成功结果。
+  ASSERT_EQ(rig.step(rclcpp::Time(0), period), controller_interface::return_type::OK);
+  EXPECT_EQ(rig.controller.state(), admittance_controller::ExecutionState::Hold);
+  EXPECT_EQ(rig.controller.ready_result_count(), 1u);
+  auto * context = rig.controller.active_context_for_test();
+  ASSERT_NE(context, nullptr);
+  EXPECT_EQ(context->phase, moon_jtac_controller::GoalPhase::ResultPending);
+  EXPECT_EQ(context->outcome, moon_jtac_controller::GoalOutcome::Succeeded);
+  // 正常完成建立保持基准：保持点就是停止时最后写入的端点命令。
+  EXPECT_NEAR(rig.controller.hold_positions()[0], 0.3, 1e-12);
+  EXPECT_NEAR(rig.controller.hold_positions()[1], 0.4, 1e-12);
+
+  bool found_complete = false;
+  while (rig.controller.pop_trace_for_test(trace))
+  {
+    if (trace.kind == moon_jtac_controller::TraceKind::Complete)
+    {
+      found_complete = true;
+      EXPECT_EQ(trace.goal_check, 1);
+      EXPECT_FALSE(trace.sampled);
+      EXPECT_DOUBLE_EQ(trace.sampled_time, 0.5);
+      EXPECT_TRUE(trace.write_ok);
+      EXPECT_FALSE(trace.committed);
+    }
+  }
+  EXPECT_TRUE(found_complete);
+
+  // 结果投递并释放槽位后，新目标从 tau=0 开始，不继承旧目标状态。
+  // 模拟机械臂已回到新目标起点，避免旧终点触发路径容差。
+  rig.controller.release_active_goal_for_test();
+  rig.position_values = {0.1, 0.2};
+  rig.velocity_values = {0.0, 0.0};
+  ASSERT_TRUE(rig.controller.inject_running_goal(
+    std::numeric_limits<double>::infinity(), 0.5, 0.1));
+  ASSERT_EQ(rig.step(rclcpp::Time(0), period), controller_interface::return_type::OK);
+  EXPECT_EQ(rig.controller.state(), admittance_controller::ExecutionState::Running);
+  EXPECT_DOUBLE_EQ(rig.controller.active_trajectory_time(), 0.0);
+}
+
+TEST(MoonJtacControllerTest, admittance_offset_prevents_endpoint_success)
+{
+  MoonControllerRig rig;
+  rig.controller.use_fake_admittance = true;
+  // 收紧目标位置容差到 1e-3，使导纳的 5e-3 偏移无法被当作到位；
+  // 偏移同时小于单周期速度限值，避免测试在起点就触发速度检查。
+  ASSERT_TRUE(rig.setup(0.05, 0.0, 0.0, true, 0.001, 0.01));
+  auto * fake = rig.controller.fake_admittance;
+  rig.controller.relax_command_acceleration_for_test(100.0);
+  ASSERT_NE(fake, nullptr);
+  fake->correction_position = 0.005;
+  fake->correction_velocity = 0.0;
+  fake->correction_acceleration = 0.0;
+  rig.feedback_follows_command = true;
+  rig.controller.relax_trajectory_acceleration_for_test(10.0);
+  ASSERT_TRUE(rig.controller.inject_running_goal(
+    std::numeric_limits<double>::infinity(), 0.5, 0.2));
+  const auto period = rclcpp::Duration::from_seconds(0.01);
+
+  bool aborted = false;
+  for (int cycle = 0; cycle < 80 && !aborted; ++cycle)
+  {
+    ASSERT_EQ(rig.step(rclcpp::Time(0), period), controller_interface::return_type::OK);
+    aborted = rig.controller.state() == admittance_controller::ExecutionState::Hold;
+  }
+  ASSERT_TRUE(aborted);
+  EXPECT_EQ(rig.controller.ready_result_count(), 1u);
+  auto * context = rig.controller.active_context_for_test();
+  ASSERT_NE(context, nullptr);
+  EXPECT_EQ(context->outcome, moon_jtac_controller::GoalOutcome::Aborted);
+  // 没有 Action 时间容差时，控制器级完成超时是绑定限制，原因单独记录。
+  EXPECT_EQ(
+    context->original_reason,
+    admittance_controller::StopReason::GoalCompletionTimeout);
+
+  moon_jtac_controller::ExecutionTrace trace;
+  bool found_complete = false;
+  while (rig.controller.pop_trace_for_test(trace))
+  {
+    if (trace.kind == moon_jtac_controller::TraceKind::Complete)
+    {
+      found_complete = true;
+    }
+  }
+  EXPECT_FALSE(found_complete);
+}
+
+TEST(MoonJtacControllerTest, tolerance_checks_separate_goal_completion_and_following)
+{
+  MoonControllerRig rig;
+  ASSERT_TRUE(rig.setup());
+  ASSERT_TRUE(rig.controller.inject_running_goal());
+  auto * context = rig.controller.active_context_for_test();
+  ASSERT_NE(context, nullptr);
+
+  const std::vector<double> goal = {0.5, 0.6};
+  const std::vector<double> zero = {0.0, 0.0};
+  rig.controller.set_endpoint_for_test(goal, zero);
+  rig.controller.set_feedback_positions_for_test(goal);
+  rig.controller.set_actual_velocity_for_test(zero);
+  rig.controller.set_last_written_for_test(goal);
+  moon_jtac_controller::ExecutionTrace trace;
+  admittance_controller::FaultDetail detail;
+
+  EXPECT_TRUE(rig.controller.standard_goal_for_test(*context, trace, detail));
+  EXPECT_TRUE(rig.controller.completion_for_test(*context, trace, detail));
+  EXPECT_TRUE(rig.controller.following_for_test(*context, trace, detail));
+
+  // Action 目标容差只看实际反馈与名义终点；命令偏离由收尾条件单独判断。
+  rig.controller.set_feedback_positions_for_test({0.53, 0.6});
+  EXPECT_FALSE(rig.controller.standard_goal_for_test(*context, trace, detail));
+  EXPECT_EQ(detail.reason, admittance_controller::StopReason::GoalToleranceViolation);
+  EXPECT_EQ(detail.joint, 0);
+  EXPECT_EQ(
+    detail.constraint, admittance_controller::ConstraintType::GoalPosition);
+  // 命令仍在目标上，收尾命令条件本身通过。
+  EXPECT_TRUE(rig.controller.completion_for_test(*context, trace, detail));
+
+  // 目标速度容差独立：位置到位但仍在运动时标准目标检查不通过。
+  rig.controller.set_feedback_positions_for_test(goal);
+  rig.controller.set_actual_velocity_for_test({0.0, 0.05});
+  EXPECT_FALSE(rig.controller.standard_goal_for_test(*context, trace, detail));
+  EXPECT_EQ(
+    detail.constraint, admittance_controller::ConstraintType::GoalVelocity);
+
+  // 实际静止但最终命令偏离名义终点：项目收尾条件单独失败。
+  rig.controller.set_actual_velocity_for_test(zero);
+  rig.controller.set_last_written_for_test({0.5, 0.63});
+  EXPECT_TRUE(rig.controller.standard_goal_for_test(*context, trace, detail));
+  EXPECT_FALSE(rig.controller.completion_for_test(*context, trace, detail));
+  EXPECT_EQ(
+    detail.reason,
+    admittance_controller::StopReason::CompletionConditionNotSatisfied);
+  EXPECT_EQ(detail.joint, 1);
+  EXPECT_EQ(
+    detail.constraint,
+    admittance_controller::ConstraintType::CompletionCommandPosition);
+
+  // 命令在目标上但实际仍在运动：收尾静止条件单独失败。
+  rig.controller.set_last_written_for_test(goal);
+  rig.controller.set_actual_velocity_for_test({0.0, 0.05});
+  EXPECT_FALSE(rig.controller.completion_for_test(*context, trace, detail));
+  EXPECT_EQ(
+    detail.constraint, admittance_controller::ConstraintType::CompletionVelocity);
+
+  // 跟随保护使用实际反馈与已写命令，与 Action 目标容差无关。
+  rig.controller.set_actual_velocity_for_test(zero);
+  rig.controller.set_last_written_for_test({0.5, 0.8});
+  EXPECT_FALSE(rig.controller.following_for_test(*context, trace, detail));
+  EXPECT_EQ(detail.reason, admittance_controller::StopReason::FollowingError);
+  EXPECT_EQ(
+    detail.constraint, admittance_controller::ConstraintType::FollowingPosition);
+  EXPECT_EQ(detail.joint, 1);
+
+  // Action -1 只关闭对应的目标速度检查，不关闭项目收尾速率条件。
+  control_msgs::msg::JointTolerance tolerance;
+  tolerance.name = "joint2";
+  tolerance.position = 0.1;
+  tolerance.velocity = -1.0;
+  ASSERT_TRUE(rig.controller.set_active_goal_tolerances_for_test({tolerance}, 0.0));
+  rig.controller.set_feedback_positions_for_test({0.5, 0.65});
+  rig.controller.set_last_written_for_test(goal);
+  rig.controller.set_actual_velocity_for_test({0.0, 0.05});
+  EXPECT_TRUE(rig.controller.standard_goal_for_test(*context, trace, detail));
+  EXPECT_FALSE(rig.controller.completion_for_test(*context, trace, detail));
+  EXPECT_EQ(
+    detail.constraint, admittance_controller::ConstraintType::CompletionVelocity);
+}
+
+TEST(MoonJtacControllerTest, path_tolerance_violation_stops_without_accepting_candidate)
+{
+  MoonControllerRig rig;
+  // 路径位置容差 0.05；关闭跟随保护以单独观察路径检查。
+  ASSERT_TRUE(rig.setup(1.0, 0.0, 0.0, false, 0.01, 0.01, 0.05, 0.0));
+  ASSERT_TRUE(rig.controller.inject_running_goal(
+    std::numeric_limits<double>::infinity(), 2.0, 0.4));
+  const auto period = rclcpp::Duration::from_seconds(0.01);
+  rig.controller.clear_traces_for_test();
+
+  bool stop_started = false;
+  double command_at_stop_start = 0.0;
+  double committed_before_failure = 0.0;
+  for (int cycle = 0; cycle < 100 && !stop_started; ++cycle)
+  {
+    ASSERT_EQ(
+      rig.step(rclcpp::Time(0), period),
+      controller_interface::return_type::OK);
+    if (rig.controller.state() == admittance_controller::ExecutionState::Stopping)
+    {
+      stop_started = true;
+      command_at_stop_start = rig.command_values[0];
+      committed_before_failure = rig.controller.active_trajectory_time();
+      // 反馈侧开始跟随停止命令，使停止确认可以完成。
+      rig.feedback_follows_command = true;
+    }
+  }
+  ASSERT_TRUE(stop_started);
+  // 停止尚未完成：不得产生正常中止结果。
+  EXPECT_EQ(rig.controller.ready_result_count(), 0u);
+  int stop_cycles = 0;
+  while (rig.controller.ready_result_count() == 0 && stop_cycles < 200)
+  {
+    ASSERT_EQ(
+      rig.step(rclcpp::Time(0), period),
+      controller_interface::return_type::OK);
+    ++stop_cycles;
+  }
+  EXPECT_GT(stop_cycles, 1);
+  EXPECT_EQ(rig.controller.state(), admittance_controller::ExecutionState::Hold);
+  EXPECT_EQ(rig.controller.ready_result_count(), 1u);
+  auto * context = rig.controller.active_context_for_test();
+  ASSERT_NE(context, nullptr);
+  EXPECT_EQ(context->outcome, moon_jtac_controller::GoalOutcome::Aborted);
+  EXPECT_EQ(
+    context->original_reason,
+    admittance_controller::StopReason::PathToleranceViolation);
+  // 超限周期的正常候选不写入；停止命令从最后已写命令继续向前制动，tau 不推进。
+  EXPECT_GE(rig.command_values[0], command_at_stop_start - 1e-12);
+  EXPECT_LE(rig.command_values[0], command_at_stop_start + 0.01);
+  EXPECT_DOUBLE_EQ(
+    rig.controller.active_trajectory_time(), committed_before_failure);
+
+  moon_jtac_controller::ExecutionTrace trace;
+  bool found_path_abort = false;
+  while (rig.controller.pop_trace_for_test(trace))
+  {
+    if (
+      trace.kind == moon_jtac_controller::TraceKind::Abort &&
+      trace.reason ==
+        static_cast<int32_t>(admittance_controller::StopReason::PathToleranceViolation) &&
+      trace.path_check == 2)
+    {
+      found_path_abort = true;
+      EXPECT_FALSE(trace.committed);
+      EXPECT_TRUE(trace.write_ok);
+      EXPECT_EQ(
+        trace.output_source,
+        static_cast<uint8_t>(moon_jtac_controller::OutputSource::Stopping));
+      EXPECT_EQ(
+        trace.check_component,
+        static_cast<int32_t>(
+          admittance_controller::ConstraintType::PathPosition));
+    }
+  }
+  EXPECT_TRUE(found_path_abort);
+}
+
+TEST(MoonJtacControllerTest, following_protection_is_independent_of_action_tolerances)
+{
+  MoonControllerRig rig;
+  // 路径容差关闭，跟随保护单独启用。
+  ASSERT_TRUE(rig.setup(1.0, 0.0, 0.0, false, 0.01, 0.01, 0.0, 0.05));
+  ASSERT_TRUE(rig.controller.inject_running_goal(
+    std::numeric_limits<double>::infinity(), 2.0, 0.4));
+
+  // 显式取消 Action 目标位置/速度检查；跟随保护不受 -1 影响。
+  control_msgs::msg::JointTolerance joint1;
+  joint1.name = "joint1";
+  joint1.position = -1.0;
+  joint1.velocity = -1.0;
+  control_msgs::msg::JointTolerance joint2 = joint1;
+  joint2.name = "joint2";
+  ASSERT_TRUE(
+    rig.controller.set_active_goal_tolerances_for_test({joint1, joint2}, 0.0));
+
+  const auto period = rclcpp::Duration::from_seconds(0.01);
+  rig.controller.clear_traces_for_test();
+  // 先让反馈保持滞后以触发跟随保护；停止开始后再让反馈跟随停止命令。
+  bool stop_started = false;
+  for (int cycle = 0; cycle < 100 && !stop_started; ++cycle)
+  {
+    ASSERT_EQ(
+      rig.step(rclcpp::Time(0), period),
+      controller_interface::return_type::OK);
+    stop_started =
+      rig.controller.state() == admittance_controller::ExecutionState::Stopping;
+    if (stop_started)
+    {
+      rig.feedback_follows_command = true;
+    }
+  }
+  ASSERT_TRUE(stop_started);
+  EXPECT_EQ(rig.controller.ready_result_count(), 0u);
+  int stop_cycles = 0;
+  while (rig.controller.ready_result_count() == 0 && stop_cycles < 200)
+  {
+    ASSERT_EQ(
+      rig.step(rclcpp::Time(0), period),
+      controller_interface::return_type::OK);
+    ++stop_cycles;
+  }
+  EXPECT_GT(stop_cycles, 1);
+  EXPECT_EQ(rig.controller.state(), admittance_controller::ExecutionState::Hold);
+  EXPECT_EQ(rig.controller.ready_result_count(), 1u);
+  auto * context = rig.controller.active_context_for_test();
+  ASSERT_NE(context, nullptr);
+  EXPECT_EQ(
+    context->original_reason, admittance_controller::StopReason::FollowingError);
+
+  moon_jtac_controller::ExecutionTrace trace;
+  bool found_following_abort = false;
+  while (rig.controller.pop_trace_for_test(trace))
+  {
+    if (
+      trace.kind == moon_jtac_controller::TraceKind::Abort &&
+      trace.reason ==
+        static_cast<int32_t>(admittance_controller::StopReason::FollowingError) &&
+      trace.following_check == 2)
+    {
+      found_following_abort = true;
+      EXPECT_EQ(trace.path_check, 0);  // 路径检查未启用
+      EXPECT_EQ(
+        trace.check_component,
+        static_cast<int32_t>(
+          admittance_controller::ConstraintType::FollowingPosition));
+    }
+  }
+  EXPECT_TRUE(found_following_abort);
+}
+
+TEST(MoonJtacControllerTest, path_tolerance_uses_nominal_not_admittance_command)
+{
+  MoonControllerRig rig;
+  rig.controller.use_fake_admittance = true;
+  ASSERT_TRUE(rig.setup(1.0, 0.0, 0.0, true, 0.01, 0.01, 0.001, 0.0));
+  rig.feedback_follows_command = true;
+  auto * fake = rig.controller.fake_admittance;
+  rig.controller.relax_command_acceleration_for_test(100.0);
+  ASSERT_NE(fake, nullptr);
+  fake->correction_position = 0.005;
+  fake->correction_velocity = 0.0;
+  fake->correction_acceleration = 0.0;
+  ASSERT_TRUE(rig.controller.inject_running_goal(
+    std::numeric_limits<double>::infinity(), 2.0, 0.4));
+  const auto period = rclcpp::Duration::from_seconds(0.01);
+  rig.controller.clear_traces_for_test();
+
+  // 实际反馈等于导纳后的命令，但相对名义参考偏了 5e-3，超过 1e-3 路径容差。
+  // 触发后必须经过多周期停止；反馈跟随停止命令，确认后才产生结果。
+  ASSERT_TRUE(rig.run_until_result());
+  EXPECT_EQ(rig.controller.state(), admittance_controller::ExecutionState::Hold);
+  EXPECT_EQ(rig.controller.ready_result_count(), 1u);
+  auto * context = rig.controller.active_context_for_test();
+  ASSERT_NE(context, nullptr);
+  EXPECT_EQ(
+    context->original_reason,
+    admittance_controller::StopReason::PathToleranceViolation);
+
+  moon_jtac_controller::ExecutionTrace trace;
+  bool found_path = false;
+  while (rig.controller.pop_trace_for_test(trace))
+  {
+    if (trace.path_check == 2)
+    {
+      found_path = true;
+    }
+  }
+  EXPECT_TRUE(found_path);
+}
+
+TEST(MoonJtacControllerTest, completion_condition_timeout_has_its_own_reason)
+{
+  MoonControllerRig rig;
+  rig.controller.use_fake_admittance = true;
+  // 目标位置容差允许 5e-3 的接触残差，但项目收尾命令条件只允许 1e-3。
+  ASSERT_TRUE(rig.setup(
+    0.05, 0.0, 0.0, true, 0.01, 0.01, 0.1, 0.0, 0.001, 0.01));
+  rig.feedback_follows_command = true;
+  auto * fake = rig.controller.fake_admittance;
+  rig.controller.relax_command_acceleration_for_test(100.0);
+  ASSERT_NE(fake, nullptr);
+  fake->correction_position = 0.005;
+  fake->correction_velocity = 0.0;
+  fake->correction_acceleration = 0.0;
+  rig.controller.relax_trajectory_acceleration_for_test(10.0);
+  ASSERT_TRUE(rig.controller.inject_running_goal(
+    std::numeric_limits<double>::infinity(), 0.5, 0.2));
+  const auto period = rclcpp::Duration::from_seconds(0.01);
+  rig.controller.clear_traces_for_test();
+
+  bool aborted = false;
+  for (int cycle = 0; cycle < 80 && !aborted; ++cycle)
+  {
+    ASSERT_EQ(rig.step(rclcpp::Time(0), period), controller_interface::return_type::OK);
+    aborted = rig.controller.state() == admittance_controller::ExecutionState::Hold;
+  }
+  ASSERT_TRUE(aborted);
+  auto * context = rig.controller.active_context_for_test();
+  ASSERT_NE(context, nullptr);
+  EXPECT_EQ(context->outcome, moon_jtac_controller::GoalOutcome::Aborted);
+  // 标准目标位置已满足，失败来自项目收尾条件，而不是目标或停止超时。
+  EXPECT_EQ(
+    context->original_reason,
+    admittance_controller::StopReason::CompletionConditionNotSatisfied);
+  EXPECT_EQ(
+    context->result_detail.constraint,
+    admittance_controller::ConstraintType::CompletionCommandPosition);
+
+  moon_jtac_controller::ExecutionTrace trace;
+  bool found_timeout = false;
+  bool found_complete = false;
+  while (rig.controller.pop_trace_for_test(trace))
+  {
+    if (trace.kind == moon_jtac_controller::TraceKind::Complete)
+    {
+      found_complete = true;
+    }
+    if (
+      trace.kind == moon_jtac_controller::TraceKind::Timeout &&
+      trace.completion_check == 2)
+    {
+      found_timeout = true;
+      EXPECT_EQ(trace.goal_check, 1);
+      EXPECT_EQ(trace.completion_check, 2);
+      EXPECT_EQ(
+        trace.reason,
+        static_cast<int32_t>(
+          admittance_controller::StopReason::CompletionConditionNotSatisfied));
+    }
+  }
+  EXPECT_TRUE(found_timeout);
+  EXPECT_FALSE(found_complete);
+}
+
+TEST(MoonJtacControllerTest, feedback_reports_nominal_desired_and_signed_error)
+{
+  MoonControllerRig rig;
+  rig.controller.use_fake_admittance = true;
+  ASSERT_TRUE(rig.setup(1.0, 0.0, 0.0, true));
+  rig.feedback_follows_command = true;
+  auto * fake = rig.controller.fake_admittance;
+  rig.controller.relax_command_acceleration_for_test(100.0);
+  ASSERT_NE(fake, nullptr);
+  fake->correction_position = 0.001;
+  ASSERT_TRUE(rig.controller.inject_running_goal());
+  const auto period = rclcpp::Duration::from_seconds(0.01);
+
+  ASSERT_EQ(rig.step(rclcpp::Time(0), period), controller_interface::return_type::OK);
+  ASSERT_EQ(rig.step(rclcpp::Time(0), period), controller_interface::return_type::OK);
+  moon_jtac_controller::ExecutionTrace first;
+  moon_jtac_controller::ExecutionTrace second;
+  ASSERT_TRUE(rig.controller.pop_trace_for_test(first));
+  ASSERT_TRUE(rig.controller.pop_trace_for_test(second));
+
+  std::vector<double> desired;
+  std::vector<double> actual;
+  std::vector<double> error;
+  ASSERT_TRUE(rig.controller.feedback_for_test(desired, actual, error));
+  ASSERT_EQ(desired.size(), 2u);
+  // Action desired 是名义参考，不是导纳后的最终命令。
+  EXPECT_NEAR(desired[0], second.reference_position0, 1e-12);
+  EXPECT_GT(std::abs(desired[0] - rig.command_values[0]), 5e-4);
+  // error = actual - desired，符号与首关节取值一致。
+  EXPECT_NEAR(error[0], actual[0] - desired[0], 1e-12);
+}
+
+TEST(MoonJtacControllerTest, cancel_and_fault_in_same_cycle_terminate_once)
+{
+  MoonControllerRig rig;
+  ASSERT_TRUE(rig.setup());
+  ASSERT_TRUE(rig.controller.inject_running_goal());
+  const auto period = rclcpp::Duration::from_seconds(0.01);
+  ASSERT_EQ(
+    rig.controller.update(rclcpp::Time(0), period), controller_interface::return_type::OK);
+
+  ASSERT_TRUE(rig.controller.force_fault_for_test());
+  rig.controller.enqueue_cancel_for_test(true);
+  rig.controller.clear_traces_for_test();
+  ASSERT_EQ(
+    rig.controller.update(rclcpp::Time(0), period), controller_interface::return_type::OK);
+
+  // 故障优先于取消：只产生一个 ABORTED 结果，取消请求被消费但不改终态。
+  EXPECT_EQ(rig.controller.state(), admittance_controller::ExecutionState::Fault);
+  EXPECT_EQ(rig.controller.ready_result_count(), 1u);
+  auto * context = rig.controller.active_context_for_test();
+  ASSERT_NE(context, nullptr);
+  EXPECT_EQ(context->outcome, moon_jtac_controller::GoalOutcome::Aborted);
+  EXPECT_EQ(
+    context->original_reason,
+    admittance_controller::StopReason::ExecutionNotReady);
+  EXPECT_EQ(
+    context->stop_failure_reason, admittance_controller::StopReason::None);
+
+  moon_jtac_controller::ExecutionTrace trace;
+  bool found_abort = false;
+  bool found_cancel = false;
+  while (rig.controller.pop_trace_for_test(trace))
+  {
+    found_abort = found_abort ||
+      (trace.kind == moon_jtac_controller::TraceKind::Abort);
+    found_cancel = found_cancel ||
+      (trace.kind == moon_jtac_controller::TraceKind::Cancel);
+  }
+  EXPECT_TRUE(found_abort);
+  EXPECT_FALSE(found_cancel);
+
+  // 再次更新不能给同一目标产生第二个终态。
+  ASSERT_EQ(
+    rig.controller.update(rclcpp::Time(0), period), controller_interface::return_type::OK);
+  EXPECT_EQ(rig.controller.ready_result_count(), 1u);
+}
+
+TEST(MoonJtacControllerTest, completion_and_cancel_in_same_cycle_terminate_once)
+{
+  MoonControllerRig rig;
+  ASSERT_TRUE(rig.setup(1.0));
+  rig.feedback_follows_command = true;
+  rig.controller.relax_trajectory_acceleration_for_test(10.0);
+  ASSERT_TRUE(rig.controller.inject_running_goal(
+    std::numeric_limits<double>::infinity(), 0.5, 0.2));
+  const auto period = rclcpp::Duration::from_seconds(0.01);
+
+  bool reached_endpoint = false;
+  for (int cycle = 0; cycle < 80 && !reached_endpoint; ++cycle)
+  {
+    ASSERT_EQ(rig.step(rclcpp::Time(0), period), controller_interface::return_type::OK);
+    const auto * context = rig.controller.active_context_for_test();
+    reached_endpoint =
+      context != nullptr &&
+      context->phase == moon_jtac_controller::GoalPhase::EndpointWait;
+  }
+  ASSERT_TRUE(reached_endpoint);
+  // 第一个末端等待周期仍有点速度，不会立即成功；下一周期才满足条件。
+  ASSERT_EQ(rig.step(rclcpp::Time(0), period), controller_interface::return_type::OK);
+  ASSERT_EQ(rig.controller.state(), admittance_controller::ExecutionState::Running);
+  ASSERT_EQ(rig.controller.ready_result_count(), 0u);
+
+  rig.controller.enqueue_cancel_for_test(true);
+  rig.controller.clear_traces_for_test();
+  ASSERT_EQ(rig.step(rclcpp::Time(0), period), controller_interface::return_type::OK);
+
+  // 完成条件与取消同一周期到达：取消先被消费，只产生 CANCELED 终态。
+  EXPECT_EQ(rig.controller.state(), admittance_controller::ExecutionState::Hold);
+  EXPECT_EQ(rig.controller.ready_result_count(), 1u);
+  auto * context = rig.controller.active_context_for_test();
+  ASSERT_NE(context, nullptr);
+  EXPECT_EQ(context->outcome, moon_jtac_controller::GoalOutcome::Cancelled);
+  EXPECT_EQ(context->original_reason, admittance_controller::StopReason::Cancel);
+
+  moon_jtac_controller::ExecutionTrace trace;
+  bool found_cancel = false;
+  bool found_complete = false;
+  while (rig.controller.pop_trace_for_test(trace))
+  {
+    found_cancel = found_cancel ||
+      (trace.kind == moon_jtac_controller::TraceKind::Cancel);
+    found_complete = found_complete ||
+      (trace.kind == moon_jtac_controller::TraceKind::Complete);
+  }
+  EXPECT_TRUE(found_cancel);
+  EXPECT_FALSE(found_complete);
+
+  ASSERT_EQ(rig.step(rclcpp::Time(0), period), controller_interface::return_type::OK);
+  EXPECT_EQ(rig.controller.ready_result_count(), 1u);
+}
+
+TEST(MoonJtacControllerTest, result_is_retained_when_handle_not_ready)
+{
+  MoonControllerRig rig;
+  ASSERT_TRUE(rig.setup());
+  ASSERT_TRUE(rig.controller.inject_running_goal());
+  const auto period = rclcpp::Duration::from_seconds(0.01);
+  ASSERT_EQ(
+    rig.controller.update(rclcpp::Time(0), period), controller_interface::return_type::OK);
+  ASSERT_TRUE(rig.controller.force_fault_for_test());
+  ASSERT_EQ(
+    rig.controller.update(rclcpp::Time(0), period), controller_interface::return_type::OK);
+  ASSERT_EQ(rig.controller.ready_result_count(), 1u);
+
+  // 注入目标没有真实 Action handle；结果发送端必须保留 ResultReady 而不是丢弃。
+  rig.controller.deliver_goal_results_for_test();
+  EXPECT_EQ(rig.controller.ready_result_count(), 1u);
+  auto * context = rig.controller.active_context_for_test();
+  ASSERT_NE(context, nullptr);
+  EXPECT_EQ(context->outcome, moon_jtac_controller::GoalOutcome::Aborted);
+
+  // 再次调用仍只保留一个结果，不产生第二个终态。
+  rig.controller.deliver_goal_results_for_test();
+  EXPECT_EQ(rig.controller.ready_result_count(), 1u);
+}
+
+TEST(MoonJtacControllerTest, invalid_feedback_aborts_with_stop_unconfirmed)
+{
+  MoonControllerRig rig;
+  ASSERT_TRUE(rig.setup());
+  ASSERT_TRUE(rig.controller.inject_running_goal());
+  rig.position_values[0] = std::numeric_limits<double>::quiet_NaN();
+  const auto period = rclcpp::Duration::from_seconds(0.01);
+
+  EXPECT_EQ(
+    rig.controller.update(rclcpp::Time(0), period),
+    controller_interface::return_type::ERROR);
+  EXPECT_EQ(rig.controller.ready_result_count(), 1u);
+  auto * context = rig.controller.active_context_for_test();
+  ASSERT_NE(context, nullptr);
+  EXPECT_EQ(context->outcome, moon_jtac_controller::GoalOutcome::Aborted);
+  EXPECT_EQ(
+    context->original_reason,
+    admittance_controller::StopReason::FeedbackStale);
+  EXPECT_EQ(
+    context->stop_failure_reason,
+    admittance_controller::StopReason::StopNotAvailable);
+  EXPECT_TRUE(context->stop_unconfirmed);
+}
+
+TEST(MoonJtacControllerTest, new_goal_accepted_after_old_finish_before_result_delivery)
+{
+  MoonControllerRig rig;
+  ASSERT_TRUE(rig.setup());
+  ASSERT_TRUE(rig.controller.inject_running_goal());
+  const auto period = rclcpp::Duration::from_seconds(0.01);
+  ASSERT_EQ(
+    rig.controller.update(rclcpp::Time(0), period), controller_interface::return_type::OK);
+
+  // 取消后旧目标完成停止并释放运动输出权，但结果尚未由非实时线程发送。
+  rig.controller.enqueue_cancel_for_test(true);
+  ASSERT_EQ(
+    rig.controller.update(rclcpp::Time(0), period), controller_interface::return_type::OK);
+  EXPECT_EQ(rig.controller.state(), admittance_controller::ExecutionState::Hold);
+  EXPECT_EQ(rig.controller.ready_result_count(), 1u);
+  EXPECT_FALSE(rig.controller.has_active_goal_for_test());
+  auto * old_context = rig.controller.ready_context_for_test();
+  ASSERT_NE(old_context, nullptr);
+  EXPECT_EQ(old_context->outcome, moon_jtac_controller::GoalOutcome::Cancelled);
+
+  // 旧结果仍占用自己的槽位；新目标可以立即接受，不必等客户端收到结果。
+  EXPECT_EQ(
+    rig.controller.goal_response_for_test(make_valid_goal()),
+    rclcpp_action::GoalResponse::ACCEPT_AND_EXECUTE);
+  EXPECT_TRUE(rig.controller.has_active_goal_for_test());
+  EXPECT_EQ(rig.controller.ready_result_count(), 1u);
+  auto * still_old = rig.controller.ready_context_for_test();
+  ASSERT_NE(still_old, nullptr);
+  EXPECT_EQ(still_old->outcome, moon_jtac_controller::GoalOutcome::Cancelled);
+  EXPECT_EQ(
+    still_old->original_reason, admittance_controller::StopReason::Cancel);
+  rig.controller.release_reserved_goal_for_test();
+  EXPECT_FALSE(rig.controller.has_active_goal_for_test());
+  EXPECT_EQ(rig.controller.ready_result_count(), 1u);
+}
+
+TEST(MoonJtacControllerTest, new_goal_starts_at_tau_zero_while_old_result_pending)
+{
+  MoonControllerRig rig;
+  ASSERT_TRUE(rig.setup());
+  ASSERT_TRUE(rig.controller.inject_running_goal());
+  const auto period = rclcpp::Duration::from_seconds(0.01);
+  ASSERT_EQ(
+    rig.controller.update(rclcpp::Time(0), period), controller_interface::return_type::OK);
+  rig.controller.enqueue_cancel_for_test(true);
+  ASSERT_EQ(
+    rig.controller.update(rclcpp::Time(0), period), controller_interface::return_type::OK);
+  ASSERT_EQ(rig.controller.ready_result_count(), 1u);
+
+  // 旧结果尚未发送，但运动输出权已释放：新目标直接启动，且从 tau=0 开始。
+  ASSERT_TRUE(rig.controller.inject_running_goal());
+  ASSERT_EQ(
+    rig.controller.update(rclcpp::Time(0), period), controller_interface::return_type::OK);
+  EXPECT_EQ(rig.controller.state(), admittance_controller::ExecutionState::Running);
+  EXPECT_DOUBLE_EQ(rig.controller.active_trajectory_time(), 0.0);
+  // 旧结果仍保留，不会被新目标覆盖。
+  EXPECT_EQ(rig.controller.ready_result_count(), 1u);
+  auto * old_context = rig.controller.ready_context_for_test();
+  ASSERT_NE(old_context, nullptr);
+  EXPECT_EQ(old_context->outcome, moon_jtac_controller::GoalOutcome::Cancelled);
+}
+
+TEST(MoonJtacControllerTest, control_cycle_timing_is_measured)
+{
+  MoonControllerRig rig;
+  ASSERT_TRUE(rig.setup());
+  const auto period = rclcpp::Duration::from_seconds(0.01);
+  constexpr int kHoldCycles = 5000;
+  double total_s = 0.0;
+  double max_s = 0.0;
+  for (int cycle = 0; cycle < kHoldCycles; ++cycle)
+  {
+    const auto start = std::chrono::steady_clock::now();
+    ASSERT_EQ(
+      rig.controller.update(
+        rclcpp::Time(static_cast<int64_t>(cycle) * 10000000LL), period),
+      controller_interface::return_type::OK);
+    const double elapsed_s = std::chrono::duration<double>(
+      std::chrono::steady_clock::now() - start).count();
+    total_s += elapsed_s;
+    max_s = std::max(max_s, elapsed_s);
+  }
+  std::cerr << "[perf] hold_cycle_avg_us=" << total_s / kHoldCycles * 1e6
+            << " hold_cycle_max_us=" << max_s * 1e6 << std::endl;
+  EXPECT_LT(total_s / kHoldCycles * 1e6, 2000.0);
+  EXPECT_LT(max_s * 1e6, 50000.0);
+
+  // 含轨迹采样/导纳分支的执行周期；宽松上限只捕获数量级退化。
+  ASSERT_TRUE(rig.controller.inject_running_goal());
+  constexpr int kRunCycles = 3000;
+  total_s = 0.0;
+  max_s = 0.0;
+  for (int cycle = 0; cycle < kRunCycles; ++cycle)
+  {
+    const auto start = std::chrono::steady_clock::now();
+    ASSERT_EQ(
+      rig.controller.update(
+        rclcpp::Time(static_cast<int64_t>(cycle) * 10000000LL), period),
+      controller_interface::return_type::OK);
+    const double elapsed_s = std::chrono::duration<double>(
+      std::chrono::steady_clock::now() - start).count();
+    total_s += elapsed_s;
+    max_s = std::max(max_s, elapsed_s);
+  }
+  std::cerr << "[perf] run_cycle_avg_us=" << total_s / kRunCycles * 1e6
+            << " run_cycle_max_us=" << max_s * 1e6 << std::endl;
+  EXPECT_LT(total_s / kRunCycles * 1e6, 2000.0);
+  EXPECT_LT(max_s * 1e6, 50000.0);
+}
+
+TEST(MoonJtacControllerTest, control_cycle_timing_is_reported_with_overrun_count)
+{
+  MoonControllerRig rig;
+  ASSERT_TRUE(rig.setup());
+  ASSERT_TRUE(rig.controller.inject_running_goal());
+
+  // 正常周期：耗时被记录，超周期计数保持 0。
+  const auto slow_period = rclcpp::Duration::from_seconds(0.01);
+  for (int cycle = 0; cycle < 3; ++cycle)
+  {
+    ASSERT_EQ(
+      rig.controller.update(rclcpp::Time(0), slow_period),
+      controller_interface::return_type::OK);
+  }
+  auto snapshot = rig.controller.feedback_snapshot_for_test();
+  EXPECT_GT(snapshot.measured_cycle_count, 0u);
+  EXPECT_GT(snapshot.cycle_compute_max_ns, 0u);
+  EXPECT_GE(snapshot.cycle_compute_max_ns, snapshot.cycle_compute_ns);
+  EXPECT_EQ(snapshot.cycle_overrun_count, 0u);
+  const uint64_t overruns_before = snapshot.cycle_overrun_count;
+
+  // 1ns 周期必然小于 update() 执行耗时；计数必须递增而不是被钳制。
+  const auto fast_period = rclcpp::Duration::from_seconds(1e-6);
+  for (int cycle = 0; cycle < 3; ++cycle)
+  {
+    ASSERT_EQ(
+      rig.controller.update(rclcpp::Time(0), fast_period),
+      controller_interface::return_type::OK);
+  }
+  // 再用正常周期推进一帧，触发一份携带最新统计的完整快照。
+  ASSERT_EQ(
+    rig.controller.update(rclcpp::Time(0), slow_period),
+    controller_interface::return_type::OK);
+  snapshot = rig.controller.feedback_snapshot_for_test();
+  EXPECT_GT(snapshot.cycle_overrun_count, overruns_before);
+  EXPECT_GT(snapshot.measured_cycle_count, 3u);
+}
+
+TEST(MoonJtacControllerTest, dual_instances_advance_in_parallel_with_independent_configuration)
+{
+  MoonControllerRig left;
+  MoonControllerRig right;
+  ASSERT_TRUE(left.setup(
+    1.0, 0.0, 0.0, false, 0.01, 0.01, 0.1, 0.1, 0.02, 0.01,
+    "jtac_left_parallel", "~/follow_joint_trajectory",
+    true, 1.9, 0.0, 1.0, 1e-3, 1e-3, true,
+    "左臂固定配置", "tests#arms.left", ""));
+  ASSERT_TRUE(right.setup(
+    1.0, 0.0, 0.0, false, 0.01, 0.01, 0.1, 0.1, 0.02, 0.01,
+    "jtac_right_parallel", "~/follow_joint_trajectory",
+    true, 1.9, 0.0, 1.0, 1e-3, 1e-3, true,
+    "右臂固定配置", "tests#arms.right", ""));
+  ASSERT_TRUE(left.controller.inject_running_goal());
+  ASSERT_TRUE(right.controller.inject_running_goal());
+  const auto period = rclcpp::Duration::from_seconds(0.01);
+
+  // 两个实例交错推进，模拟同一控制循环中的双臂并行；各自的目标时钟、
+  // 配置身份与周期统计不能互相串用。
+  for (int cycle = 0; cycle < 4; ++cycle)
+  {
+    ASSERT_EQ(
+      left.controller.update(rclcpp::Time(0), period),
+      controller_interface::return_type::OK);
+    ASSERT_EQ(
+      right.controller.update(rclcpp::Time(0), period),
+      controller_interface::return_type::OK);
+  }
+  EXPECT_GT(left.controller.active_trajectory_time(), 0.0);
+  EXPECT_GT(right.controller.active_trajectory_time(), 0.0);
+  const auto left_snapshot = left.controller.feedback_snapshot_for_test();
+  const auto right_snapshot = right.controller.feedback_snapshot_for_test();
+  EXPECT_EQ(
+    std::string(left_snapshot.configuration_name.data()), "左臂固定配置");
+  EXPECT_EQ(
+    std::string(right_snapshot.configuration_name.data()), "右臂固定配置");
+  EXPECT_NE(
+    std::string(left_snapshot.configuration_session.data()),
+    std::string(right_snapshot.configuration_session.data()));
+  EXPECT_GT(left_snapshot.measured_cycle_count, 0u);
+  EXPECT_GT(right_snapshot.measured_cycle_count, 0u);
+
+  // 左臂取消/停止只结束左臂；右臂继续自己的轨迹且没有结果。
+  left.controller.enqueue_cancel_for_test(true);
+  ASSERT_TRUE(left.run_until_result());
+  EXPECT_EQ(left.controller.ready_result_count(), 1u);
+  EXPECT_EQ(right.controller.ready_result_count(), 0u);
+  EXPECT_EQ(
+    right.controller.state(), admittance_controller::ExecutionState::Running);
+  const double right_time_before = right.controller.active_trajectory_time();
+  for (int cycle = 0; cycle < 2; ++cycle)
+  {
+    ASSERT_EQ(
+      right.controller.update(rclcpp::Time(0), period),
+      controller_interface::return_type::OK);
+  }
+  EXPECT_GT(right.controller.active_trajectory_time(), right_time_before);
+}
+
+TEST(MoonJtacControllerTest, fixed_configuration_stays_same_across_consecutive_goals)
+{
+  MoonControllerRig rig;
+  rig.fixed_configuration = true;
+  ASSERT_TRUE(rig.setup());
+  const std::string digest_before =
+    rig.controller.configuration_parameter_digest_for_test();
+  const uint64_t motion_before =
+    rig.controller.motion_parameter_version_for_test();
+  const uint64_t stop_before =
+    rig.controller.stop_parameter_version_for_test();
+  const auto period = rclcpp::Duration::from_seconds(0.01);
+
+  ASSERT_TRUE(rig.controller.inject_running_goal());
+  for (int cycle = 0; cycle < 3; ++cycle)
+  {
+    ASSERT_EQ(
+      rig.controller.update(rclcpp::Time(0), period),
+      controller_interface::return_type::OK);
+  }
+  rig.controller.enqueue_cancel_for_test(true);
+  ASSERT_TRUE(rig.run_until_result());
+  EXPECT_EQ(
+    rig.controller.state(), admittance_controller::ExecutionState::Hold);
+
+  // 目标之间尝试修改固定运动配置：整次拒绝，不留下延期更新。
+  const auto rejected = rig.controller.set_parameters_for_test(
+    {rclcpp::Parameter("max_velocity", std::vector<double>{2.0, 2.0})});
+  EXPECT_FALSE(rejected.successful);
+  EXPECT_NE(rejected.reason.find("固定配置"), std::string::npos);
+  EXPECT_FALSE(rig.controller.has_pending_parameter_update_for_test());
+  EXPECT_EQ(
+    rig.controller.configuration_parameter_digest_for_test(), digest_before);
+  EXPECT_EQ(rig.controller.motion_parameter_version_for_test(), motion_before);
+  EXPECT_EQ(rig.controller.stop_parameter_version_for_test(), stop_before);
+
+  // 第二个目标从自己的 tau=0 开始，使用同一份固定配置。
+  ASSERT_TRUE(rig.controller.inject_running_goal());
+  ASSERT_EQ(
+    rig.controller.update(rclcpp::Time(0), period),
+    controller_interface::return_type::OK);
+  EXPECT_EQ(
+    rig.controller.state(), admittance_controller::ExecutionState::Running);
+  EXPECT_DOUBLE_EQ(rig.controller.active_trajectory_time(), 0.0);
+  const auto snapshot = rig.controller.feedback_snapshot_for_test();
+  EXPECT_EQ(
+    std::string(snapshot.configuration_parameter_digest.data()),
+    digest_before);
+  EXPECT_EQ(
+    rig.controller.motion_parameter_version_for_test(), motion_before);
+  EXPECT_FALSE(rig.controller.has_pending_parameter_update_for_test());
+}
+
+TEST(MoonJtacControllerTest, reload_clears_old_goal_diagnostics_and_events)
+{
+  MoonControllerRig rig;
+  rig.fixed_configuration = true;
+  rig.controller.use_fake_admittance = true;
+  ASSERT_TRUE(rig.setup(1.0, 0.0, 0.0, true));
+  ASSERT_NE(rig.controller.fake_admittance, nullptr);
+  rig.feedback_follows_command = true;
+  rig.controller.relax_command_acceleration_for_test(100.0);
+  const auto period = rclcpp::Duration::from_seconds(0.01);
+  ASSERT_TRUE(rig.controller.inject_running_goal());
+  ASSERT_EQ(
+    rig.controller.update(rclcpp::Time(0), period),
+    controller_interface::return_type::OK);
+  rig.controller.enqueue_cancel_for_test(true);
+  ASSERT_TRUE(rig.run_until_result());
+
+  bool had_final_feedback = false;
+  for (size_t slot = 0; slot < moon_jtac_controller::GoalLedger::kSlotCount; ++slot)
+  {
+    had_final_feedback = had_final_feedback ||
+      rig.controller.final_feedback_sequence_for_test(slot) != 0;
+  }
+  EXPECT_TRUE(had_final_feedback);
+  EXPECT_GT(rig.controller.diagnostic_events_pending_for_test(), 0u);
+
+  // 重新加载后旧目标的 final 反馈、事件队列、待处理请求和周期统计都不能
+  // 进入新实例；新实例从 Hold 开始，不续跑旧目标。
+  ASSERT_EQ(
+    rig.controller.on_cleanup(rclcpp_lifecycle::State()),
+    controller_interface::CallbackReturn::SUCCESS);
+  ASSERT_EQ(
+    rig.controller.on_configure(rclcpp_lifecycle::State()),
+    controller_interface::CallbackReturn::SUCCESS);
+  ASSERT_EQ(
+    rig.controller.on_activate(rclcpp_lifecycle::State()),
+    controller_interface::CallbackReturn::SUCCESS);
+  for (size_t slot = 0; slot < moon_jtac_controller::GoalLedger::kSlotCount; ++slot)
+  {
+    EXPECT_EQ(rig.controller.final_feedback_sequence_for_test(slot), 0u);
+  }
+  EXPECT_EQ(rig.controller.diagnostic_events_pending_for_test(), 0u);
+  EXPECT_EQ(rig.controller.raw_feedback_snapshot_for_test().sequence, 0u);
+  EXPECT_FALSE(rig.controller.goal_active_for_test());
+  EXPECT_EQ(rig.controller.ready_result_count(), 0u);
+  EXPECT_EQ(
+    rig.controller.state(), admittance_controller::ExecutionState::Hold);
+  // 重新 configure 会清空导纳运行期状态：旧目标的候选/积分不会恢复。
+  auto * second_admittance = rig.controller.fake_admittance;
+  ASSERT_NE(second_admittance, nullptr);
+  EXPECT_EQ(second_admittance->configure_count, 2);
+  EXPECT_EQ(second_admittance->prepare_count, 0);
+  EXPECT_EQ(second_admittance->commit_count, 0);
+  EXPECT_EQ(second_admittance->discard_count, 0);
+  EXPECT_EQ(second_admittance->reset_count, 0);
+
+  ASSERT_EQ(
+    rig.controller.update(rclcpp::Time(0), period),
+    controller_interface::return_type::OK);
+  EXPECT_EQ(
+    rig.controller.state(), admittance_controller::ExecutionState::Hold);
+  EXPECT_FALSE(rig.controller.goal_active_for_test());
+}
+
+TEST(MoonJtacControllerTest, diagnostic_events_bypass_rate_limit)
+{
+  MoonControllerRig rig;
+  rig.fixed_configuration = true;
+  ASSERT_TRUE(rig.setup());
+  const auto rate = rig.controller.set_parameters_for_test(
+    {rclcpp::Parameter("diagnostic_rate_hz", 0.0)});
+  ASSERT_TRUE(rate.successful);
+  const auto period = rclcpp::Duration::from_seconds(0.01);
+  ASSERT_TRUE(rig.controller.inject_running_goal());
+  ASSERT_EQ(
+    rig.controller.update(rclcpp::Time(0), period),
+    controller_interface::return_type::OK);
+  rig.controller.enqueue_cancel_for_test(true);
+  ASSERT_TRUE(rig.run_until_result());
+  ASSERT_GT(rig.controller.diagnostic_events_pending_for_test(), 0u);
+
+  // diagnostic_rate_hz=0 只关闭周期采样；终态/停止事件必须仍被发布。
+  rig.controller.publish_diagnostic_for_test();
+  EXPECT_EQ(rig.controller.diagnostic_events_pending_for_test(), 0u);
+  EXPECT_EQ(rig.controller.diagnostic_event_drops_for_test(), 0u);
+}
+
+TEST(MoonJtacControllerTest, dual_instances_keep_goals_and_results_isolated)
+{
+  MoonControllerRig left;
+  MoonControllerRig right;
+  ASSERT_TRUE(left.setup(
+    1.0, 0.0, 0.0, false, 0.01, 0.01, 0.1, 0.1, 0.02, 0.01,
+    "jtac_left_instance"));
+  ASSERT_TRUE(right.setup(
+    1.0, 0.0, 0.0, false, 0.01, 0.01, 0.1, 0.1, 0.02, 0.01,
+    "jtac_right_instance"));
+  ASSERT_TRUE(left.controller.inject_running_goal());
+  ASSERT_TRUE(right.controller.inject_running_goal());
+  const auto period = rclcpp::Duration::from_seconds(0.01);
+
+  for (int cycle = 0; cycle < 5; ++cycle)
+  {
+    ASSERT_EQ(
+      left.controller.update(rclcpp::Time(0), period),
+      controller_interface::return_type::OK);
+  }
+  EXPECT_GT(left.controller.active_trajectory_time(), 0.0);
+  // 右臂没有被左臂周期推进，仍停在起点。
+  EXPECT_DOUBLE_EQ(right.controller.active_trajectory_time(), 0.0);
+  EXPECT_EQ(right.controller.ready_result_count(), 0u);
+  EXPECT_EQ(
+    right.controller.state(), admittance_controller::ExecutionState::Running);
+
+  // 左臂取消不影响右臂目标、状态或结果。
+  left.controller.enqueue_cancel_for_test(true);
+  ASSERT_EQ(
+    left.controller.update(rclcpp::Time(0), period),
+    controller_interface::return_type::OK);
+  // 非零速度下的取消进入多周期停止，不再一个周期回到 Hold。
+  EXPECT_EQ(left.controller.state(), admittance_controller::ExecutionState::Stopping);
+  EXPECT_EQ(left.controller.ready_result_count(), 0u);
+  ASSERT_TRUE(left.run_until_result());
+  EXPECT_EQ(left.controller.state(), admittance_controller::ExecutionState::Hold);
+  EXPECT_EQ(left.controller.ready_result_count(), 1u);
+  EXPECT_EQ(right.controller.ready_result_count(), 0u);
+  EXPECT_EQ(
+    right.controller.state(), admittance_controller::ExecutionState::Running);
+
+  // 右臂独立从自己的 tau=0 开始推进；第一周期只提交 tau=0，第二周期才前进。
+  for (int cycle = 0; cycle < 2; ++cycle)
+  {
+    ASSERT_EQ(
+      right.controller.update(rclcpp::Time(0), period),
+      controller_interface::return_type::OK);
+  }
+  EXPECT_GT(right.controller.active_trajectory_time(), 0.0);
+  EXPECT_EQ(right.controller.ready_result_count(), 0u);
+  auto * right_context = right.controller.active_context_for_test();
+  ASSERT_NE(right_context, nullptr);
+  EXPECT_EQ(right_context->goal_id, 1u);
+}
+
+TEST(MoonJtacControllerTest, deactivate_during_execution_cleans_and_reactivates)
+{
+  MoonControllerRig rig;
+  ASSERT_TRUE(rig.setup());
+  ASSERT_TRUE(rig.controller.inject_running_goal());
+  const auto period = rclcpp::Duration::from_seconds(0.01);
+  ASSERT_EQ(
+    rig.controller.update(rclcpp::Time(0), period),
+    controller_interface::return_type::OK);
+  EXPECT_EQ(rig.controller.state(), admittance_controller::ExecutionState::Running);
+
+  ASSERT_TRUE(rig.controller.deactivate_for_test());
+  EXPECT_FALSE(rig.controller.has_active_goal_for_test());
+  EXPECT_EQ(
+    rig.controller.state(), admittance_controller::ExecutionState::Uninitialized);
+  EXPECT_EQ(rig.controller.ready_result_count(), 0u);
+
+  ASSERT_TRUE(rig.controller.activate_for_test());
+  EXPECT_EQ(rig.controller.state(), admittance_controller::ExecutionState::Hold);
+  // 重新激活后新目标从 tau=0 开始，不续跑旧目标。
+  ASSERT_TRUE(rig.controller.inject_running_goal());
+  ASSERT_EQ(
+    rig.controller.update(rclcpp::Time(0), period),
+    controller_interface::return_type::OK);
+  EXPECT_EQ(rig.controller.state(), admittance_controller::ExecutionState::Running);
+  EXPECT_DOUBLE_EQ(rig.controller.active_trajectory_time(), 0.0);
+}
+
+TEST(MoonJtacControllerTest, deactivate_while_goal_pending_cleans_and_reactivates)
+{
+  MoonControllerRig rig;
+  ASSERT_TRUE(rig.setup());
+  // 未来时间戳：目标已预留但尚未启动。
+  ASSERT_TRUE(rig.controller.inject_pending_goal(10000000000LL, {0.1, 0.2}));
+  EXPECT_TRUE(rig.controller.has_active_goal_for_test());
+
+  ASSERT_TRUE(rig.controller.deactivate_for_test());
+  EXPECT_FALSE(rig.controller.has_active_goal_for_test());
+  EXPECT_EQ(
+    rig.controller.state(), admittance_controller::ExecutionState::Uninitialized);
+  ASSERT_TRUE(rig.controller.activate_for_test());
+  EXPECT_EQ(rig.controller.state(), admittance_controller::ExecutionState::Hold);
+
+  // 旧 pending 请求已清理，新目标可以正常开始。
+  ASSERT_TRUE(rig.controller.inject_running_goal());
+  const auto period = rclcpp::Duration::from_seconds(0.01);
+  ASSERT_EQ(
+    rig.controller.update(rclcpp::Time(0), period),
+    controller_interface::return_type::OK);
+  EXPECT_EQ(rig.controller.state(), admittance_controller::ExecutionState::Running);
+  EXPECT_DOUBLE_EQ(rig.controller.active_trajectory_time(), 0.0);
+}
+
+TEST(MoonJtacControllerTest, action_client_completes_goal_and_releases_resources)
+{
+  MoonControllerRig rig;
+  ASSERT_TRUE(rig.setup());
+  rig.feedback_follows_command = true;
+
+  auto controller_node = rig.controller.node_for_test();
+  auto client_node = std::make_shared<rclcpp::Node>("jtac_action_client");
+  auto client = rclcpp_action::create_client<FollowJointTrajectory>(
+    client_node, "/test_moon_jtac_controller/follow_joint_trajectory");
+  rclcpp::executors::SingleThreadedExecutor executor;
+  executor.add_node(controller_node->get_node_base_interface());
+  executor.add_node(client_node);
+  std::atomic<bool> stop_spinner{false};
+  std::thread spinner([&executor, &stop_spinner]() {
+      while (!stop_spinner.load(std::memory_order_acquire))
+      {
+        executor.spin_some(std::chrono::milliseconds(2));
+      }
+    });
+
+  ASSERT_TRUE(client->wait_for_action_server(std::chrono::seconds(3)));
+  auto goal = make_valid_goal();
+  std::mutex feedback_mutex;
+  std::vector<std::string> feedback_frames;
+  rclcpp_action::Client<FollowJointTrajectory>::SendGoalOptions options;
+  options.feedback_callback =
+    [&feedback_mutex, &feedback_frames](
+      rclcpp_action::ClientGoalHandle<FollowJointTrajectory>::SharedPtr,
+      const std::shared_ptr<const FollowJointTrajectory::Feedback> feedback) {
+      std::lock_guard<std::mutex> lock(feedback_mutex);
+      feedback_frames.push_back(feedback->header.frame_id);
+    };
+  auto goal_future = client->async_send_goal(*goal, options);
+  ASSERT_EQ(
+    goal_future.wait_for(std::chrono::seconds(3)), std::future_status::ready);
+  auto goal_handle = goal_future.get();
+  ASSERT_NE(goal_handle, nullptr);
+  auto result_future = client->async_get_result(goal_handle);
+
+  const auto period = rclcpp::Duration::from_seconds(0.01);
+  for (int cycle = 0; cycle < 450; ++cycle)
+  {
+    if (result_future.wait_for(std::chrono::seconds(0)) == std::future_status::ready)
+    {
+      break;
+    }
+    // 人工推进控制周期，不等待完整轨迹的真实时间。
+    rig.step(rclcpp::Time(static_cast<int64_t>(cycle) * 10000000LL), period);
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+  }
+  ASSERT_EQ(
+    result_future.wait_for(std::chrono::seconds(3)), std::future_status::ready);
+  const auto wrapped = result_future.get();
+  EXPECT_EQ(wrapped.code, rclcpp_action::ResultCode::SUCCEEDED);
+  ASSERT_NE(wrapped.result, nullptr);
+  EXPECT_EQ(
+    wrapped.result->error_code,
+    FollowJointTrajectory::Result::SUCCESSFUL);
+
+  // 发布线程可能慢于更新线程，但 final 反馈锁存后必须随终态一起交付。
+  {
+    std::lock_guard<std::mutex> lock(feedback_mutex);
+    EXPECT_FALSE(feedback_frames.empty());
+    EXPECT_NE(
+      std::find(feedback_frames.begin(), feedback_frames.end(), "stopping"),
+      feedback_frames.end());
+  }
+
+  // 终态发送完成后释放运动输出权和结果槽位。
+  for (int spin = 0; spin < 100 && rig.controller.ready_result_count() != 0; ++spin)
+  {
+    std::this_thread::sleep_for(std::chrono::milliseconds(2));
+  }
+  EXPECT_FALSE(rig.controller.has_active_goal_for_test());
+  EXPECT_EQ(rig.controller.ready_result_count(), 0u);
+
+  stop_spinner.store(true, std::memory_order_release);
+  spinner.join();
+}
+
+int main(int argc, char ** argv)
+{
+  ::testing::InitGoogleTest(&argc, argv);
+  rclcpp::init(argc, argv);
+  g_count_allocations = true;
+  const int result = RUN_ALL_TESTS();
+  rclcpp::shutdown();
+  return result;
+}

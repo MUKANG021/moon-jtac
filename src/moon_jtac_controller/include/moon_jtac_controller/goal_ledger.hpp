@@ -1,0 +1,127 @@
+// Copyright (c) 2026, swh
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+#ifndef MOON_JTAC_CONTROLLER__GOAL_LEDGER_HPP_
+#define MOON_JTAC_CONTROLLER__GOAL_LEDGER_HPP_
+
+#include <array>
+#include <atomic>
+#include <cstddef>
+#include <cstdint>
+
+#include "moon_jtac_controller/goal_context.hpp"
+
+namespace moon_jtac_controller
+{
+/**
+ * @brief 每个目标的身份、阶段和待发送结果账本。
+ *
+ * 不是第二套执行状态机：本类不决定本周期谁生成命令，也不管理停止轨迹。
+ * 它只回答“哪个目标、执行到哪里、结果是否已经决定、结果是否已经发送”。
+ * 每个槽位只属于一个目标；结果发送依据槽位内的 handle 对应关系，
+ * 不从“当前 active goal”临时推断。
+ */
+class GoalLedger
+{
+public:
+  static constexpr size_t kSlotCount = 8;
+  static constexpr size_t kInvalidSlot = static_cast<size_t>(-1);
+
+  // 槽位投递状态；公开只为了让测试/诊断读取，不参与执行状态判断。
+  enum class SlotState : uint32_t
+  {
+    Free = 0,
+    Reserved,
+    Active,
+    ResultReady,
+    Delivering,
+  };
+
+  GoalLedger();
+
+  /// 生命周期切换时清空所有槽位；只允许在非实时线程调用。
+  void reset();
+
+  /// 为非实时接收的目标预留槽位并写入上下文；没有空槽时返回 kInvalidSlot。
+  size_t admit(const GoalContext & context);
+
+  /// 只读或由实时线程更新当前目标；返回 nullptr 表示槽位无效。
+  GoalContext * context(size_t slot);
+  const GoalContext * context(size_t slot) const;
+
+  bool is_active(size_t slot) const;
+  bool is_ready(size_t slot) const;
+  bool has_free_slot() const;
+  size_t active_slot() const;
+
+  /// 运动输出权是否仍被 Reserved/Active 目标持有。
+  /// ResultReady/Delivering 只占结果槽位，不再持有运动输出权，因此不阻止
+  /// 下一个目标入账；旧结果继续留在自己的槽位直到非实时发送并释放。
+  bool has_active_goal() const;
+
+  /// 目标进入执行阶段；仅 Active 槽位可转换。
+  bool start(size_t slot);
+  bool mark_endpoint_wait(size_t slot);
+  bool mark_waiting_stop_result(size_t slot);
+
+  /// 决定结果并置为待发送。重复调用不会覆盖已决定的结果。
+  /// 只写枚举与状态，不分配/释放内存，可在实时线程调用。
+  bool finish(
+    size_t slot, GoalOutcome outcome, admittance_controller::StopReason reason);
+
+  /// 停止阶段失败的专用终态：保留任务原因，单独保存停止失败，结果固定 Aborted。
+  bool finish_with_stop_failure(
+    size_t slot, admittance_controller::StopReason task_reason,
+    admittance_controller::StopReason stop_reason);
+
+  /// 非实时消费者领取一个已决定但未发送的结果；成功后该槽位进入 Delivering。
+  bool take_ready(size_t & slot);
+
+  /// 发送前发现 handle/上下文缺失时把槽位放回待发送，避免静默丢弃终态。
+  void requeue(size_t slot);
+
+  /// 实时线程在访问槽位上下文期间登记；release() 会等待计数归零后才
+  /// 清空上下文并标记 Free，保证非实时线程不会在实时线程仍持有指针时回收。
+  void rt_enter(size_t slot);
+  void rt_exit(size_t slot);
+  uint32_t rt_access_count(size_t slot) const;
+
+  /// 结果发送后释放槽位。active_slot 指向该槽位时同时清空。
+  void release(size_t slot);
+
+  /// 校验请求是否属于当前活动目标；用于拒绝旧目标的延迟取消。
+  bool matches_active(uint64_t goal_id, uint64_t execution_generation) const;
+  static bool same_uuid(
+    const std::array<uint8_t, 16> & lhs, const std::array<uint8_t, 16> & rhs);
+
+private:
+  struct Entry
+  {
+    std::atomic<uint32_t> state{static_cast<uint32_t>(SlotState::Free)};
+    GoalContext context;
+  };
+
+  static SlotState load_state(const Entry & entry);
+  static void store_state(Entry & entry, SlotState state);
+
+  std::array<Entry, kSlotCount> entries_;
+  std::atomic<int32_t> active_slot_{-1};
+  // 实时线程对槽位上下文的访问计数。只允许单写者递增/递减；
+  // release() 在非实时线程等待归零，之后才允许清空/复用上下文。
+  std::array<std::atomic<uint32_t>, kSlotCount> rt_access_{};
+};
+
+}  // namespace moon_jtac_controller
+
+#endif  // MOON_JTAC_CONTROLLER__GOAL_LEDGER_HPP_

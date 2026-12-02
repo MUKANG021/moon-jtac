@@ -1,0 +1,99 @@
+admittance_integration:
+  ros__parameters:
+    joints:
+      - joint_a1
+      - joint_a2
+      - joint_a3
+      - joint_a4
+      - joint_a5
+      - joint_a6
+
+    command_interfaces:
+      - position
+
+    state_interfaces:
+      - position
+      - velocity
+
+    chainable_command_interfaces:
+      - position
+      - velocity
+
+    kinematics:
+      plugin_name: kinematics_interface_kdl/KinematicsInterfaceKDL
+      plugin_package: kinematics_interface
+      base: base_link
+      tip: tool0
+      group_name: arm
+      alpha: 0.0005
+
+    ft_sensor:
+      name: tcp_fts_sensor
+      frame:
+        id: link_6
+        external: false
+      filter_coefficient: 0.005
+
+    control:
+      frame:
+        id: tool0
+        external: false
+
+    fixed_world_frame:
+      frame:
+        id: base_link
+        external: false
+
+    gravity_compensation:
+      frame:
+        id: tool0
+        external: false
+      CoG:
+        pos:
+          - 0.1
+          - 0.0
+          - 0.0
+        force: 0.0
+
+    admittance:
+      selected_axes:
+        - true
+        - true
+        - true
+        - true
+        - true
+        - true
+
+      mass:
+        - 5.5
+        - 6.6
+        - 7.7
+        - 8.8
+        - 9.9
+        - 10.10
+
+      damping_ratio:
+        - 2.828427
+        - 2.828427
+        - 2.828427
+        - 2.828427
+        - 2.828427
+        - 2.828427
+
+      stiffness:
+        - 214.1
+        - 214.2
+        - 214.3
+        - 214.4
+        - 214.5
+        - 214.6
+
+    # 足够跨多个控制周期完成停止，便于验证 controller_manager 下的连续更新。
+    stop:
+      stop_deceleration: [1.0, 1.0, 1.0, 1.0, 1.0, 1.0]
+      stop_settle_duration: 0.02
+      stop_timeout: 2.0
+      stopped_velocity_tolerance: [1.0e-3, 1.0e-3, 1.0e-3, 1.0e-3, 1.0e-3, 1.0e-3]
+      stop_position_tolerance: [1.0e-3, 1.0e-3, 1.0e-3, 1.0e-3, 1.0e-3, 1.0e-3]
+      stop_following_error: [0.2, 0.2, 0.2, 0.2, 0.2, 0.2]
+      stop_position_margin: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]

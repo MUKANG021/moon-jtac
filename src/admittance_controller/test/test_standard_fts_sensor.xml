@@ -1,0 +1,8 @@
+<library path="test_standard_fts_sensor">
+  <class
+    name="admittance_controller_test/StandardFtsSensor"
+    type="admittance_controller_test::StandardFtsSensor"
+    base_class_type="hardware_interface::SensorInterface">
+    <description>Standard force/torque sensor interface names for integration tests.</description>
+  </class>
+</library>

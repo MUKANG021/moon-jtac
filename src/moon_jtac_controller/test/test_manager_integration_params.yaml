@@ -1,0 +1,43 @@
+jtac_integration:
+  ros__parameters:
+    joints:
+      - joint1
+      - joint2
+    command_interfaces:
+      - position
+    state_interfaces:
+      - position
+      - velocity
+    enable_admittance: false
+    action_name: /jtac_integration/follow_joint_trajectory
+
+    position_min: [-3.0, -3.0]
+    position_max: [3.0, 3.0]
+    max_velocity: [10.0, 10.0]
+    max_acceleration: [10.0, 10.0]
+
+    control_period:
+      min: 0.001
+      max: 0.1
+
+    default_path_position_tolerance: 0.5
+    default_goal_position_tolerance: 0.05
+    default_goal_velocity_tolerance: 0.05
+    following_position_tolerance: 0.02
+    completion_position_tolerance: 0.05
+    completion_velocity_tolerance: 0.05
+    goal_completion_timeout: 1.0
+    feedback_rate_hz: 100.0
+    diagnostic_rate_hz: 100.0
+    trace_logging_enabled: true
+
+    stop:
+      stop_deceleration: [1.0, 1.0]
+      stopped_velocity_tolerance: [0.02, 0.02]
+      stop_position_tolerance: [0.01, 0.01]
+      stop_settle_duration: 0.02
+      # 取消发生在轨迹中段，命令速度可达 ~0.5 rad/s；减速度 1.0 时
+      # 减速本身需要约 0.5 s，必须留出反馈确认余量。
+      stop_timeout: 2.0
+      stop_following_error: [0.2, 0.2]
+      stop_position_margin: [0.0, 0.0]

@@ -1,0 +1,11 @@
+<library path="jtac_test_hardware">
+  <class
+    name="moon_jtac_controller_test/JtacSimHardware"
+    type="moon_jtac_controller_test::JtacSimHardware"
+    base_class_type="hardware_interface::SystemInterface">
+    <description>
+      First-order position/velocity follower used by the JTAC controller_manager
+      integration test. Feedback mode is injected through a test process shared state.
+    </description>
+  </class>
+</library>
