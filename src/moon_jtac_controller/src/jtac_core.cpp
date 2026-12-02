@@ -139,6 +139,35 @@ bool resolve_position_bounds(
   }
   return true;
 }
+
+void assign_stop_generator_failure(
+  admittance_controller::StopGeneratorResult result,
+  admittance_controller::FaultDetail & detail)
+{
+  detail = admittance_controller::FaultDetail{};
+  switch (result)
+  {
+    case admittance_controller::StopGeneratorResult::NotConfigured:
+    case admittance_controller::StopGeneratorResult::HistoryUnavailable:
+      detail.reason = admittance_controller::StopReason::StopNotAvailable;
+      detail.status = admittance_controller::CheckStatus::NotReady;
+      break;
+    case admittance_controller::StopGeneratorResult::TargetOutOfBounds:
+      detail.reason = admittance_controller::StopReason::BrakeInfeasible;
+      detail.status = admittance_controller::CheckStatus::ConstraintViolation;
+      detail.constraint = admittance_controller::ConstraintType::CommandPosition;
+      break;
+    case admittance_controller::StopGeneratorResult::InvalidInput:
+      detail.reason = admittance_controller::StopReason::NumericalFailure;
+      detail.status = admittance_controller::CheckStatus::InputError;
+      break;
+    case admittance_controller::StopGeneratorResult::Ok:
+    default:
+      detail.reason = admittance_controller::StopReason::None;
+      detail.status = admittance_controller::CheckStatus::Pass;
+      break;
+  }
+}
 }  // namespace
 
 void JtacCore::set_admittance_input(std::unique_ptr<AdmittanceInput> input)
@@ -2287,6 +2316,143 @@ bool JtacCore::apply_stop_parameters(const StopParameterInput & input)
   stop_timeout_ = input.timeout;
   stop_configured_ = !input.deceleration.empty();
   reset_stop_runtime();
+  return true;
+}
+
+bool JtacCore::stop_capability_available(
+  admittance_controller::FaultDetail & detail) const
+{
+  detail = admittance_controller::FaultDetail{};
+  const size_t joint_count = joint_names_.size();
+  if (
+    !stop_configured_ || stop_deceleration_.size() != joint_count ||
+    stop_position_margin_.size() != joint_count ||
+    stop_lower_.size() != joint_count || stop_upper_.size() != joint_count ||
+    stop_velocity_tolerance_.size() != joint_count ||
+    stop_position_tolerance_.size() != joint_count ||
+    stop_following_error_.size() != joint_count)
+  {
+    detail.reason = admittance_controller::StopReason::StopNotAvailable;
+    detail.status = admittance_controller::CheckStatus::NotReady;
+    return false;
+  }
+  // 停止只能从“最近一次成功写入”的命令历史衔接；速度历史必须由位置差分得到，
+  // 不能用 last_commanded_ 中可能不一致的字段替代。
+  if (
+    !command_baseline_ready_ || !command_history_.valid ||
+    !command_history_.velocity_valid ||
+    command_history_.position.size() != joint_count ||
+    command_history_.velocity.size() != joint_count)
+  {
+    detail.reason = admittance_controller::StopReason::StopNotAvailable;
+    detail.status = admittance_controller::CheckStatus::NotReady;
+    return false;
+  }
+  if (stop_generator_.size() != joint_count)
+  {
+    detail.reason = admittance_controller::StopReason::StopNotAvailable;
+    detail.status = admittance_controller::CheckStatus::NotReady;
+    return false;
+  }
+  return true;
+}
+
+bool JtacCore::start_controlled_stop(
+  GoalOutcome outcome, admittance_controller::StopReason task_reason,
+  const admittance_controller::FaultDetail * task_detail,
+  admittance_controller::FaultDetail & failure_detail)
+{
+  failure_detail = admittance_controller::FaultDetail{};
+  if (state_machine_.state() != admittance_controller::ExecutionState::Running)
+  {
+    failure_detail.reason = admittance_controller::StopReason::ExecutionNotReady;
+    failure_detail.status = admittance_controller::CheckStatus::NotReady;
+    return false;
+  }
+
+  admittance_controller::FaultDetail capability_detail;
+  const bool capable = stop_capability_available(capability_detail);
+  admittance_controller::TransitionConditions conditions;
+  conditions.stop_capable = capable;
+  conditions.reference_synced = true;
+  conditions.blocking_fault = false;
+  const auto transition = state_machine_.handle(
+    admittance_controller::ExecutionEvent::StopRequested, conditions);
+  if (!capable || transition.next_state != admittance_controller::ExecutionState::Stopping)
+  {
+    // 不能把“没有停止能力”伪装成正常取消：状态机进入 Fault，由调用方结案。
+    failure_detail = capability_detail;
+    if (failure_detail.reason == admittance_controller::StopReason::None)
+    {
+      failure_detail.reason = admittance_controller::StopReason::StopNotAvailable;
+      failure_detail.status = admittance_controller::CheckStatus::NotReady;
+    }
+    return false;
+  }
+
+  // 本次停止的正式状态从零开始；停止原因只由首次请求决定，后续取消不覆盖。
+  reset_stop_runtime();
+  stop_runtime_.active = true;
+  stop_runtime_.stop_id = next_stop_id_++;
+  stop_runtime_.outcome = outcome;
+  stop_runtime_.task_reason = task_reason;
+  if (task_detail != nullptr)
+  {
+    stop_runtime_.task_detail = *task_detail;
+    stop_runtime_.task_detail_valid = true;
+  }
+  if (auto * context = goal_ledger_.context(current_goal_slot_); context != nullptr)
+  {
+    context->freeze_trajectory();
+    context->mark_waiting_stop_result();
+  }
+  return true;
+}
+
+bool JtacCore::start_stop_profile(admittance_controller::FaultDetail & detail)
+{
+  detail = admittance_controller::FaultDetail{};
+  if (!stop_capability_available(detail))
+  {
+    return false;
+  }
+  const size_t joint_count = joint_names_.size();
+  admittance_controller::StopGeneratorInput input;
+  input.num_joints = joint_count;
+  input.position = command_history_.position.data();
+  input.velocity = command_history_.velocity.data();
+  input.lower = stop_lower_.data();
+  input.upper = stop_upper_.data();
+  input.deceleration = stop_deceleration_.data();
+  input.position_margin = stop_position_margin_.data();
+  input.acceleration_limit =
+    limits_.max_acceleration.size() == joint_count
+    ? limits_.max_acceleration.data()
+    : nullptr;
+  input.history_valid = command_history_.valid;
+  input.velocity_valid = command_history_.velocity_valid;
+
+  const auto result = stop_generator_.start(input);
+  if (result != admittance_controller::StopGeneratorResult::Ok)
+  {
+    assign_stop_generator_failure(result, detail);
+    return false;
+  }
+  stop_state_ = stop_generator_.initial_state(stop_runtime_.stop_id);
+  stop_runtime_.command_complete = stop_state_.complete;
+  stop_runtime_.endpoint_valid = false;
+  stop_runtime_.feedback_settled = false;
+  stop_runtime_.confirm_count = 0;
+  stop_runtime_.settle_elapsed = 0.0;
+  // 初始速度为零时停止曲线已经在起点完成：终点就是最后一条已写命令。
+  if (stop_state_.complete)
+  {
+    stop_runtime_.endpoint_valid = true;
+    stop_runtime_.command_complete = true;
+    std::copy(
+      command_history_.position.begin(), command_history_.position.end(),
+      stop_endpoint_position_.begin());
+  }
   return true;
 }
 

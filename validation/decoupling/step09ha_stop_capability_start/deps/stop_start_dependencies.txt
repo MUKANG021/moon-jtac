@@ -1,0 +1,10 @@
+# 9.8a 停止能力与停止启动的依赖说明
+
+- 能力判断、启动和停止计划建立全部使用核心已持有的 `StopGenerator`、
+  命令历史、停止参数数组和状态机；不读取 ROS 参数、接口或消息。
+- ROS 层只移除重复实现，调用点改为 `core_.stop_capability_available()` /
+  `core_.start_controlled_stop()` / `core_.start_stop_profile()`。
+- 停止初值来自最后一次成功写入的 `command_history_`；不使用反馈位置、
+  `last_commanded_` 或保持点替代。
+- 未新增 CMake 目标、ROS 消息类型、第三方库或实时分配；所有缓冲仍为核心
+  预分配。

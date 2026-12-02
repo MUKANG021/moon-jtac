@@ -1041,3 +1041,20 @@ wrapper: take_ready → receipt → ROS result → acknowledge(receipt) → core
 - 到达末点仍只进入末端等待；成功必须等停止曲线完成和反馈确认，不由候选
   准备产生。
 - 候选数值保存在核心缓冲；ROS `candidate_point_` 只作为观察/消息镜像。
+
+### 13.9 停止能力与停止启动
+
+- `JtacCore::stop_capability_available()` 是唯一可行性判断：停止参数数组、
+  最后一次成功写入的命令历史（位置与差分速度有效）和已配置的
+  `StopGenerator` 必须同时可用；失败只填 `StopNotAvailable`/`NotReady`，
+  不改状态机与运行状态。
+- `JtacCore::start_controlled_stop()` 只允许从 Running 启动新停止。可行时
+  状态机进入 Stopping/Requested，重启 `StopRuntime` 并记录本次 `StopOutcome`
+  与任务原因；不可行时状态机进入 Fault，故障语义保持原样。
+- 停止原因只由首次请求决定：已在 Stopping 时的后续取消/超限请求不能重新
+  `start_controlled_stop()`，因此不能覆盖首次 `outcome`/`task_reason`/`stop_id`。
+- `JtacCore::start_stop_profile()` 从命令历史建立 `StopGenerator` 计划并写
+  初始 `StopState`；初始速度为零时停止曲线视为已在起点完成，终点就是最后
+  一条已写命令。该入口不推进正式停止状态、不生成命令。
+- 停止参数在目标活动期间由 ROS 参数边界延迟应用；目标捕获的
+  `stop_parameter_version` 与执行期版本一致，停止数组来自同一快照。

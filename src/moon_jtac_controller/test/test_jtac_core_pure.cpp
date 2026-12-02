@@ -234,6 +234,31 @@ GoalContext make_context(
   return context;
 }
 
+/// 建立“已配置停止参数、命令历史就绪、状态机处于 Running”的核心，
+/// 模拟一次正常执行中的周期。
+void prepare_running_core(
+  JtacCore & core, std::vector<double> history_position,
+  std::vector<double> history_velocity = {})
+{
+  EXPECT_TRUE(core.configure(make_configuration(false, true)).ok());
+  EXPECT_TRUE(core.activate(make_sample({0.0, 0.0})).ok());
+  admittance_controller::establish_command_history_baseline(
+    core.command_history_, history_position, core.joint_names_.size(), true);
+  if (!history_velocity.empty())
+  {
+    core.command_history_.velocity = std::move(history_velocity);
+    core.command_history_.velocity_valid = true;
+  }
+  core.command_baseline_ready_ = true;
+  admittance_controller::TransitionConditions conditions;
+  conditions.reference_synced = true;
+  conditions.blocking_fault = false;
+  core.state_machine_.handle(
+    admittance_controller::ExecutionEvent::StartRequested, conditions);
+  EXPECT_EQ(
+    core.state_machine_.state(), admittance_controller::ExecutionState::Running);
+}
+
 TEST(JtacCoreLifecycleTest, configure_activate_hold_deactivate_cleanup)
 {
   JtacCore core;
@@ -530,6 +555,122 @@ TEST(JtacCoreStopTest, parameter_update_is_atomic_on_failure)
   wrong_size.position_margin = {0.0};
   EXPECT_FALSE(core.apply_stop_parameters(wrong_size));
   EXPECT_EQ(core.stop_deceleration_, (std::vector<double>{2.0, 3.0}));
+}
+
+TEST(JtacCoreStopTest, capability_requires_written_history_and_generator)
+{
+  JtacCore core;
+  ASSERT_TRUE(core.configure(make_configuration(false, true)).ok());
+
+  // 配置完成但尚未建立命令基准：不能从反馈或保持点伪造停止初值。
+  admittance_controller::FaultDetail detail;
+  EXPECT_FALSE(core.stop_capability_available(detail));
+  EXPECT_EQ(detail.reason, StopReason::StopNotAvailable);
+  EXPECT_EQ(detail.status, admittance_controller::CheckStatus::NotReady);
+
+  ASSERT_TRUE(core.activate(make_sample({0.0, 0.0})).ok());
+  EXPECT_TRUE(core.stop_capability_available(detail));
+
+  // 命令历史的速度差分基准失效（例如写入失败后被显式作废）：不能停止。
+  core.command_history_.velocity_valid = false;
+  EXPECT_FALSE(core.stop_capability_available(detail));
+  EXPECT_EQ(detail.reason, StopReason::StopNotAvailable);
+  EXPECT_EQ(detail.status, admittance_controller::CheckStatus::NotReady);
+  core.command_history_.velocity_valid = true;
+
+  // 生成器未按当前关节数配置：即使历史可用也不能生成停止曲线。
+  core.stop_generator_ = admittance_controller::StopGenerator{};
+  EXPECT_FALSE(core.stop_capability_available(detail));
+  EXPECT_EQ(detail.reason, StopReason::StopNotAvailable);
+  EXPECT_EQ(detail.status, admittance_controller::CheckStatus::NotReady);
+
+  // 配置失败只报告原因，不得改动状态机或停止运行状态。
+  EXPECT_EQ(
+    core.state_machine_.state(), admittance_controller::ExecutionState::Hold);
+  EXPECT_FALSE(core.stop_runtime_.active);
+}
+
+TEST(JtacCoreStopTest, start_stop_freezes_first_task_reason)
+{
+  JtacCore core;
+  prepare_running_core(core, {0.1, 0.2}, {0.3, -0.2});
+
+  admittance_controller::FaultDetail failure;
+  ASSERT_TRUE(core.start_controlled_stop(
+    GoalOutcome::Cancelled, StopReason::Cancel, nullptr, failure));
+  EXPECT_EQ(
+    core.state_machine_.state(), admittance_controller::ExecutionState::Stopping);
+  EXPECT_EQ(
+    core.state_machine_.phase(), admittance_controller::StopPhase::Requested);
+  ASSERT_TRUE(core.stop_runtime_.active);
+  EXPECT_EQ(core.stop_runtime_.stop_id, 1u);
+  EXPECT_EQ(core.stop_runtime_.outcome, GoalOutcome::Cancelled);
+  EXPECT_EQ(core.stop_runtime_.task_reason, StopReason::Cancel);
+
+  // 第二次请求（参数变化/超限等）不能重置正在进行的停止，更不能覆盖首次原因。
+  EXPECT_FALSE(core.start_controlled_stop(
+    GoalOutcome::Aborted, StopReason::ParameterChanged, nullptr, failure));
+  EXPECT_EQ(failure.reason, StopReason::ExecutionNotReady);
+  EXPECT_EQ(failure.status, admittance_controller::CheckStatus::NotReady);
+  EXPECT_EQ(core.stop_runtime_.stop_id, 1u);
+  EXPECT_EQ(core.stop_runtime_.outcome, GoalOutcome::Cancelled);
+  EXPECT_EQ(core.stop_runtime_.task_reason, StopReason::Cancel);
+  EXPECT_EQ(
+    core.state_machine_.state(), admittance_controller::ExecutionState::Stopping);
+}
+
+TEST(JtacCoreStopTest, start_without_capability_keeps_fault_semantics)
+{
+  JtacCore core;
+  prepare_running_core(core, {0.1, 0.2}, {0.3, -0.2});
+  // 历史速度失效：停止生成无法确定初速度。
+  core.command_history_.velocity_valid = false;
+
+  admittance_controller::FaultDetail failure;
+  EXPECT_FALSE(core.start_controlled_stop(
+    GoalOutcome::Cancelled, StopReason::Cancel, nullptr, failure));
+  EXPECT_EQ(failure.reason, StopReason::StopNotAvailable);
+  EXPECT_EQ(failure.status, admittance_controller::CheckStatus::NotReady);
+  EXPECT_EQ(core.state_machine_.state(), admittance_controller::ExecutionState::Fault);
+  EXPECT_EQ(core.state_machine_.phase(), admittance_controller::StopPhase::Failed);
+  EXPECT_FALSE(core.stop_runtime_.active);
+}
+
+TEST(JtacCoreStopTest, stop_profile_starts_from_last_written_history)
+{
+  JtacCore core;
+  prepare_running_core(core, {0.1, 0.2}, {0.3, -0.2});
+  admittance_controller::FaultDetail detail;
+  ASSERT_TRUE(core.start_controlled_stop(
+    GoalOutcome::Cancelled, StopReason::Cancel, nullptr, detail));
+  ASSERT_TRUE(core.start_stop_profile(detail));
+
+  EXPECT_EQ(core.stop_state_.stop_id, core.stop_runtime_.stop_id);
+  EXPECT_TRUE(core.stop_state_.active);
+  // 非零初速度：曲线尚未完成，终点要等最后一条停止命令写入后才锁存。
+  EXPECT_FALSE(core.stop_state_.complete);
+  EXPECT_FALSE(core.stop_runtime_.command_complete);
+  EXPECT_FALSE(core.stop_runtime_.endpoint_valid);
+  // 停止目标由最后写入的位置/速度与减速度决定：0.1 + 0.3²/2、0.2 - 0.2²/2。
+  ASSERT_EQ(core.stop_generator_.target().size(), 2u);
+  EXPECT_NEAR(core.stop_generator_.target()[0], 0.145, 1e-12);
+  EXPECT_NEAR(core.stop_generator_.target()[1], 0.18, 1e-12);
+}
+
+TEST(JtacCoreStopTest, zero_velocity_profile_completes_at_history_position)
+{
+  JtacCore core;
+  prepare_running_core(core, {0.4, -0.3});
+  admittance_controller::FaultDetail detail;
+  ASSERT_TRUE(core.start_controlled_stop(
+    GoalOutcome::Cancelled, StopReason::Cancel, nullptr, detail));
+  ASSERT_TRUE(core.start_stop_profile(detail));
+
+  // 初始速度为零：停止曲线已在起点完成，终点就是最后一条已写命令。
+  EXPECT_TRUE(core.stop_state_.complete);
+  EXPECT_TRUE(core.stop_runtime_.command_complete);
+  EXPECT_TRUE(core.stop_runtime_.endpoint_valid);
+  EXPECT_EQ(core.stop_endpoint_position_, (std::vector<double>{0.4, -0.3}));
 }
 
 TEST(JtacCoreAdmittanceTest, injected_runtime_is_owned_and_reset_for_hold)

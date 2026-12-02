@@ -312,18 +312,8 @@ protected:
   // 反馈未确认前绝不产生正常取消/完成结果；任一阶段失败进入 Fault。
   // 停止上下文与 StopRuntime 由 JtacCore 持有。
 
-  /// 停止可行性：减速度、命令历史与生成器缓冲必须同时可用。
-  bool stop_capability_available(
-    admittance_controller::FaultDetail & detail) const;
   /// 非实时读取 stop.* 参数并交给核心做唯一校验；失败保留旧快照。
   bool apply_ros_stop_parameters();
-  /// 进入 Stopping 并记录本次停止的任务结果；失败时状态机进入 Fault。
-  bool start_controlled_stop(
-    GoalOutcome outcome, admittance_controller::StopReason task_reason,
-    const admittance_controller::FaultDetail * task_detail,
-    admittance_controller::FaultDetail & failure_detail);
-  /// 从最后一条已写命令建立本次停止计划。
-  bool start_stop_profile(admittance_controller::FaultDetail & detail);
   /// 生成本周期停止候选到 stop_* 缓冲；不写命令、不提交状态。
   bool prepare_stop_candidate(
     double dt, admittance_controller::FaultDetail & detail);

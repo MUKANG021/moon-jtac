@@ -325,6 +325,22 @@ public:
   bool takeover_state_stationary() const;
   bool read_takeover_state(TakeoverStateSnapshot & snapshot);
 
+  // ===== 停止能力与启动 =====
+  /// 停止可行性：减速度、最后写入的命令历史与生成器缓冲必须同时可用。
+  /// 失败时只填 detail，不改变状态机或停止运行状态。
+  bool stop_capability_available(
+    admittance_controller::FaultDetail & detail) const;
+  /// 进入 Stopping 并记录本次停止的任务结果。
+  /// 只有 Running 才能启动一次新停止；失败时状态机进入 Fault，后续取消不能
+  /// 覆盖首次停止原因。
+  bool start_controlled_stop(
+    GoalOutcome outcome, admittance_controller::StopReason task_reason,
+    const admittance_controller::FaultDetail * task_detail,
+    admittance_controller::FaultDetail & failure_detail);
+  /// 从最后一次成功写入的命令历史建立本次停止计划。
+  /// 只建立计划并写初始状态，不推进正式停止状态、不写命令。
+  bool start_stop_profile(admittance_controller::FaultDetail & detail);
+
   // ===== 停止参数与运行期状态 =====
   void reset_stop_runtime();
   /// 解析并应用停止参数快照；失败时保持调用前的停止配置。

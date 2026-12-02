@@ -2377,144 +2377,6 @@ void MoonJtacController::return_to_hold()
   }
 }
 
-bool MoonJtacController::stop_capability_available(
-  admittance_controller::FaultDetail & detail) const
-{
-  detail = admittance_controller::FaultDetail{};
-  const size_t joint_count = joint_names_.size();
-  if (
-    !core_.stop_configured_ || core_.stop_deceleration_.size() != joint_count ||
-    core_.stop_position_margin_.size() != joint_count ||
-    core_.stop_lower_.size() != joint_count || core_.stop_upper_.size() != joint_count ||
-    core_.stop_velocity_tolerance_.size() != joint_count ||
-    core_.stop_position_tolerance_.size() != joint_count ||
-    core_.stop_following_error_.size() != joint_count)
-  {
-    detail.reason = admittance_controller::StopReason::StopNotAvailable;
-    detail.status = admittance_controller::CheckStatus::NotReady;
-    return false;
-  }
-  // 停止只能从“最近一次成功写入”的命令历史衔接；速度历史必须由位置差分得到，
-  // 不能用 last_commanded_ 中可能不一致的字段替代。
-  if (
-    !core_.command_baseline_ready_ || !core_.command_history_.valid ||
-    !core_.command_history_.velocity_valid ||
-    core_.command_history_.position.size() != joint_count ||
-    core_.command_history_.velocity.size() != joint_count)
-  {
-    detail.reason = admittance_controller::StopReason::StopNotAvailable;
-    detail.status = admittance_controller::CheckStatus::NotReady;
-    return false;
-  }
-  if (core_.stop_generator_.size() != joint_count)
-  {
-    detail.reason = admittance_controller::StopReason::StopNotAvailable;
-    detail.status = admittance_controller::CheckStatus::NotReady;
-    return false;
-  }
-  return true;
-}
-
-bool MoonJtacController::start_controlled_stop(
-  GoalOutcome outcome, admittance_controller::StopReason task_reason,
-  const admittance_controller::FaultDetail * task_detail,
-  admittance_controller::FaultDetail & failure_detail)
-{
-  failure_detail = admittance_controller::FaultDetail{};
-  if (core_.state_machine_.state() != admittance_controller::ExecutionState::Running)
-  {
-    failure_detail.reason = admittance_controller::StopReason::ExecutionNotReady;
-    failure_detail.status = admittance_controller::CheckStatus::NotReady;
-    return false;
-  }
-
-  admittance_controller::FaultDetail capability_detail;
-  const bool capable = stop_capability_available(capability_detail);
-  admittance_controller::TransitionConditions conditions;
-  conditions.stop_capable = capable;
-  conditions.reference_synced = true;
-  conditions.blocking_fault = false;
-  const auto transition = core_.state_machine_.handle(
-    admittance_controller::ExecutionEvent::StopRequested, conditions);
-  if (!capable || transition.next_state != admittance_controller::ExecutionState::Stopping)
-  {
-    // 不能把“没有停止能力”伪装成正常取消：状态机进入 Fault，由调用方结案。
-    failure_detail = capability_detail;
-    if (failure_detail.reason == admittance_controller::StopReason::None)
-    {
-      failure_detail.reason = admittance_controller::StopReason::StopNotAvailable;
-      failure_detail.status = admittance_controller::CheckStatus::NotReady;
-    }
-    return false;
-  }
-
-  // 本次停止的正式状态从零开始；停止原因只由首次请求决定，后续取消不覆盖。
-  core_.reset_stop_runtime();
-  core_.stop_runtime_.active = true;
-  core_.stop_runtime_.stop_id = core_.next_stop_id_++;
-  core_.stop_runtime_.outcome = outcome;
-  core_.stop_runtime_.task_reason = task_reason;
-  if (task_detail != nullptr)
-  {
-    core_.stop_runtime_.task_detail = *task_detail;
-    core_.stop_runtime_.task_detail_valid = true;
-  }
-  if (auto * context = core_.goal_ledger_.context(core_.current_goal_slot_); context != nullptr)
-  {
-    context->freeze_trajectory();
-    context->mark_waiting_stop_result();
-  }
-  return true;
-}
-
-bool MoonJtacController::start_stop_profile(
-  admittance_controller::FaultDetail & detail)
-{
-  detail = admittance_controller::FaultDetail{};
-  if (!stop_capability_available(detail))
-  {
-    return false;
-  }
-  const size_t joint_count = joint_names_.size();
-  admittance_controller::StopGeneratorInput input;
-  input.num_joints = joint_count;
-  input.position = core_.command_history_.position.data();
-  input.velocity = core_.command_history_.velocity.data();
-  input.lower = core_.stop_lower_.data();
-  input.upper = core_.stop_upper_.data();
-  input.deceleration = core_.stop_deceleration_.data();
-  input.position_margin = core_.stop_position_margin_.data();
-  input.acceleration_limit =
-    core_.limits_.max_acceleration.size() == joint_count
-    ? core_.limits_.max_acceleration.data()
-    : nullptr;
-  input.history_valid = core_.command_history_.valid;
-  input.velocity_valid = core_.command_history_.velocity_valid;
-
-  const auto result = core_.stop_generator_.start(input);
-  if (result != admittance_controller::StopGeneratorResult::Ok)
-  {
-    assign_stop_generator_failure(result, detail);
-    return false;
-  }
-  core_.stop_state_ = core_.stop_generator_.initial_state(core_.stop_runtime_.stop_id);
-  core_.stop_runtime_.command_complete = core_.stop_state_.complete;
-  core_.stop_runtime_.endpoint_valid = false;
-  core_.stop_runtime_.feedback_settled = false;
-  core_.stop_runtime_.confirm_count = 0;
-  core_.stop_runtime_.settle_elapsed = 0.0;
-  // 初始速度为零时停止曲线已经在起点完成：终点就是最后一条已写命令。
-  if (core_.stop_state_.complete)
-  {
-    core_.stop_runtime_.endpoint_valid = true;
-    core_.stop_runtime_.command_complete = true;
-    std::copy(
-      core_.command_history_.position.begin(), core_.command_history_.position.end(),
-      core_.stop_endpoint_position_.begin());
-  }
-  return true;
-}
-
 bool MoonJtacController::prepare_stop_candidate(
   double dt, admittance_controller::FaultDetail & detail)
 {
@@ -2543,7 +2405,7 @@ bool MoonJtacController::prepare_stop_candidate(
   if (core_.state_machine_.phase() == admittance_controller::StopPhase::Requested)
   {
     // 第一次停止只建立停止计划并推进一个周期；尚未写入，不提交正式状态。
-    if (!start_stop_profile(detail))
+    if (!core_.start_stop_profile(detail))
     {
       return false;
     }
@@ -4111,7 +3973,7 @@ controller_interface::return_type MoonJtacController::update(
     GoalOutcome outcome, admittance_controller::StopReason task_reason,
     const admittance_controller::FaultDetail * task_detail, TraceKind kind) {
       admittance_controller::FaultDetail failure_detail;
-      if (!start_controlled_stop(outcome, task_reason, task_detail, failure_detail))
+      if (!core_.start_controlled_stop(outcome, task_reason, task_detail, failure_detail))
       {
         pending_outcome = GoalOutcome::Aborted;
         pending_reason = task_reason;
@@ -4499,7 +4361,7 @@ controller_interface::return_type MoonJtacController::update(
       trace.check_value = detail.value;
       trace.check_limit = detail.limit;
       admittance_controller::FaultDetail stop_start_detail;
-      if (start_controlled_stop(
+      if (core_.start_controlled_stop(
             GoalOutcome::Aborted, detail.reason, &detail, stop_start_detail))
       {
         source = OutputSource::Stopping;
