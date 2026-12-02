@@ -112,6 +112,7 @@ target_link_libraries(moon_jtac_core_types PUBLIC
 # 依赖轨迹子模块与核心类型/账本，但不链接任何 ROS 目标。
 add_library(moon_jtac_core STATIC
   src/jtac_core.cpp
+  src/admittance_runtime_adapter.cpp
 )
 target_compile_features(moon_jtac_core PUBLIC cxx_std_17)
 set_target_properties(moon_jtac_core PROPERTIES POSITION_INDEPENDENT_CODE ON)
@@ -249,6 +250,13 @@ if(BUILD_TESTING)
     test/test_jtac_core_pure.cpp
   )
   target_link_libraries(test_moon_jtac_core_pure
+    moon_jtac_core)
+
+  # 纯导纳运行接入：适配器调用同一 AdmittanceRuntime，运动学由测试宿主提供。
+  ament_add_gmock(test_moon_jtac_admittance_runtime_adapter
+    test/test_admittance_runtime_adapter.cpp
+  )
+  target_link_libraries(test_moon_jtac_admittance_runtime_adapter
     moon_jtac_core)
 
   # ROS 配置适配层：生成参数对象到纯输入的映射。

@@ -35,7 +35,8 @@ add_library(jtac_portable_trajectory STATIC
   "${moon_source}/src/parameter_snapshot.cpp"
   "${moon_source}/src/feedback_snapshot.cpp"
   "${moon_source}/src/jtac_configuration.cpp"
-  "${moon_source}/src/cycle_clock.cpp")
+  "${moon_source}/src/cycle_clock.cpp"
+  "${moon_source}/src/admittance_runtime_adapter.cpp")
 target_compile_features(jtac_portable_trajectory PUBLIC cxx_std_17)
 target_include_directories(jtac_portable_trajectory PUBLIC
   "${admittance_source}/include"
@@ -93,4 +94,9 @@ if(BUILD_TESTING)
   target_link_libraries(test_jtac_core_pure PRIVATE
     jtac_portable_core GTest::gtest_main Threads::Threads)
   add_test(NAME jtac_core_pure COMMAND test_jtac_core_pure)
+  add_executable(test_admittance_runtime_adapter
+    "${moon_source}/test/test_admittance_runtime_adapter.cpp")
+  target_link_libraries(test_admittance_runtime_adapter PRIVATE
+    jtac_portable_trajectory GTest::gtest_main Threads::Threads)
+  add_test(NAME admittance_runtime_adapter COMMAND test_admittance_runtime_adapter)
 endif()

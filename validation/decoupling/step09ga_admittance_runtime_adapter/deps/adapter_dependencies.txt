@@ -1,0 +1,8 @@
+# 9.7a 纯导纳运行接入的依赖说明
+
+- 适配器只依赖纯 `AdmittanceRuntime`、`KinematicsModel` 和
+  `moon_jtac_controller/admittance_input.hpp`，不包含 ROS 头。
+- 源码加入纯 `moon_jtac_core` 与 standalone `jtac_portable_trajectory`
+  目标；没有新增 ROS 依赖或第三方库。
+- 运动学模型由宿主注入；测试使用测试宿主实现，不复制生产运动学。
+- 滤波/积分/限值/候选生成全部在 `AdmittanceRuntime` 内，适配器无算法副本。
