@@ -852,7 +852,11 @@ bool JtacCore::ingest_ft_freshness(
     detail.limit = ft_freshness_max_age_;
     return false;
   }
-  if (!sample.values_finite)
+  // 宿主提供的标志不能替代实际数值检查：复用输入结构时标志可能是陈旧值。
+  const bool actual_values_finite =
+    std::isfinite(sample.valid) && std::isfinite(sample.age) &&
+    std::isfinite(sample.sequence);
+  if (!sample.values_finite || !actual_values_finite)
   {
     detail.reason = admittance_controller::StopReason::FtInputInvalid;
     detail.status = admittance_controller::CheckStatus::NotReady;

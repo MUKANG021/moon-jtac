@@ -403,6 +403,74 @@ TEST(JtacCoreInputTest, ft_freshness_requires_hardware_evidence)
   EXPECT_FALSE(core.ingest_ft_freshness(non_finite, detail));
 }
 
+TEST(JtacCoreInputTest, ft_freshness_checks_actual_values_not_only_host_flag)
+{
+  JtacCore core;
+  ASSERT_TRUE(core.configure(make_configuration()).ok());
+
+  FtFreshnessSample good;
+  good.valid_present = true;
+  good.age_present = true;
+  good.sequence_present = true;
+  good.values_finite = true;
+  good.valid = 1.0;
+  good.age = 0.1;
+  good.sequence = 5.0;
+  good.freshness = FreshnessEvidence::Hardware;
+
+  const auto expect_rejected = [&core](const FtFreshnessSample & sample) {
+      admittance_controller::FaultDetail detail;
+      EXPECT_FALSE(core.ingest_ft_freshness(sample, detail));
+      EXPECT_EQ(detail.reason, StopReason::FtInputInvalid);
+      EXPECT_FALSE(core.ft_freshness_valid_);
+    };
+
+  const double non_finite_values[] = {
+    std::numeric_limits<double>::quiet_NaN(),
+    std::numeric_limits<double>::infinity(),
+    -std::numeric_limits<double>::infinity(),
+  };
+  for (const double value : non_finite_values)
+  {
+    // 宿主标志为 true 时，核心仍必须检查实际数值。
+    FtFreshnessSample sample = good;
+    sample.valid = value;
+    EXPECT_TRUE(sample.values_finite);
+    expect_rejected(sample);
+
+    sample = good;
+    sample.age = value;
+    expect_rejected(sample);
+
+    sample = good;
+    sample.sequence = value;
+    expect_rejected(sample);
+  }
+
+  // 数值合法但宿主明确声明无效时继续拒绝。
+  FtFreshnessSample flag_false = good;
+  flag_false.values_finite = false;
+  expect_rejected(flag_false);
+
+  // 原有年龄边界语义：0 与最大年龄接受，严格大于拒绝。
+  admittance_controller::FaultDetail detail;
+  FtFreshnessSample zero_age = good;
+  zero_age.age = 0.0;
+  EXPECT_TRUE(core.ingest_ft_freshness(zero_age, detail));
+  EXPECT_TRUE(core.ft_freshness_valid_);
+
+  FtFreshnessSample at_limit = good;
+  at_limit.age = core.ft_freshness_max_age_;
+  EXPECT_TRUE(core.ingest_ft_freshness(at_limit, detail));
+  EXPECT_TRUE(core.ft_freshness_valid_);
+
+  FtFreshnessSample past_limit = good;
+  past_limit.age = std::nextafter(
+    core.ft_freshness_max_age_, std::numeric_limits<double>::infinity());
+  EXPECT_FALSE(core.ingest_ft_freshness(past_limit, detail));
+  EXPECT_FALSE(core.ft_freshness_valid_);
+}
+
 TEST(JtacCoreStopTest, parameter_update_is_atomic_on_failure)
 {
   JtacCore core;

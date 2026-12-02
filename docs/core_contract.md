@@ -579,8 +579,11 @@ ROS `handle_goal/handle_accepted/handle_cancel` 只做消息转换、调用这�
 进入 `Configured/Active`，重新配置从明确的未配置状态开始。
 `read_joint_feedback`、`read_ft_freshness` 只由 ROS 封装取值并标记来源；
 `ingest_joint_feedback`、`ingest_ft_freshness` 在核心校验尺寸/有限性/新鲜度，
-并推进差分速度、实际速度来源与接管快照。关节状态接口当前没有硬件序列或
-接收时间证据，输入标记 `FreshnessEvidence::Unknown` 且不构造序列号；FT 的
+并推进差分速度、实际速度来源与接管快照。FT 入口除宿主的 `values_finite`
+标志外，核心还对 `valid/age/sequence` 实际值再做有限性检查，然后沿用原有
+valid/age/sequence 判断顺序与阈值；宿主标志不能替代数值检查。
+关节状态接口当前没有硬件序列或接收时间证据，输入标记
+`FreshnessEvidence::Unknown` 且不构造序列号；FT 的
 valid/age/sequence 接口存在时才标记 `Hardware`。`make_start_state`、
 `start_snapshot_matches`、`establish_hold_baseline`、`check_force_exit`、
 `apply_stop_parameters` 等纯决策也已迁入核心。
