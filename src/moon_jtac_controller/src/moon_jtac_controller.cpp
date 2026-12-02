@@ -39,6 +39,15 @@
 
 namespace moon_jtac_controller
 {
+controller_interface::return_type MoonJtacController::return_type_for(
+  CycleStatus status) noexcept
+{
+  // 纯状态只决定宿主返回码；OK/ERROR 之外的原因由 trace/诊断携带。
+  return cycle_status_ok(status) ?
+         controller_interface::return_type::OK :
+         controller_interface::return_type::ERROR;
+}
+
 namespace
 {
 const char * configuration_stage_name(ConfigurationStage stage)
@@ -4421,7 +4430,7 @@ controller_interface::return_type MoonJtacController::update(
 {
   if (!core_.configured())
   {
-    return controller_interface::return_type::ERROR;
+    return return_type_for(CycleStatus::NotConfigured);
   }
 
   // 周期耗时统计覆盖本函数所有返回路径；dt 仍是控制计算唯一使用的时间。
@@ -4468,7 +4477,7 @@ controller_interface::return_type MoonJtacController::update(
     trace.kind = TraceKind::PeriodAnomaly;
     trace.reason = static_cast<int32_t>(admittance_controller::StopReason::PeriodAnomaly);
     trace_buffer_.push(trace);
-    return controller_interface::return_type::ERROR;
+    return return_type_for(CycleStatus::InvalidPeriod);
   }
 
   read_joint_feedback(time.nanoseconds(), feedback_input_);
@@ -4491,7 +4500,7 @@ controller_interface::return_type MoonJtacController::update(
         admittance_controller::StopReason::StopNotAvailable, detail);
     }
     trace_buffer_.push(trace);
-    return controller_interface::return_type::ERROR;
+    return return_type_for(CycleStatus::FeedbackUnavailable);
   }
   const auto & feedback = core_.feedback_;
   trace.velocity_source = static_cast<uint8_t>(core_.velocity_source_);
@@ -4850,7 +4859,7 @@ controller_interface::return_type MoonJtacController::update(
       trace.reason = static_cast<int32_t>(
         admittance_controller::StopReason::ExecutionNotReady);
       trace_buffer_.push(trace);
-      return controller_interface::return_type::ERROR;
+      return return_type_for(CycleStatus::InternalStateMismatch);
     }
     const ParameterVersions goal_versions{
       goal_context->parameter_version,
@@ -4962,7 +4971,7 @@ controller_interface::return_type MoonJtacController::update(
       trace.reason = static_cast<int32_t>(
         admittance_controller::StopReason::InvalidInput);
       trace_buffer_.push(trace);
-      return controller_interface::return_type::ERROR;
+      return return_type_for(CycleStatus::InvalidBuffers);
     }
     trace.sampled = false;
     trace.nominal_source = 2;
@@ -5091,7 +5100,7 @@ controller_interface::return_type MoonJtacController::update(
     trace.reason = static_cast<int32_t>(
       admittance_controller::StopReason::InvalidInput);
     trace_buffer_.push(trace);
-    return controller_interface::return_type::ERROR;
+    return return_type_for(CycleStatus::InvalidBuffers);
   }
 
   // 停止生成或停止命令写入失败：记录停止失败原因并进入 Fault。
@@ -5246,7 +5255,7 @@ controller_interface::return_type MoonJtacController::update(
       trace.reason = static_cast<int32_t>(
         admittance_controller::StopReason::InvalidInput);
       trace_buffer_.push(trace);
-      return controller_interface::return_type::ERROR;
+      return return_type_for(CycleStatus::InvalidBuffers);
     }
     std::copy(base.begin(), base.end(), core_.command_positions_.begin());
     std::fill(core_.command_velocities_.begin(), core_.command_velocities_.end(), 0.0);
@@ -5291,7 +5300,7 @@ controller_interface::return_type MoonJtacController::update(
     }
     // 实时线程只提交诊断事件；非实时侧消费 trace 后再输出日志。
     trace_buffer_.push(trace);
-    return controller_interface::return_type::ERROR;
+    return return_type_for(CycleStatus::CommandWriteFailed);
   }
   trace.write_ok = true;
 
@@ -5568,7 +5577,7 @@ controller_interface::return_type MoonJtacController::update(
       ? last_commanded_.accelerations[0]
       : 0.0;
   trace_buffer_.push(trace);
-  return controller_interface::return_type::OK;
+  return return_type_for(CycleStatus::Ok);
 }
 
 }  // namespace moon_jtac_controller

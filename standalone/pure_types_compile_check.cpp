@@ -21,6 +21,7 @@
 #include "moon_jtac_controller/goal_ledger.hpp"
 #include "moon_jtac_controller/goal_management.hpp"
 #include "moon_jtac_controller/jtac_core.hpp"
+#include "moon_jtac_controller/types/cycle_interface.hpp"
 #include "moon_jtac_controller/types/trajectory_request.hpp"
 
 namespace
@@ -49,5 +50,21 @@ namespace
   runtime_input.input_sizes_valid = false;
   moon_jtac_controller::AdmittanceCycleInput cycle_input;
   cycle_input.measured_wrench.setZero();
+
+  // 纯周期接口：请求快照、借用输入视图、纯返回状态与命令输出。
+  moon_jtac_controller::PendingGoal pending_goal{0, 1, 2, 3};
+  moon_jtac_controller::PendingCancel pending_cancel{0, 1, 2, 3};
+  moon_jtac_controller::JointFeedbackView feedback_view;
+  feedback_view.positions = {command.position.data(), command.position.size()};
+  moon_jtac_controller::CycleInputSource * input_source = nullptr;
+  moon_jtac_controller::CycleOutput cycle_output;
+  cycle_output.command = command_view;
+  const auto status = moon_jtac_controller::CycleStatus::Ok;
+  static_cast<void>(pending_goal);
+  static_cast<void>(pending_cancel);
+  static_cast<void>(feedback_view);
+  static_cast<void>(input_source);
+  static_cast<void>(cycle_output);
+  static_cast<void>(status);
 }
 }  // namespace

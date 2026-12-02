@@ -29,6 +29,7 @@
 #include <vector>
 
 #include "moon_jtac_controller/jtac_core.hpp"
+#include "moon_jtac_controller/types/cycle_interface.hpp"
 #include "moon_jtac_controller/types/jtac_configuration.hpp"
 
 namespace moon_jtac_controller
@@ -963,6 +964,63 @@ TEST(JtacCoreConfigurationTest, inline_and_injected_admittance_modes)
     core.set_admittance_input(std::make_unique<FakeAdmittanceInput>());
     EXPECT_TRUE(core.configure(injected).ok());
   }
+}
+
+TEST(CycleInterfaceTest, pending_requests_are_pod_identity_snapshots)
+{
+  const PendingGoal goal{3, 11, 22, 33};
+  const PendingGoal goal_copy = goal;
+  EXPECT_EQ(goal_copy.slot, 3u);
+  EXPECT_EQ(goal_copy.goal_id, 11u);
+  EXPECT_EQ(goal_copy.execution_generation, 22u);
+  EXPECT_EQ(goal_copy.request_sequence, 33u);
+
+  const PendingCancel cancel{4, 44, 55, 66};
+  const PendingCancel cancel_copy = cancel;
+  EXPECT_EQ(cancel_copy.slot, 4u);
+  EXPECT_EQ(cancel_copy.goal_id, 44u);
+  EXPECT_EQ(cancel_copy.execution_generation, 55u);
+  EXPECT_EQ(cancel_copy.request_sequence, 66u);
+}
+
+TEST(CycleInterfaceTest, input_views_borrow_without_owning)
+{
+  const std::array<double, 2> positions{0.1, 0.2};
+  const std::array<double, 2> velocities{0.3, 0.4};
+  JointFeedbackView feedback;
+  feedback.positions = {positions.data(), positions.size()};
+  feedback.velocities = {velocities.data(), velocities.size()};
+  feedback.positions_available = true;
+  feedback.velocities_available = true;
+  EXPECT_EQ(feedback.positions.data, positions.data());
+  EXPECT_EQ(feedback.positions.size, positions.size());
+  EXPECT_EQ(feedback.velocities.data, velocities.data());
+  EXPECT_EQ(feedback.velocities.size, velocities.size());
+
+  WrenchView wrench;
+  wrench.raw_valid = true;
+  wrench.raw = {1.0, 2.0, 3.0, 4.0, 5.0, 6.0};
+  EXPECT_EQ(wrench.raw[0], 1.0);
+  EXPECT_EQ(wrench.raw[5], 6.0);
+
+  admittance_controller::JointCommand command;
+  command.position = {0.5, 0.6};
+  command.position_available = true;
+  CycleOutput output;
+  output.command = admittance_controller::view(command);
+  EXPECT_EQ(output.command.position.data, command.position.data());
+  EXPECT_EQ(output.command.joint_count(), 2u);
+}
+
+TEST(CycleInterfaceTest, cycle_status_keeps_ok_distinct)
+{
+  EXPECT_TRUE(cycle_status_ok(CycleStatus::Ok));
+  EXPECT_FALSE(cycle_status_ok(CycleStatus::NotConfigured));
+  EXPECT_FALSE(cycle_status_ok(CycleStatus::InvalidPeriod));
+  EXPECT_FALSE(cycle_status_ok(CycleStatus::FeedbackUnavailable));
+  EXPECT_FALSE(cycle_status_ok(CycleStatus::InternalStateMismatch));
+  EXPECT_FALSE(cycle_status_ok(CycleStatus::InvalidBuffers));
+  EXPECT_FALSE(cycle_status_ok(CycleStatus::CommandWriteFailed));
 }
 }  // namespace
 }  // namespace moon_jtac_controller

@@ -44,6 +44,7 @@
 #include "moon_jtac_controller/goal_ledger.hpp"
 #include "moon_jtac_controller/jtac_core.hpp"
 #include "moon_jtac_controller/moon_jtac_controller_parameters.hpp"
+#include "moon_jtac_controller/types/cycle_interface.hpp"
 #include "moon_jtac_controller/parameter_snapshot.hpp"
 #include "moon_jtac_controller/prepared_trajectory.hpp"
 #include "moon_jtac_controller/trajectory_sampler.hpp"
@@ -89,24 +90,11 @@ public:
   controller_interface::return_type update(
     const rclcpp::Time & time, const rclcpp::Duration & period) override;
 
+  /// 纯周期状态到 controller_interface 返回码的唯一映射。
+  static controller_interface::return_type return_type_for(
+    CycleStatus status) noexcept;
+
 protected:
-  struct PendingGoal
-  {
-    size_t slot = GoalLedger::kInvalidSlot;
-    uint64_t goal_id = 0;
-    uint64_t execution_generation = 0;
-    uint64_t request_sequence = 0;
-  };
-
-  /// 取消请求必须携带目标身份；实时侧只在身份与当前/待接管目标一致时处理。
-  struct PendingCancel
-  {
-    size_t slot = GoalLedger::kInvalidSlot;
-    uint64_t goal_id = 0;
-    uint64_t execution_generation = 0;
-    uint64_t request_sequence = 0;
-  };
-
   /// 实时周期访问目标槽位上下文期间的登记守卫。
   /// 本周期可能同时访问“已接管目标”和“待接管目标”两个槽位：两者都必须
   /// 在读取上下文之前登记，非实时回收才会等待本周期结束再回收。

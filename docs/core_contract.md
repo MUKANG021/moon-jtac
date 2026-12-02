@@ -925,3 +925,46 @@ wrapper: take_ready → receipt → ROS result → acknowledge(receipt) → core
   时序，必须作为单独设计变更记录，不能静默改语义。
 - 实机、MoveIt、配置包和真实 SDK 仍不在本仓库执行范围；完整核心无 ROS 的最终结论
   需要第 11、14 步的干净构建和安装消费者证据。
+
+---
+
+## 13. 第 9.2 步周期接口与数据所有权
+
+本节固定第 9 步拆分使用的纯周期边界，不改变现有控制行为。纯类型定义在
+`moon_jtac_controller/types/cycle_interface.hpp`，不包含 ROS 头。
+
+| 数据 | 所有者及有效期 |
+|---|---|
+| 关节反馈、FT 元数据、原始力 | 宿主读取；核心在本周期内借用或复制到预分配缓冲 |
+| 待执行目标、取消请求 | 宿主交接设施持有；核心消费纯请求快照 |
+| 参数版本 | 非实时更新；核心按固定边界读取 |
+| 候选、命令历史、停止状态 | 核心持有 |
+| 最终反馈、诊断事件 | 核心生成；ROS 非实时侧发送 |
+| GoalHandle、ROS 接口句柄 | ROS 封装持有 |
+
+### 13.1 输入读取时点
+
+- 关节反馈在周期入口读取一次，以 `JointFeedbackView` 借用；核心若要跨周期
+  保留，必须复制到配置期预分配的缓冲，不能保存 `BorrowedSpan` 或指针。
+- FT 有效性元数据、六维力和外部变换保留**按需读取**：只在原分支完成 FT
+  有效性检查后读取，不为了组装大输入包而提前读取；检查优先级和 fresh 的
+  含义保持不变。
+- 核心只能通过纯 `CycleInputSource` 读取输入，不能访问 ROS 传感器、TF 或
+  `controller_interface` 对象。适配器在调用点填充视图，视图只在本次读取/
+  本周期内有效。
+- 当前 `PendingGoal`/`PendingCancel` 已迁入纯头文件；ROS 层继续持有
+  `RealtimeBuffer` 作为交接设施，请求身份、代次和序号去重语义不变。
+
+### 13.2 纯返回状态
+
+`CycleStatus` 区分 `Ok`、`NotConfigured`、`InvalidPeriod`、
+`FeedbackUnavailable`、`InternalStateMismatch`、`InvalidBuffers` 和
+`CommandWriteFailed`。ROS 控制器通过 `return_type_for()` 唯一映射为
+`controller_interface::return_type::OK/ERROR`；非 `Ok` 不改变现有错误返回。
+
+### 13.3 输出与容器约束
+
+`CycleOutput` 复用现有 `JointCommandView` 和 `FaultDetail`：命令缓冲区由核心
+持有，视图只在同步写入调用期间有效；ROS 命令出口不得保存视图。纯周期类型
+均为可平凡复制（trivially copyable）的定长/POD 数据，周期内不创建字符串、
+不调整容器大小。

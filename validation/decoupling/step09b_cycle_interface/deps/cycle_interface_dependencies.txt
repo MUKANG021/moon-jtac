@@ -1,0 +1,13 @@
+# 9.2 纯周期接口的依赖说明
+
+- 新头文件 `types/cycle_interface.hpp` 只包含标准库、`admittance_controller`
+  的纯故障类型/命令视图和项目内纯类型；不包含 ROS、`rclcpp`、
+  `controller_interface`、消息或 TF 头。
+- 已加入 `standalone/pure_types_compile_check.cpp`，在无 ROS 包含路径的普通
+  CMake 构建中编译；若误引入 ROS 头会直接失败。
+- `PendingGoal`/`PendingCancel` 仅是原控制器内嵌结构的原样迁移；ROS 的
+  `RealtimeBuffer` 与线程交接设施未改变。
+- `CycleStatus` 是纯枚举；ROS 映射 `return_type_for()` 位于控制器实现，
+  不进入纯头。
+- `CycleInputSource` 只声明纯读取接口，未新增实现、线程、锁或内存分配。
+- 编译/链接依赖较 9.1 未变化；没有新增 CMake 目标、源文件或第三方库。

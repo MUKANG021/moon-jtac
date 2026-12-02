@@ -298,6 +298,9 @@ std::shared_ptr<FollowJointTrajectory::Goal> make_valid_goal()
 class TestableMoonJtacController : public moon_jtac_controller::MoonJtacController
 {
 public:
+  using PendingGoal = moon_jtac_controller::PendingGoal;
+  using PendingCancel = moon_jtac_controller::PendingCancel;
+
   bool use_fake_admittance = false;
   FakeAdmittanceInput * fake_admittance = nullptr;
 
@@ -1767,6 +1770,58 @@ TEST(PluginLoad, loads_moon_jtac_controller)
     "controller_interface", "controller_interface::ControllerInterface");
   auto instance = loader.createSharedInstance("moon_jtac_controller/MoonJtacController");
   ASSERT_NE(instance, nullptr);
+}
+
+TEST(MoonJtacControllerTest, cycle_status_maps_to_controller_return_type)
+{
+  using moon_jtac_controller::CycleStatus;
+  EXPECT_EQ(
+    moon_jtac_controller::MoonJtacController::return_type_for(CycleStatus::Ok),
+    controller_interface::return_type::OK);
+  for (const CycleStatus status : {
+      CycleStatus::NotConfigured, CycleStatus::InvalidPeriod,
+      CycleStatus::FeedbackUnavailable, CycleStatus::InternalStateMismatch,
+      CycleStatus::InvalidBuffers, CycleStatus::CommandWriteFailed})
+  {
+    EXPECT_EQ(
+      moon_jtac_controller::MoonJtacController::return_type_for(status),
+      controller_interface::return_type::ERROR);
+  }
+}
+
+TEST(MoonJtacControllerTest, cycle_interface_values_do_not_allocate)
+{
+  const std::array<double, 2> positions{0.1, 0.2};
+  const std::array<double, 2> velocities{0.0, 0.0};
+  const size_t before = g_allocations.load(std::memory_order_relaxed);
+  g_count_allocations = true;
+
+  moon_jtac_controller::PendingGoal goal{0, 1, 2, 3};
+  moon_jtac_controller::PendingCancel cancel{0, 1, 2, 3};
+  moon_jtac_controller::JointFeedbackView feedback;
+  feedback.positions = {positions.data(), positions.size()};
+  feedback.velocities = {velocities.data(), velocities.size()};
+  moon_jtac_controller::FtMetadataView metadata;
+  metadata.valid = 1.0;
+  moon_jtac_controller::WrenchView wrench;
+  wrench.raw = {1.0, 2.0, 3.0, 4.0, 5.0, 6.0};
+  moon_jtac_controller::TransformView transform;
+  transform.required = true;
+  moon_jtac_controller::CycleOutput output;
+  output.fault.reason = admittance_controller::StopReason::None;
+  const auto status = moon_jtac_controller::CycleStatus::Ok;
+
+  g_count_allocations = false;
+  EXPECT_EQ(g_allocations.load(std::memory_order_relaxed), before);
+  EXPECT_EQ(feedback.positions.data, positions.data());
+  EXPECT_EQ(feedback.positions.size, positions.size());
+  EXPECT_TRUE(moon_jtac_controller::cycle_status_ok(status));
+  static_cast<void>(goal);
+  static_cast<void>(cancel);
+  static_cast<void>(metadata);
+  static_cast<void>(wrench);
+  static_cast<void>(transform);
+  static_cast<void>(output);
 }
 
 TEST(MoonJtacControllerTest, activate_holds_without_goal_and_exports_no_references)
