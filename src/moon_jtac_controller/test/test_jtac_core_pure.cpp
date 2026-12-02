@@ -673,6 +673,107 @@ TEST(JtacCoreStopTest, zero_velocity_profile_completes_at_history_position)
   EXPECT_EQ(core.stop_endpoint_position_, (std::vector<double>{0.4, -0.3}));
 }
 
+TEST(JtacCoreStopTest, stop_candidate_is_continuous_from_history)
+{
+  JtacCore core;
+  prepare_running_core(core, {0.1, 0.2}, {0.3, -0.2});
+  admittance_controller::FaultDetail detail;
+  ASSERT_TRUE(core.start_controlled_stop(
+    GoalOutcome::Cancelled, StopReason::Cancel, nullptr, detail));
+  ASSERT_TRUE(core.prepare_stop_candidate(0.01, detail));
+
+  // 第一次停止候选：v_next = v - b*dt（b=1），q_next = q + v_next*dt。
+  // 位置/速度都从最后写入的历史连续衰减，不得回跳。
+  EXPECT_NEAR(core.stop_velocities_[0], 0.29, 1e-12);
+  EXPECT_NEAR(core.stop_velocities_[1], -0.19, 1e-12);
+  EXPECT_NEAR(core.stop_positions_[0], 0.1 + 0.29 * 0.01, 1e-12);
+  EXPECT_NEAR(core.stop_positions_[1], 0.2 - 0.19 * 0.01, 1e-12);
+  EXPECT_NEAR(core.stop_accelerations_[0], -1.0, 1e-12);
+  EXPECT_NEAR(core.stop_accelerations_[1], 1.0, 1e-12);
+  EXPECT_LT(core.stop_positions_[0], 0.1 + 0.3 * 0.01);
+  EXPECT_TRUE(core.stop_candidate_ready_);
+  EXPECT_FALSE(core.stop_candidate_complete_);
+  // 生成候选不等于提交：正式停止状态仍停在起点。
+  EXPECT_DOUBLE_EQ(core.stop_state_.elapsed_time, 0.0);
+  EXPECT_FALSE(core.stop_state_.complete);
+}
+
+TEST(JtacCoreStopTest, repeated_stop_candidates_do_not_advance_formal_state)
+{
+  JtacCore core;
+  prepare_running_core(core, {0.1, 0.2}, {0.3, -0.2});
+  admittance_controller::FaultDetail detail;
+  ASSERT_TRUE(core.start_controlled_stop(
+    GoalOutcome::Cancelled, StopReason::Cancel, nullptr, detail));
+  ASSERT_TRUE(core.prepare_stop_candidate(0.01, detail));
+  const std::vector<double> first_positions = core.stop_positions_;
+  const std::vector<double> first_velocities = core.stop_velocities_;
+  const admittance_controller::StopState first_formal_state = core.stop_state_;
+
+  // 未提交时再次生成：候选可重复计算，但正式停止状态不得前进。
+  ASSERT_TRUE(core.prepare_stop_candidate(0.01, detail));
+  EXPECT_EQ(core.stop_positions_, first_positions);
+  EXPECT_EQ(core.stop_velocities_, first_velocities);
+  EXPECT_EQ(core.stop_state_.elapsed_time, first_formal_state.elapsed_time);
+  EXPECT_EQ(core.stop_state_.complete, first_formal_state.complete);
+
+  // 即使阶段被外部推进到 Generated，候选生成仍只读正式状态、不写回。
+  admittance_controller::TransitionConditions conditions;
+  conditions.stop_capable = true;
+  conditions.reference_synced = true;
+  conditions.blocking_fault = false;
+  core.state_machine_.handle(
+    admittance_controller::ExecutionEvent::StopCommandReady, conditions);
+  ASSERT_EQ(
+    core.state_machine_.phase(), admittance_controller::StopPhase::Generated);
+  ASSERT_TRUE(core.prepare_stop_candidate(0.01, detail));
+  EXPECT_EQ(core.stop_positions_, first_positions);
+  EXPECT_DOUBLE_EQ(core.stop_state_.elapsed_time, 0.0);
+}
+
+TEST(JtacCoreStopTest, stop_candidate_failures_keep_original_reason_mapping)
+{
+  {
+    JtacCore core;
+    prepare_running_core(core, {0.1, 0.2}, {0.3, -0.2});
+    admittance_controller::FaultDetail detail;
+    ASSERT_TRUE(core.start_controlled_stop(
+      GoalOutcome::Cancelled, StopReason::Cancel, nullptr, detail));
+    core.stop_positions_.clear();  // 候选输出缓冲失效
+    EXPECT_FALSE(core.prepare_stop_candidate(0.01, detail));
+    EXPECT_EQ(detail.reason, StopReason::StopNotAvailable);
+    EXPECT_EQ(detail.status, admittance_controller::CheckStatus::NotReady);
+    EXPECT_FALSE(core.stop_candidate_ready_);
+    EXPECT_FALSE(core.stop_candidate_complete_);
+  }
+  {
+    JtacCore core;
+    prepare_running_core(core, {0.1, 0.2}, {0.3, -0.2});
+    admittance_controller::FaultDetail detail;
+    ASSERT_TRUE(core.start_controlled_stop(
+      GoalOutcome::Cancelled, StopReason::Cancel, nullptr, detail));
+    core.stop_lower_[0] = 1.0;  // 停止目标超出位置边界
+    EXPECT_FALSE(core.prepare_stop_candidate(0.01, detail));
+    EXPECT_EQ(detail.reason, StopReason::BrakeInfeasible);
+    EXPECT_EQ(
+      detail.status, admittance_controller::CheckStatus::ConstraintViolation);
+    EXPECT_EQ(
+      detail.constraint, admittance_controller::ConstraintType::CommandPosition);
+    EXPECT_FALSE(core.stop_candidate_ready_);
+  }
+  {
+    JtacCore core;
+    prepare_running_core(core, {0.1, 0.2}, {0.3, -0.2});
+    admittance_controller::FaultDetail detail;
+    ASSERT_TRUE(core.start_controlled_stop(
+      GoalOutcome::Cancelled, StopReason::Cancel, nullptr, detail));
+    EXPECT_FALSE(core.prepare_stop_candidate(0.0, detail));
+    EXPECT_EQ(detail.reason, StopReason::NumericalFailure);
+    EXPECT_EQ(detail.status, admittance_controller::CheckStatus::InputError);
+    EXPECT_FALSE(core.stop_candidate_ready_);
+  }
+}
+
 TEST(JtacCoreAdmittanceTest, injected_runtime_is_owned_and_reset_for_hold)
 {
   JtacCore core;

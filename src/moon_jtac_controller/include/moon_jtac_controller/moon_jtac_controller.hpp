@@ -314,9 +314,6 @@ protected:
 
   /// 非实时读取 stop.* 参数并交给核心做唯一校验；失败保留旧快照。
   bool apply_ros_stop_parameters();
-  /// 生成本周期停止候选到 stop_* 缓冲；不写命令、不提交状态。
-  bool prepare_stop_candidate(
-    double dt, admittance_controller::FaultDetail & detail);
   /// 停止命令写入成功后提交停止状态与终点；失败不改变正式状态。
   bool commit_stop_candidate();
   /// 用实际反馈确认停止：速度、终点位置与停止跟随误差连续满足。

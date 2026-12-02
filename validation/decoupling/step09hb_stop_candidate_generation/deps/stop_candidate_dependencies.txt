@@ -1,0 +1,8 @@
+# 9.8b 停止候选生成的依赖说明
+
+- `JtacCore::prepare_stop_candidate()` 只使用核心已持有的 `StopGenerator`、
+  正式 `StopState`、命令历史、停止参数数组和预分配 `stop_*` 缓冲。
+- 首次生成调用核心 `start_stop_profile()` 建立计划；后续生成只读正式
+  `StopState`，候选写入核心缓冲，不写命令、不提交状态。
+- 失败映射唯一保留在核心；ROS 层不再持有停止生成器逻辑或消息转换副本。
+- 未新增 CMake 目标、ROS 消息类型、第三方库或实时分配。

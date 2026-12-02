@@ -2456,6 +2456,84 @@ bool JtacCore::start_stop_profile(admittance_controller::FaultDetail & detail)
   return true;
 }
 
+bool JtacCore::prepare_stop_candidate(
+  double dt, admittance_controller::FaultDetail & detail)
+{
+  detail = admittance_controller::FaultDetail{};
+  stop_candidate_ready_ = false;
+  stop_candidate_complete_ = false;
+  if (!stop_runtime_.active)
+  {
+    detail.reason = admittance_controller::StopReason::StopNotAvailable;
+    detail.status = admittance_controller::CheckStatus::NotReady;
+    return false;
+  }
+  const size_t joint_count = joint_names_.size();
+  if (
+    stop_positions_.size() != joint_count ||
+    stop_velocities_.size() != joint_count ||
+    stop_accelerations_.size() != joint_count ||
+    stop_target_position_.size() != joint_count)
+  {
+    detail.reason = admittance_controller::StopReason::StopNotAvailable;
+    detail.status = admittance_controller::CheckStatus::NotReady;
+    return false;
+  }
+
+  admittance_controller::StopState step_state;
+  if (state_machine_.phase() == admittance_controller::StopPhase::Requested)
+  {
+    // 第一次停止只建立停止计划并推进一个周期；尚未写入，不提交正式状态。
+    if (!start_stop_profile(detail))
+    {
+      return false;
+    }
+    step_state = stop_state_;
+  }
+  else
+  {
+    if (
+      !stop_state_.active || stop_state_.stop_id != stop_runtime_.stop_id)
+    {
+      detail.reason = admittance_controller::StopReason::StopNotAvailable;
+      detail.status = admittance_controller::CheckStatus::NotReady;
+      return false;
+    }
+    step_state = stop_state_;
+  }
+
+  admittance_controller::StopGeneratorInput input;
+  input.num_joints = joint_count;
+  input.position = command_history_.position.data();
+  input.velocity = command_history_.velocity.data();
+  input.lower = stop_lower_.data();
+  input.upper = stop_upper_.data();
+  input.deceleration = stop_deceleration_.data();
+  input.position_margin = stop_position_margin_.data();
+  input.acceleration_limit =
+    limits_.max_acceleration.size() == joint_count
+    ? limits_.max_acceleration.data()
+    : nullptr;
+  input.history_valid = command_history_.valid;
+  input.velocity_valid = command_history_.velocity_valid;
+
+  admittance_controller::StopGeneratorOutput output;
+  output.position = stop_positions_.data();
+  output.velocity = stop_velocities_.data();
+  output.acceleration = stop_accelerations_.data();
+  output.target_position = stop_target_position_.data();
+  const auto result = stop_generator_.step(step_state, input, dt, output);
+  if (result != admittance_controller::StopGeneratorResult::Ok)
+  {
+    assign_stop_generator_failure(result, detail);
+    return false;
+  }
+  stop_candidate_state_ = output.next_state;
+  stop_candidate_complete_ = output.profile_complete;
+  stop_candidate_ready_ = true;
+  return true;
+}
+
 void JtacCore::capture_parameter_versions(GoalContext & context) const
 {
   context.parameter_version =

@@ -100,35 +100,6 @@ bool all_finite(const std::vector<double> & values)
     values.begin(), values.end(), [](double value) { return std::isfinite(value); });
 }
 
-void assign_stop_generator_failure(
-  admittance_controller::StopGeneratorResult result,
-  admittance_controller::FaultDetail & detail)
-{
-  detail = admittance_controller::FaultDetail{};
-  switch (result)
-  {
-    case admittance_controller::StopGeneratorResult::NotConfigured:
-    case admittance_controller::StopGeneratorResult::HistoryUnavailable:
-      detail.reason = admittance_controller::StopReason::StopNotAvailable;
-      detail.status = admittance_controller::CheckStatus::NotReady;
-      break;
-    case admittance_controller::StopGeneratorResult::TargetOutOfBounds:
-      detail.reason = admittance_controller::StopReason::BrakeInfeasible;
-      detail.status = admittance_controller::CheckStatus::ConstraintViolation;
-      detail.constraint = admittance_controller::ConstraintType::CommandPosition;
-      break;
-    case admittance_controller::StopGeneratorResult::InvalidInput:
-      detail.reason = admittance_controller::StopReason::NumericalFailure;
-      detail.status = admittance_controller::CheckStatus::InputError;
-      break;
-    case admittance_controller::StopGeneratorResult::Ok:
-    default:
-      detail.reason = admittance_controller::StopReason::None;
-      detail.status = admittance_controller::CheckStatus::Pass;
-      break;
-  }
-}
-
 std::string json_escape_text(const std::string & value)
 {
   std::string result;
@@ -2377,84 +2348,6 @@ void MoonJtacController::return_to_hold()
   }
 }
 
-bool MoonJtacController::prepare_stop_candidate(
-  double dt, admittance_controller::FaultDetail & detail)
-{
-  detail = admittance_controller::FaultDetail{};
-  core_.stop_candidate_ready_ = false;
-  core_.stop_candidate_complete_ = false;
-  if (!core_.stop_runtime_.active)
-  {
-    detail.reason = admittance_controller::StopReason::StopNotAvailable;
-    detail.status = admittance_controller::CheckStatus::NotReady;
-    return false;
-  }
-  const size_t joint_count = joint_names_.size();
-  if (
-    core_.stop_positions_.size() != joint_count ||
-    core_.stop_velocities_.size() != joint_count ||
-    core_.stop_accelerations_.size() != joint_count ||
-    core_.stop_target_position_.size() != joint_count)
-  {
-    detail.reason = admittance_controller::StopReason::StopNotAvailable;
-    detail.status = admittance_controller::CheckStatus::NotReady;
-    return false;
-  }
-
-  admittance_controller::StopState step_state;
-  if (core_.state_machine_.phase() == admittance_controller::StopPhase::Requested)
-  {
-    // 第一次停止只建立停止计划并推进一个周期；尚未写入，不提交正式状态。
-    if (!core_.start_stop_profile(detail))
-    {
-      return false;
-    }
-    step_state = core_.stop_state_;
-  }
-  else
-  {
-    if (
-      !core_.stop_state_.active || core_.stop_state_.stop_id != core_.stop_runtime_.stop_id)
-    {
-      detail.reason = admittance_controller::StopReason::StopNotAvailable;
-      detail.status = admittance_controller::CheckStatus::NotReady;
-      return false;
-    }
-    step_state = core_.stop_state_;
-  }
-
-  admittance_controller::StopGeneratorInput input;
-  input.num_joints = joint_count;
-  input.position = core_.command_history_.position.data();
-  input.velocity = core_.command_history_.velocity.data();
-  input.lower = core_.stop_lower_.data();
-  input.upper = core_.stop_upper_.data();
-  input.deceleration = core_.stop_deceleration_.data();
-  input.position_margin = core_.stop_position_margin_.data();
-  input.acceleration_limit =
-    core_.limits_.max_acceleration.size() == joint_count
-    ? core_.limits_.max_acceleration.data()
-    : nullptr;
-  input.history_valid = core_.command_history_.valid;
-  input.velocity_valid = core_.command_history_.velocity_valid;
-
-  admittance_controller::StopGeneratorOutput output;
-  output.position = core_.stop_positions_.data();
-  output.velocity = core_.stop_velocities_.data();
-  output.acceleration = core_.stop_accelerations_.data();
-  output.target_position = core_.stop_target_position_.data();
-  const auto result = core_.stop_generator_.step(step_state, input, dt, output);
-  if (result != admittance_controller::StopGeneratorResult::Ok)
-  {
-    assign_stop_generator_failure(result, detail);
-    return false;
-  }
-  core_.stop_candidate_state_ = output.next_state;
-  core_.stop_candidate_complete_ = output.profile_complete;
-  core_.stop_candidate_ready_ = true;
-  return true;
-}
-
 bool MoonJtacController::commit_stop_candidate()
 {
   if (!core_.stop_candidate_ready_)
@@ -4393,7 +4286,7 @@ controller_interface::return_type MoonJtacController::update(
     // 诊断事件也必须沿用最初的停止原因，不能退回默认类别。
     stop_trace_kind = core_.stop_runtime_.trace_kind;
     admittance_controller::FaultDetail stop_detail;
-    if (!prepare_stop_candidate(dt, stop_detail))
+    if (!core_.prepare_stop_candidate(dt, stop_detail))
     {
       enter_fault_for_stop(
         stop_detail.reason, stop_detail, core_.stop_runtime_.task_reason);

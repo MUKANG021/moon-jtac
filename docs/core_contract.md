@@ -1058,3 +1058,17 @@ wrapper: take_ready → receipt → ROS result → acknowledge(receipt) → core
   一条已写命令。该入口不推进正式停止状态、不生成命令。
 - 停止参数在目标活动期间由 ROS 参数边界延迟应用；目标捕获的
   `stop_parameter_version` 与执行期版本一致，停止数组来自同一快照。
+
+### 13.10 停止候选生成
+
+- `JtacCore::prepare_stop_candidate()` 在 `StopRuntime` 激活且 `stop_*` 缓冲
+  尺寸正确时，用最后成功写入的命令历史、停止参数和减速度调用唯一一份
+  `StopGenerator::step()`。
+- 首次生成（阶段 `Requested`）先调用 `start_stop_profile()` 建立计划；后续
+  生成只读正式 `StopState`。候选写入核心 `stop_positions_`/`stop_velocities_`/
+  `stop_accelerations_`/`stop_target_position_` 与候选状态字段。
+- 生成不写命令、不提交正式 `stop_state_`；连续生成而 `commit_stop_candidate()`
+  未调用时正式停止状态不推进。
+- 失败映射唯一保留在核心：缓冲不可用 → `StopNotAvailable`/`NotReady`；
+  目标越界 → `BrakeInfeasible`/`ConstraintViolation`；非法周期 → 
+  `NumericalFailure`/`InputError`。`update()` 仍按原路径进入故障结案。

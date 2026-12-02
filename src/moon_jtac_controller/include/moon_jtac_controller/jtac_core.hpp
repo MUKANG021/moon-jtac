@@ -340,6 +340,10 @@ public:
   /// 从最后一次成功写入的命令历史建立本次停止计划。
   /// 只建立计划并写初始状态，不推进正式停止状态、不写命令。
   bool start_stop_profile(admittance_controller::FaultDetail & detail);
+  /// 生成本周期停止候选到核心 `stop_*` 缓冲。
+  /// 只读正式停止状态并写候选状态/缓冲；不写命令、不提交正式状态。
+  bool prepare_stop_candidate(
+    double dt, admittance_controller::FaultDetail & detail);
 
   // ===== 停止参数与运行期状态 =====
   void reset_stop_runtime();

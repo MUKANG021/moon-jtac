@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites tests="1" failures="0" disabled="0" errors="0" time="0.023" timestamp="2026-12-03T00:23:14" name="AllTests">
+  <testsuite name="TestLoadAdmittanceController" tests="1" failures="0" disabled="0" errors="0" time="0.023" timestamp="2026-12-03T00:23:14">
+    <testcase name="load_controller" status="run" result="completed" time="0.023" timestamp="2026-12-03T00:23:14" classname="admittance_controller.TestLoadAdmittanceController" />
+  </testsuite>
+</testsuites>
