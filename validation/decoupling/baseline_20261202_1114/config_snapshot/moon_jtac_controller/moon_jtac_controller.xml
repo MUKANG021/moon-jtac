@@ -1,0 +1,10 @@
+<library path="moon_jtac_controller">
+  <class name="moon_jtac_controller/MoonJtacController"
+         type="moon_jtac_controller::MoonJtacController"
+         base_class_type="controller_interface::ControllerInterface">
+    <description>
+      Independent JTAC controller with a FollowJointTrajectory action interface.
+      It does not export chained reference interfaces.
+    </description>
+  </class>
+</library>

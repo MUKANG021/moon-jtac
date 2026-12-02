@@ -1,0 +1,35 @@
+date: 2026-12-02T11:15:39+08:00
+host: Linux mk021 6.8.0-138-generic #138~22.04.1-Ubuntu SMP PREEMPT_DYNAMIC Fri Aug  7 13:43:15 UTC  x86_64 x86_64 x86_64 GNU/Linux
+cwd: /home/swh/lanyue/jtac
+branch: codex/jtac-core-decoupling
+commit: 346f3ee660b438af520374751a4231213f2c8232
+commit_subject: Record independent ROS and portable validation baseline
+src_tree: fb735ffe7dd4ef21c09d73198b4d576ea3d090d0
+moon_tree: afb615ec0feecbb4a26ff1b40d126eef62c8324a
+admittance_tree: 5e974c50cae263fa2fa4cce625f2f295991b8190
+
+--- toolchain ---
+cmake version 3.22.1
+g++ (Ubuntu 11.4.0-1ubuntu1~22.04.3) 11.4.0
+Python 3.10.12
+
+--- packages ---
+ros-humble-rclcpp                             16.0.21-1jammy.20260907.213403
+ros-humble-controller-interface               2.54.3-1jammy.20261005.212803
+ros-humble-controller-manager                 2.54.3-1jammy.20261005.213325
+ros-humble-kinematics-interface               0.4.2-1jammy.20260908.011512
+ros-humble-kinematics-interface-kdl           0.4.2-1jammy.20261005.212756
+ros-humble-realtime-tools                     2.15.1-1jammy.20260907.224545
+ros-humble-generate-parameter-library         0.7.7-1jammy.20261005.211941
+ros-humble-joint-trajectory-controller        2.54.1-1jammy.20261005.215624
+ros-humble-hardware-interface                 2.54.3-1jammy.20261005.211947
+ros-humble-ros2-control-test-assets           2.54.3-1jammy.20261005.211102
+libeigen3-dev                                 3.4.0-2ubuntu2
+libgtest-dev                                  1.11.0-3
+libgmock-dev                                  (not installed)
+cmake                                         3.22.1-1ubuntu1.22.04.2
+g++                                           4:11.2.0-1ubuntu1
+python3                                       3.10.6-1~22.04.1
+
+--- ros ---
+ROS_DISTRO=humble (0.10.0)

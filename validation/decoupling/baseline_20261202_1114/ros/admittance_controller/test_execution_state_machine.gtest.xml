@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites tests="9" failures="0" disabled="0" errors="0" time="0" timestamp="2026-12-02T11:16:40" name="AllTests">
+  <testsuite name="ExecutionStateMachineTest" tests="9" failures="0" disabled="0" errors="0" time="0" timestamp="2026-12-02T11:16:40">
+    <testcase name="baseline_moves_to_hold_only_when_ready" status="run" result="completed" time="0" timestamp="2026-12-02T11:16:40" classname="admittance_controller.ExecutionStateMachineTest" />
+    <testcase name="start_from_hold_requires_sync_and_no_blocking_fault" status="run" result="completed" time="0" timestamp="2026-12-02T11:16:40" classname="admittance_controller.ExecutionStateMachineTest" />
+    <testcase name="duplicate_stop_does_not_reset_profile_or_phase" status="run" result="completed" time="0" timestamp="2026-12-02T11:16:40" classname="admittance_controller.ExecutionStateMachineTest" />
+    <testcase name="start_and_recover_while_stopping_are_rejected" status="run" result="completed" time="0" timestamp="2026-12-02T11:16:40" classname="admittance_controller.ExecutionStateMachineTest" />
+    <testcase name="stop_failure_escalates_from_running_and_stopping" status="run" result="completed" time="0" timestamp="2026-12-02T11:16:40" classname="admittance_controller.ExecutionStateMachineTest" />
+    <testcase name="confirmed_stop_enters_hold_and_does_not_auto_start" status="run" result="completed" time="0" timestamp="2026-12-02T11:16:40" classname="admittance_controller.ExecutionStateMachineTest" />
+    <testcase name="recovery_from_fault_requires_explicit_ready_conditions" status="run" result="completed" time="0" timestamp="2026-12-02T11:16:40" classname="admittance_controller.ExecutionStateMachineTest" />
+    <testcase name="stop_without_capability_goes_to_fault" status="run" result="completed" time="0" timestamp="2026-12-02T11:16:40" classname="admittance_controller.ExecutionStateMachineTest" />
+    <testcase name="lifecycle_reset_returns_to_uninitialized" status="run" result="completed" time="0" timestamp="2026-12-02T11:16:40" classname="admittance_controller.ExecutionStateMachineTest" />
+  </testsuite>
+</testsuites>

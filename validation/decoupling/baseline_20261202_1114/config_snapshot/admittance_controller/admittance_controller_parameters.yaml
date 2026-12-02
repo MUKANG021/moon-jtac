@@ -1,0 +1,425 @@
+admittance_controller:
+  joints: {
+    type: string_array,
+    description: "Specifies which joints will be used by the controller. ",
+    read_only: true
+  }
+  command_joints: {
+    type: string_array,
+    default_value: [],
+    description: "(optional) Specifies the joints for writing into another controllers reference. This parameter is only relevant when chaining the output of this controller to the input of another controller.",
+    read_only: true
+  }
+  command_interfaces:
+    {
+      type: string_array,
+      description: "Specifies which command interfaces the controller will claim.",
+      read_only: true
+    }
+
+  state_interfaces:
+    {
+      type: string_array,
+      description: "Specifies which state interfaces the controller will claim.",
+      read_only: true
+    }
+
+  chainable_command_interfaces:
+    {
+      type: string_array,
+      default_value: ["position", "velocity"],
+      description: "Specifies which reference interfaces the controller will export. Supported values are position, velocity and acceleration; acceleration is only used to make reference acceleration trustworthy.",
+      read_only: true
+    }
+
+  kinematics:
+    plugin_name: {
+      type: string,
+      description: "Specifies the name of the kinematics plugin to load."
+    }
+    plugin_package: {
+      type: string,
+      description: "Specifies the package name that contains the kinematics plugin."
+    }
+    base: {
+      type: string,
+      description: "Specifies the base link of the robot description used by the kinematics plugin."
+    }
+    tip: {
+      type: string,
+      description: "Specifies the end effector link of the robot description used by the kinematics plugin."
+    }
+    alpha: {
+      type: double,
+      default_value: 0.01,
+      description: "Specifies the damping coefficient for the Jacobian pseudo inverse."
+    }
+
+  ft_sensor:
+    name: {
+      type: string,
+      description: "Specifies the name of the force torque sensor in the robot description which will be used in the admittance calculation."
+    }
+    frame:
+      id: {
+        type: string,
+        description: "Specifies the frame/link name of the force torque sensor."
+      }
+    filter_coefficient: {
+      type: double,
+      default_value: 0.05,
+      description: "Specifies the filter coefficient for the sensor's exponential filter.",
+      validation: {
+        gt_eq: [ 0.0 ],
+        lt_eq: [ 1.0 ]
+      }
+    }
+
+  control:
+    frame:
+      id: {
+        type: string,
+        description: "Specifies the control frame used for admittance calculation."
+      }
+
+  fixed_world_frame: # Gravity points down (neg. Z) in this frame (Usually: world or base_link)
+    frame:
+      id: {
+        type: string,
+        description: "Specifies the world frame use for admittance calculation. Gravity must point down in this frame."
+      }
+
+  gravity_compensation:
+    frame:
+      id: {
+        type: string,
+        description: "Specifies the frame which center of gravity (CoG) is defined in. Normally, the force torque sensor frame should be used."
+      }
+    CoG:
+      pos: {
+        type: double_array,
+        description: "Specifies the position of the center of gravity (CoG) of the end effector in the gravity compensation frame.",
+        validation: {
+          fixed_size<>: 3
+        }
+      }
+      force: {
+        type: double,
+        default_value: 0.0,
+        description: "Specifies the weight of the end effector, e.g mass * 9.81."
+      }
+
+  admittance:
+    selected_axes:
+      {
+        type: bool_array,
+        description: "Specifies whether the axes x, y, z, rx, ry, and rz should be included in the admittance calculation.",
+        validation: {
+          fixed_size<>: 6
+        }
+      }
+    mass: {
+      type: double_array,
+      description: "Specifies the mass values for x, y, z, rx, ry, and rz used in the admittance calculation.",
+      validation: {
+        fixed_size<>: 6,
+        element_bounds<>: [ 0.0001, 1000000.0 ]
+      }
+    }
+    damping_ratio: {
+      type: double_array,
+      description: "Specifies damping ratio values for x, y, z, rx, ry, and rz used in the admittance calculation.
+      The damping ratio is defined as: zeta = D / (2 * sqrt( M * S )).",
+      validation: {
+        fixed_size<>: 6
+      }
+    }
+    stiffness: {
+      type: double_array,
+      description: "Specifies the stiffness values for x, y, z, rx, ry, and rz used in the admittance calculation.",
+      validation: {
+        fixed_size<>: 6,
+        element_bounds<>: [ 0.0, 100000000.0 ]
+      }
+    }
+    joint_damping: {
+      type: double,
+      description: "Specifies the joint damping applied used in the admittance calculation.",
+      default_value: 5,
+      validation: {
+        gt_eq: [ 0.0 ]
+      }
+    }
+    # 候选接受阈值：超过阈值时整周期拒绝候选，不裁剪、不做抗积分饱和。
+    # 0 表示不启用该项检查。单位与关节位置/速度一致（rad 或 m）。
+    # 兼容规则：新数组为空时，使用下面的旧标量并展开到全部关节；
+    # 新数组非空时优先使用数组，旧标量被忽略。
+    max_joint_position_offset: {
+      type: double,
+      default_value: 0.0,
+      description: "Legacy global admittance position offset limit. Used only when max_joint_position_offset_array is empty. 0 disables the check.",
+      validation: {
+        gt_eq: [ 0.0 ]
+      }
+    }
+    max_joint_position_offset_array: {
+      type: double_array,
+      default_value: [],
+      description: "Per-joint admittance position offset limits, ordered like 'joints'. Non-empty arrays take precedence over max_joint_position_offset; each element must be finite and greater than 0.",
+      validation: {
+        element_bounds<>: [ 0.0, 1000000000000.0 ]
+      }
+    }
+    enable_joint_position_offset_limit: {
+      type: bool,
+      default_value: true,
+      description: "Enable the admittance position offset limit. When false, both the array and legacy scalar are ignored."
+    }
+    max_joint_velocity_offset: {
+      type: double,
+      default_value: 0.0,
+      description: "Legacy global admittance velocity offset limit. Used only when max_joint_velocity_offset_array is empty. 0 disables the check.",
+      validation: {
+        gt_eq: [ 0.0 ]
+      }
+    }
+    max_joint_velocity_offset_array: {
+      type: double_array,
+      default_value: [],
+      description: "Per-joint admittance velocity offset limits, ordered like 'joints'. Non-empty arrays take precedence over max_joint_velocity_offset; each element must be finite and greater than 0.",
+      validation: {
+        element_bounds<>: [ 0.0, 1000000000000.0 ]
+      }
+    }
+    enable_joint_velocity_offset_limit: {
+      type: bool,
+      default_value: true,
+      description: "Enable the admittance velocity offset limit. When false, both the array and legacy scalar are ignored."
+    }
+    max_joint_acceleration_offset: {
+      type: double,
+      default_value: 0.0,
+      description: "Legacy global admittance acceleration offset limit. Used only when max_joint_acceleration_offset_array is empty. 0 disables the check.",
+      validation: {
+        gt_eq: [ 0.0 ]
+      }
+    }
+    max_joint_acceleration_offset_array: {
+      type: double_array,
+      default_value: [],
+      description: "Per-joint admittance acceleration offset limits, ordered like 'joints'. Non-empty arrays take precedence over max_joint_acceleration_offset; each element must be finite and greater than 0.",
+      validation: {
+        element_bounds<>: [ 0.0, 1000000000000.0 ]
+      }
+    }
+    enable_joint_acceleration_offset_limit: {
+      type: bool,
+      default_value: true,
+      description: "Enable the admittance acceleration offset limit. When false, both the array and legacy scalar are ignored."
+    }
+    # 相对上一次已写命令的最大关节位置变化；0 表示不启用。
+    # 连续关节按角度环绕后的最短差值计算。
+    max_joint_position_step: {
+      type: double,
+      default_value: 0.0,
+      description: "Legacy global per-cycle position step limit. Used only when max_joint_position_step_array is empty. Continuous joints use the wrapped angle difference. 0 disables the check.",
+      validation: {
+        gt_eq: [ 0.0 ]
+      }
+    }
+    max_joint_position_step_array: {
+      type: double_array,
+      default_value: [],
+      read_only: true,
+      description: "Per-joint per-cycle position step limits, ordered like 'joints'. Non-empty arrays take precedence over max_joint_position_step; each element must be finite and greater than 0.",
+      validation: {
+        element_bounds<>: [ 0.0, 1000000000000.0 ]
+      }
+    }
+    enable_joint_position_step_limit: {
+      type: bool,
+      default_value: true,
+      read_only: true,
+      description: "Enable the per-cycle position step limit. When false, both the array and legacy scalar are ignored."
+    }
+    # 相对上一次已写命令的最大关节速度变化；0 表示不启用。
+    max_joint_velocity_step: {
+      type: double,
+      default_value: 0.0,
+      description: "Legacy global per-cycle velocity step limit. Used only when max_joint_velocity_step_array is empty. 0 disables the check.",
+      validation: {
+        gt_eq: [ 0.0 ]
+      }
+    }
+    max_joint_velocity_step_array: {
+      type: double_array,
+      default_value: [],
+      read_only: true,
+      description: "Per-joint per-cycle velocity step limits, ordered like 'joints'. Non-empty arrays take precedence over max_joint_velocity_step; each element must be finite and greater than 0.",
+      validation: {
+        element_bounds<>: [ 0.0, 1000000000000.0 ]
+      }
+    }
+    enable_joint_velocity_step_limit: {
+      type: bool,
+      default_value: true,
+      read_only: true,
+      description: "Enable the per-cycle velocity step limit. When false, both the array and legacy scalar are ignored."
+    }
+    # 最终命令位置范围来自已校验的 URDF；每个关节再向内收缩该余量。
+    # 数组为空表示所有关节余量为 0。
+    joint_position_margin: {
+      type: double_array,
+      default_value: [],
+      read_only: true,
+      description: "Per-joint margin subtracted from both URDF position bounds to obtain the runtime command bounds, ordered like 'joints'. Empty means zero margin for all joints.",
+      validation: {
+        element_bounds<>: [ 0.0, 1000000000000.0 ]
+      }
+    }
+    enable_joint_position_limit: {
+      type: bool,
+      default_value: true,
+      read_only: true,
+      description: "Enable final command position checks against the validated URDF bounds shrunk by joint_position_margin."
+    }
+    # 最终命令速度：取 URDF velocity 与控制器设定中的更严格值。
+    # 数组为空表示不提供控制器上限；启用后每个关节至少必须有一个来源。
+    max_joint_velocity: {
+      type: double_array,
+      default_value: [],
+      read_only: true,
+      description: "Per-joint final command velocity limits, ordered like 'joints'. Empty means no controller-provided velocity bound. Effective limit is the stricter of this value and the URDF velocity limit.",
+      validation: {
+        element_bounds<>: [ 0.0, 1000000000000.0 ]
+      }
+    }
+    enable_joint_velocity_limit: {
+      type: bool,
+      default_value: false,
+      read_only: true,
+      description: "Enable final command velocity checks. When enabled, every joint must have a finite positive URDF velocity limit or a controller-provided max_joint_velocity value."
+    }
+    # 最终命令加速度只来自这里的显式配置；不从 URDF 或其他模型文件推断。
+    max_joint_acceleration: {
+      type: double_array,
+      default_value: [],
+      read_only: true,
+      description: "Per-joint final command acceleration limits, ordered like 'joints'. Required when enable_joint_acceleration_limit is true; each element must be finite and greater than 0.",
+      validation: {
+        element_bounds<>: [ 0.0, 1000000000000.0 ]
+      }
+    }
+    enable_joint_acceleration_limit: {
+      type: bool,
+      default_value: false,
+      read_only: true,
+      description: "Enable final command acceleration checks. Acceleration limits have no URDF source and must be configured explicitly in max_joint_acceleration."
+    }
+
+  # 允许的控制周期范围（秒）；0 表示不启用对应边界。dt 必须始终有限且大于 0。
+  control_period:
+    min: {
+      type: double,
+      default_value: 0.0,
+      description: "Minimum accepted control period in seconds. 0 disables the lower bound.",
+      validation: {
+        gt_eq: [ 0.0 ]
+      }
+    }
+    max: {
+      type: double,
+      default_value: 0.0,
+      description: "Maximum accepted control period in seconds. 0 disables the upper bound.",
+      validation: {
+        gt_eq: [ 0.0 ]
+      }
+    }
+
+  # 软件受控停止与恢复条件。减速度必须显式给出；缺失表示不具备软件停止能力。
+  stop:
+    # 受控停止所需的完整配置。停止减速度非空即启用；其余数组为空时使用示例默认值。
+    stop_deceleration: {
+      type: double_array,
+      default_value: [],
+      read_only: true,
+      description: "Per-joint stop deceleration, ordered like 'joints'. Non-empty arrays must match the joint count and contain finite positive values. Empty means software stop is unavailable.",
+      validation: {
+        element_bounds<>: [ 0.0, 1000000000000.0 ]
+      }
+    }
+    stopped_velocity_tolerance: {
+      type: double_array,
+      default_value: [],
+      read_only: true,
+      description: "Per-joint feedback velocity threshold for confirming a completed stop. Empty uses 1e-3 for all joints; non-empty arrays must match the joint count.",
+      validation: {
+        element_bounds<>: [ 0.0, 1000000000000.0 ]
+      }
+    }
+    stop_position_tolerance: {
+      type: double_array,
+      default_value: [],
+      read_only: true,
+      description: "Per-joint feedback position error tolerance relative to the stop target. Empty uses 1e-3 for all joints; non-empty arrays must match the joint count.",
+      validation: {
+        element_bounds<>: [ 0.0, 1000000000000.0 ]
+      }
+    }
+    stop_settle_duration: {
+      type: double,
+      default_value: 0.1,
+      read_only: true,
+      description: "Time in seconds that the stop condition must remain satisfied continuously before the stop is confirmed.",
+      validation: {
+        gt_eq: [ 0.0 ]
+      }
+    }
+    stop_timeout: {
+      type: double,
+      default_value: 1.0,
+      read_only: true,
+      description: "Maximum duration in seconds of the whole stop process, from stop request to confirmation.",
+      validation: {
+        gt: [ 0.0 ]
+      }
+    }
+    stop_following_error: {
+      type: double_array,
+      default_value: [],
+      read_only: true,
+      description: "Per-joint maximum allowed feedback-to-stop-command following error during stopping. Empty uses 0.1 for all joints; non-empty arrays must match the joint count.",
+      validation: {
+        element_bounds<>: [ 0.0, 1000000000000.0 ]
+      }
+    }
+    stop_position_margin: {
+      type: double_array,
+      default_value: [],
+      read_only: true,
+      description: "Per-joint extra braking distance reserved in the stop target prediction. Empty uses 0 for all joints; non-empty arrays must match the joint count.",
+      validation: {
+        element_bounds<>: [ 0.0, 1000000000000.0 ]
+      }
+    }
+    recover_position_tolerance: {
+      type: double,
+      default_value: 0.01,
+      read_only: true,
+      description: "Maximum allowed difference between the upstream reference and the current hold position during explicit recovery and start.",
+      validation: {
+        gt_eq: [ 0.0 ]
+      }
+    }
+
+  # general settings
+  robot_description: {
+    type: string,
+    description: "Contains robot description in URDF format. The description is used for forward and inverse kinematics.",
+    read_only: true
+  }
+  enable_parameter_update_without_reactivation: {
+    type: bool,
+    default_value: true,
+    description: "If enabled, the parameters will be dynamically updated while the controller is running."
+  }
