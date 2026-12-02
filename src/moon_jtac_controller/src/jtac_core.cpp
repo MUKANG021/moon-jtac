@@ -2272,6 +2272,189 @@ CycleStatus JtacCore::select_cycle_output(
   return CycleStatus::Ok;
 }
 
+CycleStatus JtacCore::execute_write_attempts(
+  double dt, ExecutionTrace & trace, CycleScratch & scratch,
+  CycleWriteHook write_hook, CycleEventHook event_hook)
+{
+  const size_t joint_count = joint_names_.size();
+  const auto write = [&](
+    bool require_normal_tracking, admittance_controller::FaultDetail & detail) {
+      if (write_hook.write_checked_command == nullptr)
+      {
+        detail.reason = admittance_controller::StopReason::WriteFailure;
+        detail.status = admittance_controller::CheckStatus::ExecutionError;
+        return false;
+      }
+      return write_hook.write_checked_command(
+        write_hook.user, command_positions_, command_velocities_,
+        command_accelerations_, dt, require_normal_tracking, detail);
+    };
+
+  // 停止生成或停止命令写入失败：记录停止失败原因并进入 Fault。
+  // 原始任务原因（取消/超限/完成等）与停止失败原因分开保存。
+  const auto enter_fault_for_stop = [&](
+    admittance_controller::StopReason stop_reason,
+    const admittance_controller::FaultDetail & stop_detail,
+    admittance_controller::StopReason task_reason) {
+      scratch.pending_stop_failure = true;
+      scratch.pending_stop_failure_reason = stop_reason;
+      scratch.pending_stop_failure_detail = stop_detail;
+      scratch.pending_outcome = GoalOutcome::Aborted;
+      scratch.pending_reason = task_reason;
+      stop_runtime_.active = false;
+      stop_candidate_ready_ = false;
+      admittance_controller::TransitionConditions conditions;
+      conditions.stop_capable = false;
+      conditions.reference_synced = false;
+      conditions.blocking_fault = true;
+      state_machine_.handle(
+        admittance_controller::ExecutionEvent::StopFailed, conditions);
+      scratch.source = OutputSource::Fault;
+      // 实时线程不直接打印日志：把停止失败写入本周期诊断事件，由非实时
+      // 侧消费 trace 后统一输出。这样实时路径不触碰日志/分配/锁。
+      trace.kind = scratch.stop_trace_kind;
+      trace.reason = static_cast<int32_t>(task_reason);
+      trace.stop_failure_reason = static_cast<int32_t>(stop_reason);
+      trace.stop_failure_joint = stop_detail.joint;
+      trace.stop_failure_value = stop_detail.value;
+      trace.stop_failure_limit = stop_detail.limit;
+    };
+
+  scratch.write_ok = false;
+
+  // 4a) 正常轨迹来源：先尝试写入正常候选。
+  if (scratch.source == OutputSource::Trajectory)
+  {
+    trace.write_attempted = true;
+    scratch.write_ok = write(scratch.require_normal_tracking, scratch.detail);
+    trace.candidate_write_attempted = true;
+    trace.candidate_write_ok = scratch.write_ok;
+    if (!scratch.write_ok)
+    {
+      // 正常候选被拒绝或写入失败：丢弃未提交的轨迹/导纳候选，并在同周期
+      // 发起受控停止，立即生成第一段减速命令（速度来自最后成功写入的历史）。
+      const bool rejected_candidate_valid = admittance_candidate_prepared_;
+      if (admittance_candidate_prepared_ && admittance_input_ != nullptr)
+      {
+        admittance_input_->discard_candidate();
+        admittance_candidate_prepared_ = false;
+      }
+      scratch.endpoint_reach = false;
+      scratch.commit_trajectory_progress = false;
+      scratch.pending_outcome = GoalOutcome::Aborted;
+      scratch.pending_reason = scratch.detail.reason;
+      scratch.pending_detail = scratch.detail;
+      scratch.pending_detail_valid = true;
+      scratch.stop_trace_kind = TraceKind::Abort;
+      trace.kind = TraceKind::Abort;
+      trace.reason = static_cast<int32_t>(scratch.detail.reason);
+      trace.check_joint = scratch.detail.joint;
+      trace.check_component = static_cast<int32_t>(scratch.detail.constraint);
+      trace.check_value = scratch.detail.value;
+      trace.check_limit = scratch.detail.limit;
+      admittance_controller::FaultDetail stop_start_detail;
+      if (start_controlled_stop(
+            GoalOutcome::Aborted, scratch.detail.reason, &scratch.detail,
+            stop_start_detail))
+      {
+        scratch.source = OutputSource::Stopping;
+        scratch.require_normal_tracking = false;
+        scratch.stop_requested = true;
+        stop_runtime_.trace_kind = TraceKind::Abort;
+      }
+      else
+      {
+        enter_fault_for_stop(
+          stop_start_detail.reason, stop_start_detail, scratch.detail.reason);
+      }
+      // 候选已算出但未被接受：立即提交一条独立事件，保留候选、最后已写命令、
+      // 提交状态与拒绝原因。不能等最终快照，否则会被停止周期覆盖。
+      if (event_hook.candidate_rejected != nullptr)
+      {
+        if (const auto * context = goal_ledger_.context(current_goal_slot_);
+          context != nullptr)
+        {
+          event_hook.candidate_rejected(
+            event_hook.user, current_goal_slot_, *context,
+            rejected_candidate_valid, trace, scratch.detail);
+        }
+      }
+    }
+  }
+
+  // 4b) 停止来源：每周期生成一段减速/终点保持命令，只有写入成功才提交停止状态。
+  if (scratch.source == OutputSource::Stopping)
+  {
+    // 跨周期停止的退出类别保存在 StopRuntime；本周期生成/写入失败时，
+    // 诊断事件也必须沿用最初的停止原因，不能退回默认类别。
+    scratch.stop_trace_kind = stop_runtime_.trace_kind;
+    admittance_controller::FaultDetail stop_detail;
+    if (!prepare_stop_candidate(dt, stop_detail))
+    {
+      enter_fault_for_stop(
+        stop_detail.reason, stop_detail, stop_runtime_.task_reason);
+    }
+    else
+    {
+      std::copy(
+        stop_positions_.begin(), stop_positions_.end(),
+        command_positions_.begin());
+      std::copy(
+        stop_velocities_.begin(), stop_velocities_.end(),
+        command_velocities_.begin());
+      std::copy(
+        stop_accelerations_.begin(), stop_accelerations_.end(),
+        command_accelerations_.begin());
+      scratch.require_normal_tracking = false;
+      trace.write_attempted = true;
+      scratch.write_ok = write(false, stop_detail);
+      if (scratch.write_ok)
+      {
+        if (!commit_stop_candidate())
+        {
+          admittance_controller::FaultDetail internal_failure;
+          internal_failure.reason =
+            admittance_controller::StopReason::StopNotAvailable;
+          internal_failure.status =
+            admittance_controller::CheckStatus::ExecutionError;
+          enter_fault_for_stop(
+            internal_failure.reason, internal_failure,
+            stop_runtime_.task_reason);
+        }
+      }
+      else
+      {
+        enter_fault_for_stop(
+          stop_detail.reason, stop_detail, stop_runtime_.task_reason);
+      }
+    }
+  }
+
+  // 4c) 保持/故障来源：写保持命令。故障时以“最近一次成功写入”为保持点，
+  // 不用较早的保持基准，避免停止失败后命令位置回跳。
+  if (scratch.source == OutputSource::Hold || scratch.source == OutputSource::Fault)
+  {
+    const std::vector<double> & base =
+      scratch.source == OutputSource::Fault ?
+      last_written_positions_ : hold_positions_;
+    if (base.size() != joint_count)
+    {
+      trace.kind = TraceKind::Anomaly;
+      trace.reason = static_cast<int32_t>(
+        admittance_controller::StopReason::InvalidInput);
+      return CycleStatus::InvalidBuffers;
+    }
+    std::copy(base.begin(), base.end(), command_positions_.begin());
+    std::fill(command_velocities_.begin(), command_velocities_.end(), 0.0);
+    std::fill(
+      command_accelerations_.begin(), command_accelerations_.end(), 0.0);
+    scratch.require_normal_tracking = false;
+    trace.write_attempted = true;
+    scratch.write_ok = write(false, scratch.detail);
+  }
+  return CycleStatus::Ok;
+}
+
 admittance_controller::StopReason JtacCore::start_snapshot_matches(
   const GoalContext & context) const
 {

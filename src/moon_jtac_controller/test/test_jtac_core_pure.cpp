@@ -58,11 +58,7 @@ public:
 
   uint64_t parameter_version() const override { return version; }
 
-  const std::string & ft_sensor_name() const override
-  {
-    static const std::string empty;
-    return empty;
-  }
+  const std::string & ft_sensor_name() const override { return sensor_name_; }
 
   bool reset_for_hold(const std::vector<double> & hold_reference) override
   {
@@ -116,10 +112,11 @@ public:
   bool configure_result = true;
   bool reset_result = true;
   std::vector<double> last_hold;
+  std::string sensor_name_;
   admittance_controller::FaultDetail detail;
 };
 
-class TestCycleInputSource final : public CycleInputSource
+class TestCycleInputSource : public CycleInputSource
 {
 public:
   bool read_joint_feedback(JointFeedbackView & /*view*/) override { return false; }
@@ -146,6 +143,24 @@ public:
   }
 
   bool read_transform(TransformView & /*view*/) override { return false; }
+};
+
+/// FT 元数据无效：用于验证候选准备失败时不写入不存在的正常候选。
+class BadFtCycleInputSource final : public TestCycleInputSource
+{
+public:
+  bool read_ft_metadata(FtMetadataView & view) override
+  {
+    view = FtMetadataView{};
+    view.valid_present = true;
+    view.age_present = true;
+    view.sequence_present = true;
+    view.valid = 0.0;  // 明确无效
+    view.age_seconds = 0.0;
+    view.sequence = 1.0;
+    view.values_finite = true;
+    return true;
+  }
 };
 
 JtacConfiguration make_configuration(
@@ -372,10 +387,67 @@ CycleSamplingHook constant_reference_hook(ConstantReferenceHookUser & user)
     &user};
 }
 
+/// 脚本化命令出口：记录每次尝试的内容，按序返回接受/拒绝。
+struct ScriptedWriteAttempts
+{
+  JtacCore * core = nullptr;
+  std::vector<bool> outcomes;
+  std::vector<admittance_controller::StopReason> rejection_reasons;
+  // 在指定尝试成功后模拟内部提交失败（例如停止候选提交失败）。
+  int fail_commit_after_call = -1;
+  size_t calls = 0;
+  std::vector<std::vector<double>> attempt_positions;
+  std::vector<bool> accepted;
+
+  static bool thunk(
+    void * user, const std::vector<double> & positions,
+    const std::vector<double> & velocities,
+    const std::vector<double> & /*accelerations*/, double /*dt*/,
+    bool /*require_normal_tracking*/, admittance_controller::FaultDetail & detail)
+  {
+    auto * self = static_cast<ScriptedWriteAttempts *>(user);
+    const size_t call = self->calls++;
+    self->attempt_positions.push_back(positions);
+    const bool ok = call < self->outcomes.size() ? self->outcomes[call] : false;
+    self->accepted.push_back(ok);
+    if (!ok)
+    {
+      detail = admittance_controller::FaultDetail{};
+      if (call < self->rejection_reasons.size())
+      {
+        detail.reason = self->rejection_reasons[call];
+      }
+      detail.status = admittance_controller::CheckStatus::ConstraintViolation;
+      return false;
+    }
+    // 模拟成功写入的真实效果：正式历史与最后写入位置更新为本次命令。
+    if (self->core != nullptr)
+    {
+      self->core->last_written_positions_ = positions;
+      self->core->command_history_.position = positions;
+      self->core->command_history_.velocity = velocities;
+      self->core->command_history_.valid = true;
+      self->core->command_history_.velocity_valid = true;
+      self->core->last_commanded_.position = positions;
+      self->core->last_commanded_.velocity = velocities;
+    }
+    if (static_cast<int>(call) == self->fail_commit_after_call && self->core != nullptr)
+    {
+      // 写入已被接受，但后续内部提交失败。
+      self->core->stop_candidate_ready_ = false;
+    }
+    return true;
+  }
+
+  CycleWriteHook hook()
+  {
+    return CycleWriteHook{&ScriptedWriteAttempts::thunk, this};
+  }
+};
+
 void enable_position_tolerances(
   JtacCore & core, GoalContext & context, double position, double following)
-{
-  context.tolerances.path.resize(core.joint_names_.size());
+{  context.tolerances.path.resize(core.joint_names_.size());
   context.tolerances.following.resize(core.joint_names_.size());
   for (size_t joint = 0; joint < core.joint_names_.size(); ++joint)
   {
@@ -2108,6 +2180,193 @@ TEST(JtacCoreDecisionTest, cancel_wins_over_endpoint_wait_timeout)
   }
 }
 }  // namespace
+
+
+TEST(JtacCoreWriteAttemptTest, normal_accept_writes_once)
+{
+  JtacCore core;
+  prepare_running_core(core, {0.1, 0.2}, {0.3, -0.2});
+  core.last_written_positions_ = {0.1, 0.2};
+  core.command_positions_ = {0.5, 0.6};
+  core.command_velocities_ = {0.1, 0.1};
+  core.command_accelerations_ = {0.0, 0.0};
+
+  CycleScratch scratch;
+  scratch.source = OutputSource::Trajectory;
+  scratch.require_normal_tracking = true;
+  ScriptedWriteAttempts writes{&core, {true}, {}, -1};
+  ExecutionTrace trace;
+  ASSERT_EQ(
+    core.execute_write_attempts(0.01, trace, scratch, writes.hook()),
+    CycleStatus::Ok);
+  EXPECT_TRUE(scratch.write_ok);
+  EXPECT_EQ(writes.calls, 1u);
+  EXPECT_EQ(writes.attempt_positions[0], (std::vector<double>{0.5, 0.6}));
+  EXPECT_EQ(scratch.source, OutputSource::Trajectory);
+  EXPECT_TRUE(trace.candidate_write_ok);
+  EXPECT_FALSE(core.stop_runtime_.active);
+}
+
+TEST(JtacCoreWriteAttemptTest, normal_reject_falls_back_to_stop_in_same_cycle)
+{
+  JtacCore core;
+  prepare_running_core(core, {0.1, 0.2}, {0.3, -0.2});
+  core.last_written_positions_ = {0.1, 0.2};
+  core.command_positions_ = {0.5, 0.6};
+
+  CycleScratch scratch;
+  scratch.source = OutputSource::Trajectory;
+  scratch.require_normal_tracking = true;
+  ScriptedWriteAttempts writes{
+    &core, {false, true}, {admittance_controller::StopReason::NumericalFailure},
+    -1};
+  ExecutionTrace trace;
+  ASSERT_EQ(
+    core.execute_write_attempts(0.01, trace, scratch, writes.hook()),
+    CycleStatus::Ok);
+  EXPECT_TRUE(scratch.write_ok);
+  EXPECT_EQ(writes.calls, 2u);
+  EXPECT_EQ(scratch.source, OutputSource::Stopping);
+  EXPECT_FALSE(trace.candidate_write_ok);
+  EXPECT_EQ(scratch.pending_reason, StopReason::NumericalFailure);
+  // 第二个尝试是同一周期生成的停止减速命令（来自最后写入历史）。
+  EXPECT_NEAR(writes.attempt_positions[1][0], 0.1 + 0.29 * 0.01, 1e-12);
+  EXPECT_NEAR(writes.attempt_positions[1][1], 0.2 - 0.19 * 0.01, 1e-12);
+  EXPECT_NEAR(core.stop_state_.elapsed_time, 0.01, 1e-12);
+  EXPECT_EQ(core.command_history_.position, writes.attempt_positions[1]);
+}
+
+TEST(JtacCoreWriteAttemptTest, stop_reject_falls_back_to_fault_hold)
+{
+  JtacCore core;
+  prepare_running_core(core, {0.1, 0.2});
+  core.last_written_positions_ = {0.1, 0.2};
+  core.command_positions_ = {0.5, 0.6};
+
+  CycleScratch scratch;
+  scratch.source = OutputSource::Trajectory;
+  scratch.require_normal_tracking = true;
+  ScriptedWriteAttempts writes{
+    &core, {false, false, true},
+    {admittance_controller::StopReason::NumericalFailure,
+      admittance_controller::StopReason::StopNotAvailable},
+    -1};
+  ExecutionTrace trace;
+  ASSERT_EQ(
+    core.execute_write_attempts(0.01, trace, scratch, writes.hook()),
+    CycleStatus::Ok);
+  EXPECT_TRUE(scratch.write_ok);
+  EXPECT_EQ(writes.calls, 3u);
+  EXPECT_EQ(scratch.source, OutputSource::Fault);
+  // 每次尝试的原因分别保留：任务原因与停止失败原因不混用。
+  EXPECT_EQ(scratch.pending_reason, StopReason::NumericalFailure);
+  EXPECT_TRUE(scratch.pending_stop_failure);
+  EXPECT_EQ(scratch.pending_stop_failure_reason, StopReason::StopNotAvailable);
+  EXPECT_EQ(
+    trace.stop_failure_reason,
+    static_cast<int32_t>(StopReason::StopNotAvailable));
+  // 故障保持命令来自最后一条成功写入（此处仍为初始历史点）。
+  EXPECT_EQ(writes.attempt_positions[2], (std::vector<double>{0.1, 0.2}));
+}
+
+TEST(JtacCoreWriteAttemptTest, all_attempts_rejected_never_fake_write_success)
+{
+  JtacCore core;
+  prepare_running_core(core, {0.1, 0.2});
+  core.last_written_positions_ = {0.1, 0.2};
+  core.command_positions_ = {0.5, 0.6};
+
+  CycleScratch scratch;
+  scratch.source = OutputSource::Trajectory;
+  scratch.require_normal_tracking = true;
+  ScriptedWriteAttempts writes{
+    &core, {false, false, false},
+    {admittance_controller::StopReason::NumericalFailure,
+      admittance_controller::StopReason::StopNotAvailable,
+      admittance_controller::StopReason::WriteFailure},
+    -1};
+  ExecutionTrace trace;
+  ASSERT_EQ(
+    core.execute_write_attempts(0.01, trace, scratch, writes.hook()),
+    CycleStatus::Ok);
+  EXPECT_FALSE(scratch.write_ok);
+  EXPECT_EQ(writes.calls, 3u);
+  EXPECT_EQ(scratch.source, OutputSource::Fault);
+  // 没有成功写入：正式历史与最后写入位置保持原值。
+  EXPECT_EQ(core.last_written_positions_, (std::vector<double>{0.1, 0.2}));
+  EXPECT_EQ(core.command_history_.position, (std::vector<double>{0.1, 0.2}));
+}
+
+TEST(JtacCoreWriteAttemptTest, stop_write_accepted_survives_commit_failure)
+{
+  JtacCore core;
+  prepare_running_core(core, {0.1, 0.2}, {0.3, -0.2});
+  core.last_written_positions_ = {0.1, 0.2};
+  core.command_positions_ = {0.5, 0.6};
+
+  CycleScratch scratch;
+  scratch.source = OutputSource::Trajectory;
+  scratch.require_normal_tracking = true;
+  // 第 2 次尝试（停止命令）写入成功，但随后停止候选提交失败。
+  ScriptedWriteAttempts writes{
+    &core, {false, true, true},
+    {admittance_controller::StopReason::NumericalFailure}, 1};
+  ExecutionTrace trace;
+  ASSERT_EQ(
+    core.execute_write_attempts(0.01, trace, scratch, writes.hook()),
+    CycleStatus::Ok);
+  EXPECT_TRUE(scratch.write_ok);
+  EXPECT_EQ(writes.calls, 3u);
+  EXPECT_EQ(scratch.source, OutputSource::Fault);
+  // 停止命令实际已被接受：最后写入位置反映该命令，故障保持从它衔接。
+  EXPECT_EQ(core.last_written_positions_, writes.attempt_positions[1]);
+  EXPECT_EQ(writes.attempt_positions[2], writes.attempt_positions[1]);
+  EXPECT_TRUE(scratch.pending_stop_failure);
+  EXPECT_EQ(scratch.pending_stop_failure_reason, StopReason::StopNotAvailable);
+}
+
+TEST(JtacCoreWriteAttemptTest, ft_failure_before_candidate_never_writes_normal_command)
+{
+  JtacCore core;
+  auto admittance = std::make_unique<FakeAdmittanceInput>();
+  FakeAdmittanceInput * fake = admittance.get();
+  fake->sensor_name_ = "ft_link";
+  core.set_admittance_input(std::move(admittance));
+  ASSERT_TRUE(core.configure(make_configuration(true, true)).ok());
+  ASSERT_TRUE(core.activate(make_sample({0.0, 0.0}, {0.0, 0.0})).ok());
+  admittance_controller::TransitionConditions conditions;
+  conditions.reference_synced = true;
+  conditions.blocking_fault = false;
+  core.state_machine_.handle(
+    admittance_controller::ExecutionEvent::StartRequested, conditions);
+  ASSERT_EQ(
+    core.state_machine_.state(), admittance_controller::ExecutionState::Running);
+  const auto goal = start_running_goal(core);
+  goal.context->tolerances.path.resize(core.joint_names_.size());
+  goal.context->tolerances.following.resize(core.joint_names_.size());
+
+  ConstantReferenceHookUser hook_user{&core, 0.0};
+  const auto sampling_hook = constant_reference_hook(hook_user);
+  BadFtCycleInputSource input;
+  ExecutionTrace trace;
+  CycleScratch scratch;
+  ASSERT_EQ(
+    core.select_cycle_output(
+      0.01, false, nullptr, input, trace, scratch, sampling_hook),
+    CycleStatus::Ok);
+  EXPECT_TRUE(scratch.stop_requested);
+  EXPECT_EQ(scratch.pending_reason, StopReason::FtInputInvalid);
+  EXPECT_EQ(scratch.source, OutputSource::Stopping);
+
+  ScriptedWriteAttempts writes{&core, {true}, {}, -1};
+  ASSERT_EQ(
+    core.execute_write_attempts(0.01, trace, scratch, writes.hook()),
+    CycleStatus::Ok);
+  // 只有停止命令被尝试；正常候选未生成，不能写入不存在的命令。
+  EXPECT_EQ(writes.calls, 1u);
+  EXPECT_FALSE(trace.candidate_write_attempted);
+}
+
 }  // namespace moon_jtac_controller
 
 int main(int argc, char ** argv)

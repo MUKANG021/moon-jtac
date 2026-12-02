@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites tests="7" failures="0" disabled="0" errors="0" time="7.041" timestamp="2026-12-03T02:39:57" name="AllTests">
+  <testsuite name="JtacAdmittanceManagerIntegrationTest" tests="7" failures="0" disabled="0" errors="0" time="7.041" timestamp="2026-12-03T02:39:57">
+    <testcase name="ft_interfaces_and_real_rule_are_wired" status="run" result="completed" time="0.323" timestamp="2026-12-03T02:39:57" classname="moon_jtac_controller.JtacAdmittanceManagerIntegrationTest" />
+    <testcase name="force_direction_selected_axis_and_next_goal" status="run" result="completed" time="1.315" timestamp="2026-12-03T02:39:57" classname="moon_jtac_controller.JtacAdmittanceManagerIntegrationTest" />
+    <testcase name="torque_direction_and_selected_axis" status="run" result="completed" time="1.301" timestamp="2026-12-03T02:39:59" classname="moon_jtac_controller.JtacAdmittanceManagerIntegrationTest" />
+    <testcase name="external_transform_rotation_enters_gravity_compensation" status="run" result="completed" time="0.67" timestamp="2026-12-03T02:40:00" classname="moon_jtac_controller.JtacAdmittanceManagerIntegrationTest" />
+    <testcase name="ft_freeze_with_finite_values_aborts_as_input_invalid" status="run" result="completed" time="0.732" timestamp="2026-12-03T02:40:01" classname="moon_jtac_controller.JtacAdmittanceManagerIntegrationTest" />
+    <testcase name="force_limit_exit_is_distinct_from_input_invalid" status="run" result="completed" time="0.588" timestamp="2026-12-03T02:40:01" classname="moon_jtac_controller.JtacAdmittanceManagerIntegrationTest" />
+    <testcase name="transform_outage_direction_and_nonfinite_enter_stop_flow" status="run" result="completed" time="2.112" timestamp="2026-12-03T02:40:02" classname="moon_jtac_controller.JtacAdmittanceManagerIntegrationTest" />
+  </testsuite>
+</testsuites>

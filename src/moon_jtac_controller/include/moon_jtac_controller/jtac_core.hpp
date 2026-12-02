@@ -220,6 +220,30 @@ struct CycleSamplingHook
   void * user = nullptr;
 };
 
+/// 宿主命令出口：每次尝试调用一次，语义与 `write_checked_command` 相同。
+/// 核心保证调用顺序与同周期回退；钩子不得分配或保留视图。
+struct CycleWriteHook
+{
+  bool (*write_checked_command)(
+    void * user, const std::vector<double> & positions,
+    const std::vector<double> & velocities,
+    const std::vector<double> & accelerations, double dt,
+    bool require_normal_tracking,
+    admittance_controller::FaultDetail & detail) = nullptr;
+  void * user = nullptr;
+};
+
+/// 宿主诊断事件回调。当前仅用于“正常候选已算出但未被接受”的即时事件，
+/// 必须在停止候选推进之前同步调用；不得分配或保留视图。
+struct CycleEventHook
+{
+  void (*candidate_rejected)(
+    void * user, size_t slot, const GoalContext & context,
+    bool candidate_valid, const ExecutionTrace & trace,
+    const admittance_controller::FaultDetail & detail) = nullptr;
+  void * user = nullptr;
+};
+
 /**
  * @brief 一个控制周期的局部决策结果。
  *
@@ -250,6 +274,7 @@ struct CycleScratch
   size_t progress_segment = 0;
   bool first_sample = false;
   admittance_controller::FaultDetail detail;
+  bool write_ok = false;
 };
 
 /**
@@ -334,6 +359,13 @@ public:
     double dt, bool cancel_available, const PendingCancel * cancel,
     CycleInputSource & input_source, ExecutionTrace & trace,
     CycleScratch & scratch, CycleSamplingHook sampling_hook = {});
+  /// 写入尝试与同周期回退：正常候选 → 失败丢弃未提交候选 → 停止尝试 →
+  /// 停止失败/提交失败 → 故障保持尝试。四个 if 分支保持原样，不得改成
+  /// 互斥 else if；只有写入成功才提交停止候选状态。
+  /// 返回 InvalidBuffers 表示保持基准缓冲失效，调用方直接返回。
+  CycleStatus execute_write_attempts(
+    double dt, ExecutionTrace & trace, CycleScratch & scratch,
+    CycleWriteHook write_hook, CycleEventHook event_hook = {});
   /// 末端等待允许时限；只读目标容差快照，不参与积分。
   EndpointWaitLimit endpoint_wait_limit(const GoalContext & context) const;
   /// 从同一 tau 采样 q/v/a 到核心参考缓冲，并设置加速度来源与有效性。
