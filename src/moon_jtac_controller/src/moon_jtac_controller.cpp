@@ -2239,33 +2239,29 @@ bool MoonJtacController::prepare_endpoint_candidate(
   const rclcpp::Duration & period, ExecutionTrace & trace,
   admittance_controller::FaultDetail & detail)
 {
-  detail = admittance_controller::FaultDetail{};
-  core_.admittance_candidate_prepared_ = false;
-  const size_t joint_count = joint_names_.size();
+  const bool ok = core_.prepare_endpoint_candidate(
+    period.seconds(), host_input_source_, trace, detail);
   if (
-    core_.endpoint_positions_.size() != joint_count ||
-    core_.reference_positions_.size() != joint_count ||
-    core_.reference_velocities_.size() != joint_count ||
-    core_.reference_accelerations_.size() != joint_count ||
-    !all_finite(core_.endpoint_positions_))
+    ok && core_.admittance_candidate_prepared_ &&
+    candidate_point_.positions.size() == core_.admittance_candidate_.position.size() &&
+    candidate_point_.velocities.size() == core_.admittance_candidate_.velocity.size() &&
+    candidate_point_.accelerations.size() ==
+    core_.admittance_candidate_.acceleration.size())
   {
-    detail.reason = admittance_controller::StopReason::InvalidInput;
-    detail.status = admittance_controller::CheckStatus::InputError;
-    return false;
+    std::copy(
+      core_.admittance_candidate_.position.begin(),
+      core_.admittance_candidate_.position.end(),
+      candidate_point_.positions.begin());
+    std::copy(
+      core_.admittance_candidate_.velocity.begin(),
+      core_.admittance_candidate_.velocity.end(),
+      candidate_point_.velocities.begin());
+    std::copy(
+      core_.admittance_candidate_.acceleration.begin(),
+      core_.admittance_candidate_.acceleration.end(),
+      candidate_point_.accelerations.begin());
   }
-
-  // 不调用 TrajectorySampler：tau 已到 T，名义终点固定，绝不外推。
-  // 速度/加速度显式为零并标明来源，避免把“没有采样”伪装成参考导数为零。
-  std::copy(
-    core_.endpoint_positions_.begin(), core_.endpoint_positions_.end(),
-    core_.reference_positions_.begin());
-  std::fill(core_.reference_velocities_.begin(), core_.reference_velocities_.end(), 0.0);
-  std::fill(core_.reference_accelerations_.begin(), core_.reference_accelerations_.end(), 0.0);
-  core_.reference_acceleration_source_ = ReferenceAccelerationSource::HoldConstant;
-  core_.reference_acceleration_valid_ = true;
-  trace.sampled = false;
-  trace.admittance_enabled = core_.admittance_enabled_;
-  return prepare_normal_candidate(period, trace, detail);
+  return ok;
 }
 
 bool MoonJtacController::check_path_tolerance(

@@ -262,6 +262,11 @@ public:
   bool prepare_normal_candidate(
     double dt, CycleInputSource & input_source, ExecutionTrace & trace,
     admittance_controller::FaultDetail & detail);
+  /// 末端候选：tau 固定在 T，名义终点不外推；导纳仍可参与候选。
+  /// 到达末点不在这里产生成功结果。
+  bool prepare_endpoint_candidate(
+    double dt, CycleInputSource & input_source, ExecutionTrace & trace,
+    admittance_controller::FaultDetail & detail);
   /// 与 ROS 消息无关的 FNV-1a 命令摘要，用于逐周期对照。
   static uint64_t command_hash(
     const admittance_controller::JointCommandView & command);

@@ -1029,3 +1029,15 @@ wrapper: take_ready → receipt → ROS result → acknowledge(receipt) → core
   零速度冒充有效测量。
 - 多项条件同时失败时的原因优先级仍由原 `update()` 代码块顺序决定；核心
   只返回各自的结构化结果。
+
+### 13.8 正常与末端候选准备
+
+- `JtacCore::prepare_normal_candidate()` 在核心完成尺寸检查、按需 FT 校验、
+  纯导纳候选、力退出检查与故障/力诊断；导纳关闭时候选等于名义参考。
+- `JtacCore::prepare_endpoint_candidate()` 把 tau 固定在终点，参考速度/加速度
+  显式置零并标记 `HoldConstant`，不调用采样器外推；仍可生成导纳候选。
+- FT 元数据/力只在原检查位置通过纯 `CycleInputSource` 读取；ROS 适配器只读
+  state 接口，核心不访问传感器/TF；变换仍由 AdmittanceInput 实现读取。
+- 到达末点仍只进入末端等待；成功必须等停止曲线完成和反馈确认，不由候选
+  准备产生。
+- 候选数值保存在核心缓冲；ROS `candidate_point_` 只作为观察/消息镜像。

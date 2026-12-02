@@ -1303,6 +1303,43 @@ bool JtacCore::prepare_normal_candidate(
   return true;
 }
 
+bool JtacCore::prepare_endpoint_candidate(
+  double dt, CycleInputSource & input_source, ExecutionTrace & trace,
+  admittance_controller::FaultDetail & detail)
+{
+  detail = admittance_controller::FaultDetail{};
+  admittance_candidate_prepared_ = false;
+  const size_t joint_count = joint_names_.size();
+  if (
+    endpoint_positions_.size() != joint_count ||
+    endpoint_velocities_.size() != joint_count ||
+    reference_positions_.size() != joint_count ||
+    reference_velocities_.size() != joint_count ||
+    reference_accelerations_.size() != joint_count ||
+    !finite_all(endpoint_positions_))
+  {
+    detail.reason = admittance_controller::StopReason::InvalidInput;
+    detail.status = admittance_controller::CheckStatus::InputError;
+    return false;
+  }
+
+  // 不调用 TrajectorySampler：tau 已到 T，名义终点固定，绝不外推。
+  // 速度/加速度显式为零并标明来源，避免把“没有采样”伪装成参考导数为零。
+  std::copy(
+    endpoint_positions_.begin(), endpoint_positions_.end(),
+    reference_positions_.begin());
+  std::fill(
+    reference_velocities_.begin(), reference_velocities_.end(), 0.0);
+  std::fill(
+    reference_accelerations_.begin(), reference_accelerations_.end(), 0.0);
+  reference_acceleration_source_ =
+    ReferenceAccelerationSource::HoldConstant;
+  reference_acceleration_valid_ = true;
+  trace.sampled = false;
+  trace.admittance_enabled = admittance_enabled_;
+  return prepare_normal_candidate(dt, input_source, trace, detail);
+}
+
 bool JtacCore::check_path_tolerance(
   const GoalContext & context, const std::vector<double> & reference_position,
   const std::vector<double> & reference_velocity, ExecutionTrace & trace,

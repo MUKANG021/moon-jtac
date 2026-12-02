@@ -1089,6 +1089,49 @@ TEST(JtacCoreAdmittanceTest, normal_candidate_uses_real_runtime_adapter)
   }
   EXPECT_GT(max_correction, 0.0);
 }
+
+TEST(JtacCoreAdmittanceTest, endpoint_candidate_holds_tau_and_uses_admittance)
+{
+  jtac_test::SimpleKinematics kinematics;
+  JtacCore core;
+  core.set_admittance_input(std::make_unique<AdmittanceRuntimeAdapter>(
+    jtac_test::make_admittance_parameters(), kinematics, "ft", "ft", "base"));
+  ASSERT_TRUE(core.configure(make_configuration(true, false, 6, true)).ok());
+  ASSERT_TRUE(
+    core.activate(make_sample(
+      {0.0, 0.0, 0.0, 0.0, 0.0, 0.0},
+      {0.0, 0.0, 0.0, 0.0, 0.0, 0.0})).ok());
+
+  const std::vector<double> endpoint = {0.1, 0.2, 0.3, 0.4, 0.5, 0.6};
+  core.endpoint_positions_ = endpoint;
+  core.endpoint_velocities_.assign(6, 0.0);
+  core.reference_positions_.assign(6, 0.0);
+  core.reference_velocities_.assign(6, 1.0);
+  core.reference_accelerations_.assign(6, 1.0);
+  core.reference_acceleration_valid_ = false;
+
+  ExecutionTrace trace;
+  admittance_controller::FaultDetail detail;
+  TestCycleInputSource input_source;
+  ASSERT_TRUE(
+    core.prepare_endpoint_candidate(0.01, input_source, trace, detail));
+  EXPECT_FALSE(trace.sampled);
+  EXPECT_EQ(core.reference_positions_, endpoint);
+  for (const double velocity : core.reference_velocities_)
+  {
+    EXPECT_DOUBLE_EQ(velocity, 0.0);
+  }
+  for (const double acceleration : core.reference_accelerations_)
+  {
+    EXPECT_DOUBLE_EQ(acceleration, 0.0);
+  }
+  EXPECT_EQ(
+    core.reference_acceleration_source_,
+    ReferenceAccelerationSource::HoldConstant);
+  EXPECT_TRUE(core.reference_acceleration_valid_);
+  EXPECT_TRUE(trace.admittance_candidate_prepared);
+  EXPECT_TRUE(core.admittance_candidate_prepared_);
+}
 }  // namespace
 }  // namespace moon_jtac_controller
 
