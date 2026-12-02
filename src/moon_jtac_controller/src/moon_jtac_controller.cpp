@@ -1670,9 +1670,12 @@ controller_interface::CallbackReturn MoonJtacController::on_configure(
       deliver_goal_results_locked();
       update_exit_state_locked();
       publish_traces_locked();
+      // 清理/错误时因结果未送达而挂起：本轮发送排空后完成资源回收。
+      finish_pending_cleanup_locked();
     });
   pending_goal_.writeFromNonRT(PendingGoal{});
   pending_cancel_.writeFromNonRT(PendingCancel{});
+  cleanup_pending_ = false;
   // 核心 configure 已重置账本/反馈通道；这里只清 ROS 句柄与诊断发布状态。
   for (auto & handle : goal_handles_)
   {
@@ -1789,20 +1792,15 @@ controller_interface::CallbackReturn MoonJtacController::on_activate(
   written_command_hash_ = 0;
   written_command_position0_ = 0.0;
   return controller_interface::CallbackReturn::SUCCESS;
-  return controller_interface::CallbackReturn::SUCCESS;
 }
 
 controller_interface::CallbackReturn MoonJtacController::on_deactivate(
   const rclcpp_lifecycle::State & /*previous_state*/)
 {
   {
-    // 生命周期切换与非实时结果发送串行化：先发送已决定的结果并确认发送，
-    // 再清理槽位；不留下“已发送但资源已回收”的窗口。
+    // 生命周期切换与非实时结果发送串行化。推荐顺序：为未结束目标决定终态
+    // 并清理运动状态 → 释放运动期 ROS 资源 → 非实时通道继续投递结果。
     std::lock_guard<std::mutex> lock(non_realtime_mutex_);
-    core_.abort_active_goal();
-    deliver_goal_results_locked();
-    // 停用前把最后几个周期的轨迹记录刷出，避免诊断信息随槽位一起清空。
-    publish_traces_locked();
     const CoreOperationResult result = core_.deactivate();
     if (!result.ok())
     {
@@ -1811,7 +1809,10 @@ controller_interface::CallbackReturn MoonJtacController::on_deactivate(
         static_cast<unsigned>(result.status), result.detail.c_str());
       return controller_interface::CallbackReturn::ERROR;
     }
-    on_deactivate_cleanup();
+    publish_traces_locked();
+    release_motion_ros_resources();
+    // 未送达结果所需的 handle/final 反馈仍保留，由定时器继续发送。
+    deliver_goal_results_locked();
   }
   return controller_interface::CallbackReturn::SUCCESS;
 }
@@ -1820,11 +1821,32 @@ controller_interface::CallbackReturn MoonJtacController::on_cleanup(
 {
   {
     std::lock_guard<std::mutex> lock(non_realtime_mutex_);
-    core_.abort_active_goal();
-    deliver_goal_results_locked();
+    const CoreOperationResult result = core_.cleanup();
     publish_traces_locked();
-    core_.cleanup();
-    on_deactivate_cleanup();
+    release_motion_ros_resources();
+    deliver_goal_results_locked();
+    if (result.status == CoreOperationStatus::ResultsPending)
+    {
+      cleanup_pending_ = true;
+      // 若本轮发送已排空，立即完成资源回收；否则保留发送通道。
+      finish_pending_cleanup_locked();
+      if (cleanup_pending_)
+      {
+        RCLCPP_WARN(
+          get_node()->get_logger(),
+          "清理时仍有未送达目标结果，保留发送通道继续投递");
+      }
+      return controller_interface::CallbackReturn::SUCCESS;
+    }
+    if (!result.ok())
+    {
+      RCLCPP_ERROR(
+        get_node()->get_logger(), "核心清理失败（%u）: %s",
+        static_cast<unsigned>(result.status), result.detail.c_str());
+      return controller_interface::CallbackReturn::ERROR;
+    }
+    release_delivery_ros_resources();
+    cleanup_pending_ = false;
   }
   if (completion_timer_)
   {
@@ -1839,12 +1861,38 @@ controller_interface::CallbackReturn MoonJtacController::on_error(
 {
   {
     std::lock_guard<std::mutex> lock(non_realtime_mutex_);
-    core_.abort_active_goal();
-    deliver_goal_results_locked();
+    const CoreOperationResult result = core_.error();
     publish_traces_locked();
-    core_.error();
-    on_deactivate_cleanup();
+    release_motion_ros_resources();
+    deliver_goal_results_locked();
+    if (result.status == CoreOperationStatus::ResultsPending)
+    {
+      cleanup_pending_ = true;
+      finish_pending_cleanup_locked();
+      if (cleanup_pending_)
+      {
+        RCLCPP_WARN(
+          get_node()->get_logger(),
+          "错误处理时仍有未送达目标结果，保留发送通道继续投递");
+      }
+      return controller_interface::CallbackReturn::SUCCESS;
+    }
+    if (!result.ok())
+    {
+      RCLCPP_ERROR(
+        get_node()->get_logger(), "核心错误清理失败（%u）: %s",
+        static_cast<unsigned>(result.status), result.detail.c_str());
+      return controller_interface::CallbackReturn::ERROR;
+    }
+    release_delivery_ros_resources();
+    cleanup_pending_ = false;
   }
+  if (completion_timer_)
+  {
+    completion_timer_->cancel();
+  }
+  completion_timer_.reset();
+  action_server_.reset();
   return controller_interface::CallbackReturn::SUCCESS;
 }
 void MoonJtacController::abort_active_goal()
@@ -1852,9 +1900,9 @@ void MoonJtacController::abort_active_goal()
   core_.abort_active_goal();
 }
 
-void MoonJtacController::on_deactivate_cleanup()
+void MoonJtacController::release_motion_ros_resources()
 {
-  // 只清理 ROS 封装自有资源；纯运行状态已由核心 deactivate/cleanup/error 清理。
+  // 只清理 ROS 运动期资源；账本、handle 与 final 反馈由交付通道管理。
   if (force_torque_sensor_ != nullptr)
   {
     force_torque_sensor_->release_interfaces();
@@ -1864,14 +1912,11 @@ void MoonJtacController::on_deactivate_cleanup()
   ft_sequence_state_.reset();
   pending_goal_.writeFromNonRT(PendingGoal{});
   pending_cancel_.writeFromNonRT(PendingCancel{});
-  for (auto & handle : goal_handles_)
-  {
-    handle.reset();
-  }
-  reset_feedback_channels();
+  core_.reset_motion_feedback_channels();
   last_feedback_publish_ = std::chrono::steady_clock::time_point{};
   last_diagnostic_publish_ = std::chrono::steady_clock::time_point{};
   last_diagnostic_sequence_ = 0;
+  last_reported_diagnostic_event_drops_ = 0;
   trace_buffer_.reset();
   cycle_sequence_ = 0;
   reset_cycle_timing();
@@ -1891,6 +1936,40 @@ void MoonJtacController::on_deactivate_cleanup()
   position_state_.clear();
   velocity_state_.clear();
   position_command_.clear();
+}
+
+void MoonJtacController::release_delivery_ros_resources()
+{
+  // 只在账本没有未送达结果时调用；此时清空 handle 和按槽位锁存的 final 反馈。
+  for (auto & handle : goal_handles_)
+  {
+    handle.reset();
+  }
+  core_.reset_delivery_feedback_channels();
+}
+
+void MoonJtacController::finish_pending_cleanup_locked()
+{
+  if (!cleanup_pending_ || core_.has_pending_results())
+  {
+    return;
+  }
+  const CoreOperationResult result = core_.cleanup();
+  if (!result.ok())
+  {
+    RCLCPP_ERROR(
+      get_node()->get_logger(), "挂起清理完成失败（%u）: %s",
+      static_cast<unsigned>(result.status), result.detail.c_str());
+    return;
+  }
+  release_delivery_ros_resources();
+  cleanup_pending_ = false;
+  if (completion_timer_)
+  {
+    completion_timer_->cancel();
+  }
+  completion_timer_.reset();
+  action_server_.reset();
 }
 void MoonJtacController::read_joint_feedback(
   int64_t receive_time_ns, JointFeedbackSample & sample) const
@@ -3474,24 +3553,6 @@ void MoonJtacController::latch_final_feedback(
     snapshot.sequence, std::memory_order_release);
 }
 
-void MoonJtacController::reset_feedback_channels()
-{
-  core_.feedback_buffer_.reset();
-  core_.diagnostic_events_.reset();
-  last_reported_diagnostic_event_drops_ = 0;
-  core_.latest_feedback_snapshot_ = GoalFeedbackSnapshot{};
-  core_.last_feedback_sequence_.store(0, std::memory_order_release);
-  for (size_t slot = 0; slot < GoalLedger::kSlotCount; ++slot)
-  {
-    core_.final_feedback_slots_[slot] = GoalFeedbackSnapshot{};
-    core_.final_feedback_sequences_[slot].store(0, std::memory_order_release);
-    core_.last_published_final_sequence_[slot] = 0;
-  }
-  core_.takeover_buffer_.reset();
-  core_.next_takeover_sequence_ = 1;
-  core_.takeover_stationary_verified_.store(false, std::memory_order_release);
-}
-
 void MoonJtacController::publish_feedback()
 {
   std::lock_guard<std::mutex> lock(non_realtime_mutex_);
@@ -3994,12 +4055,46 @@ void MoonJtacController::handle_accepted(const std::shared_ptr<GoalHandle> goal_
   std::lock_guard<std::mutex> lock(non_realtime_mutex_);
   const auto goal = goal_handle->get_goal();
   const auto goal_uuid = goal_handle->get_goal_id();
-  const size_t slot = core_.reserved_goal_slot_;
-  auto * context = core_.goal_ledger_.context(slot);
-  if (
-    slot == GoalLedger::kInvalidSlot || context == nullptr ||
-    !core_.goal_ledger_.is_active(slot) ||
-    !GoalLedger::same_uuid(context->uuid, goal_uuid))
+  size_t slot = core_.reserved_goal_slot_;
+  auto * context = slot == GoalLedger::kInvalidSlot
+    ? nullptr : core_.goal_ledger_.context(slot);
+  if (context == nullptr || !GoalLedger::same_uuid(context->uuid, goal_uuid))
+  {
+    // 停用/清理可能已清空 reserved_goal_slot_，但账本仍保留该目标的终态。
+    // handle 晚到时必须按 UUID 找到它，不能把槽位非 Active 当成过期预留。
+    slot = core_.goal_ledger_.find_by_uuid(goal_uuid);
+    context = core_.goal_ledger_.context(slot);
+  }
+  if (context == nullptr)
+  {
+    auto result = std::make_shared<FollowJointTrajectory::Result>();
+    result->error_code = FollowJointTrajectory::Result::INVALID_GOAL;
+    result->error_string = "goal reservation is missing or stale";
+    try
+    {
+      goal_handle->abort(result);
+    }
+    catch (const std::exception & exception)
+    {
+      RCLCPP_ERROR(
+        get_node()->get_logger(),
+        "accepted 预留失效终态发送失败（不重复发送）: %s", exception.what());
+    }
+    return;
+  }
+  if (context->result_decided())
+  {
+    // 目标在 handle 绑定前已因停用/清理被结案：绑定 handle 后交给同一
+    // 非实时发送通道；不得重新发布 pending 或重新启动运动。
+    if (core_.reserved_goal_slot_ == slot)
+    {
+      core_.reserved_goal_slot_ = GoalLedger::kInvalidSlot;
+    }
+    goal_handles_[slot] = goal_handle;
+    deliver_goal_results_locked();
+    return;
+  }
+  if (!core_.goal_ledger_.is_active(slot))
   {
     auto result = std::make_shared<FollowJointTrajectory::Result>();
     result->error_code = FollowJointTrajectory::Result::INVALID_GOAL;

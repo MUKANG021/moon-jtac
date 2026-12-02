@@ -207,7 +207,13 @@ protected:
     const admittance_controller::FaultDetail * candidate_rejection = nullptr);
   void publish_feedback();
   void publish_traces();
-  void on_deactivate_cleanup();
+  /// 只释放运动期 ROS 资源：接口引用、命令/反馈缓冲与接管通道。
+  /// 不清除 goal_handles_ 和各槽位 final 反馈，未送达结果仍可继续发送。
+  void release_motion_ros_resources();
+  /// 结果全部送达后释放交付期 ROS 资源：handle 表与 final 反馈通道。
+  void release_delivery_ros_resources();
+  /// 清理因未送达结果而挂起；发送通道排空后由非实时定时器完成资源回收。
+  void finish_pending_cleanup_locked();
   /// 构造并发布一份完整快照；bypass_rate=true 用于 final 反馈。
   bool publish_feedback_snapshot_locked(
     const GoalFeedbackSnapshot & snapshot, bool bypass_rate);
@@ -218,7 +224,6 @@ protected:
   /// 每个槽位的 final 反馈独立锁存；发布线程慢于更新线程也不会丢失。
   void latch_final_feedback(size_t slot, const GoalFeedbackSnapshot & snapshot);
   bool publish_final_feedback_locked(size_t slot);
-  void reset_feedback_channels();
 
   // 已持有 non_realtime_mutex_ 时调用的实现；生命周期清理也使用这些版本。
   void deliver_goal_results_locked();
@@ -516,6 +521,9 @@ protected:
   rclcpp::Publisher<std_msgs::msg::String>::SharedPtr diagnostic_status_publisher_;
   std::mutex non_realtime_mutex_;
   rclcpp::TimerBase::SharedPtr completion_timer_;
+  // 清理/错误时账本仍有未送达结果：保留发送定时器、Action 服务与 handle，
+  // 由非实时定时器继续发送；排空后再完成资源回收。
+  bool cleanup_pending_ = false;
 };
 
 }  // namespace moon_jtac_controller

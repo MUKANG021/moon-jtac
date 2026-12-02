@@ -18,10 +18,13 @@
 #include <gtest/gtest.h>
 
 #include <array>
+#include <atomic>
+#include <chrono>
 #include <cmath>
 #include <limits>
 #include <memory>
 #include <string>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -487,6 +490,192 @@ TEST(JtacCoreTest, periodic_input_does_not_resize_preallocated_buffers)
   EXPECT_EQ(core.feedback_.size(), 2u);
 }
 
+TEST(JtacCoreDeliveryTest, ledger_reset_waits_for_realtime_access)
+{
+  GoalLedger ledger;
+  GoalContext context;
+  context.uuid.fill(2);
+  context.goal_id = 3;
+  context.execution_generation = 4;
+  const size_t slot = ledger.admit(context);
+  ASSERT_NE(slot, GoalLedger::kInvalidSlot);
+  ledger.rt_enter(slot);
+
+  std::atomic<bool> reset_done{false};
+  std::thread resetter([&ledger, &reset_done]() {
+      ledger.reset();
+      reset_done.store(true, std::memory_order_release);
+    });
+  for (int attempt = 0; attempt < 50 && !reset_done.load(std::memory_order_acquire);
+    ++attempt)
+  {
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+  }
+  EXPECT_FALSE(reset_done.load(std::memory_order_acquire));
+  EXPECT_EQ(ledger.rt_access_count(slot), 1u);
+
+  ledger.rt_exit(slot);
+  resetter.join();
+  EXPECT_TRUE(reset_done.load(std::memory_order_acquire));
+  EXPECT_FALSE(ledger.has_active_goal());
+  EXPECT_FALSE(ledger.has_pending_results());
+  EXPECT_EQ(ledger.find_by_uuid(context.uuid), GoalLedger::kInvalidSlot);
+}
+
+TEST(JtacCoreDeliveryTest, deactivate_keeps_results_until_acknowledged)
+{
+  JtacCore core;
+  ASSERT_TRUE(core.configure(make_configuration()).ok());
+  ASSERT_TRUE(core.activate(make_sample({0.0, 0.0})).ok());
+
+  GoalContext context;
+  context.uuid.fill(7);
+  context.goal_id = 1;
+  context.execution_generation = 1;
+  context.phase = GoalPhase::Pending;
+  core.capture_parameter_versions(context);
+  const size_t slot = core.goal_ledger_.admit(context);
+  ASSERT_NE(slot, GoalLedger::kInvalidSlot);
+  ASSERT_TRUE(core.goal_ledger_.start(slot));
+
+  const auto deactivated = core.deactivate();
+  ASSERT_TRUE(deactivated.ok());
+  EXPECT_FALSE(core.active());
+  EXPECT_TRUE(core.configured());
+  EXPECT_FALSE(core.goal_ledger_.has_active_goal());
+  EXPECT_EQ(core.pending_result_count(), 1u);
+  const auto * ended = core.goal_ledger_.context(slot);
+  ASSERT_NE(ended, nullptr);
+  EXPECT_EQ(ended->outcome, GoalOutcome::Aborted);
+  EXPECT_EQ(ended->stop_failure_reason, StopReason::Deactivated);
+  EXPECT_TRUE(ended->result_decided());
+
+  // 未送达结果阻止重新配置/激活，完整清理返回明确未完成状态。
+  EXPECT_EQ(
+    core.configure(make_configuration()).status,
+    CoreOperationStatus::ResultsPending);
+  EXPECT_EQ(
+    core.activate(make_sample({0.0, 0.0})).status,
+    CoreOperationStatus::ResultsPending);
+  EXPECT_EQ(core.cleanup().status, CoreOperationStatus::ResultsPending);
+  EXPECT_TRUE(core.configured());
+  EXPECT_EQ(core.joint_names_.size(), 2u);
+  EXPECT_TRUE(core.goal_ledger_.context(slot) != nullptr);
+
+  size_t taken = GoalLedger::kInvalidSlot;
+  ASSERT_TRUE(core.goal_ledger_.take_ready(taken));
+  EXPECT_EQ(taken, slot);
+  ASSERT_TRUE(core.goal_ledger_.acknowledge_result(taken));
+  EXPECT_EQ(core.pending_result_count(), 0u);
+
+  EXPECT_TRUE(core.cleanup().ok());
+  EXPECT_FALSE(core.configured());
+  EXPECT_TRUE(core.joint_names_.empty());
+  EXPECT_FALSE(core.goal_ledger_.is_ready(slot));
+  EXPECT_EQ(core.goal_ledger_.context(slot)->goal_id, 0u);
+}
+
+TEST(JtacCoreDeliveryTest, multiple_results_are_released_individually)
+{
+  JtacCore core;
+  ASSERT_TRUE(core.configure(make_configuration()).ok());
+  ASSERT_TRUE(core.activate(make_sample({0.0, 0.0})).ok());
+
+  const auto admit = [&core](uint64_t id) {
+      GoalContext context;
+      context.uuid.fill(static_cast<uint8_t>(id));
+      context.goal_id = id;
+      context.execution_generation = id * 10;
+      context.phase = GoalPhase::Pending;
+      core.capture_parameter_versions(context);
+      const size_t slot = core.goal_ledger_.admit(context);
+      EXPECT_NE(slot, GoalLedger::kInvalidSlot);
+      EXPECT_TRUE(core.goal_ledger_.start(slot));
+      return slot;
+    };
+  const size_t first = admit(1);
+  ASSERT_TRUE(core.goal_ledger_.finish(
+    first, GoalOutcome::Succeeded, StopReason::None));
+  const size_t second = admit(2);
+  ASSERT_TRUE(core.goal_ledger_.finish(
+    second, GoalOutcome::Aborted, StopReason::InvalidInput));
+  const size_t third = admit(3);
+
+  ASSERT_TRUE(core.deactivate().ok());
+  EXPECT_EQ(core.pending_result_count(), 3u);
+
+  // 只确认一个结果：对应槽位释放，另外两个仍然待发送。
+  size_t taken = GoalLedger::kInvalidSlot;
+  ASSERT_TRUE(core.goal_ledger_.take_ready(taken));
+  ASSERT_TRUE(core.goal_ledger_.acknowledge_result(taken));
+  EXPECT_EQ(core.pending_result_count(), 2u);
+  EXPECT_EQ(core.cleanup().status, CoreOperationStatus::ResultsPending);
+  EXPECT_TRUE(core.goal_ledger_.is_ready(third));
+
+  while (core.goal_ledger_.take_ready(taken))
+  {
+    ASSERT_TRUE(core.goal_ledger_.acknowledge_result(taken));
+  }
+  EXPECT_EQ(core.pending_result_count(), 0u);
+  EXPECT_TRUE(core.cleanup().ok());
+}
+
+TEST(JtacCoreDeliveryTest, accepted_goal_is_found_by_uuid_after_deactivate)
+{
+  JtacCore core;
+  ASSERT_TRUE(core.configure(make_configuration()).ok());
+  ASSERT_TRUE(core.activate(make_sample({0.0, 0.0})).ok());
+
+  GoalContext context;
+  context.uuid.fill(9);
+  context.goal_id = 44;
+  context.execution_generation = 55;
+  context.phase = GoalPhase::Pending;
+  core.capture_parameter_versions(context);
+  const size_t slot = core.goal_ledger_.admit(context);
+  ASSERT_NE(slot, GoalLedger::kInvalidSlot);
+
+  // handle_accepted 尚未到达就停用：运动结束，但账本保留终态。
+  ASSERT_TRUE(core.deactivate().ok());
+  EXPECT_TRUE(core.goal_ledger_.is_ready(slot));
+  EXPECT_EQ(core.goal_ledger_.find_by_uuid(context.uuid), slot);
+  EXPECT_EQ(core.pending_result_count(), 1u);
+  EXPECT_EQ(core.cleanup().status, CoreOperationStatus::ResultsPending);
+}
+
+TEST(JtacCoreDeliveryTest, deactivate_preserves_final_feedback_for_pending_slot)
+{
+  JtacCore core;
+  ASSERT_TRUE(core.configure(make_configuration()).ok());
+  ASSERT_TRUE(core.activate(make_sample({0.0, 0.0})).ok());
+
+  GoalContext context;
+  context.uuid.fill(3);
+  context.goal_id = 5;
+  context.execution_generation = 6;
+  context.phase = GoalPhase::Pending;
+  core.capture_parameter_versions(context);
+  const size_t slot = core.goal_ledger_.admit(context);
+  ASSERT_NE(slot, GoalLedger::kInvalidSlot);
+  ASSERT_TRUE(core.goal_ledger_.start(slot));
+
+  core.final_feedback_slots_[slot].sequence = 99;
+  core.final_feedback_slots_[slot].slot = slot;
+  core.final_feedback_sequences_[slot].store(99, std::memory_order_release);
+
+  ASSERT_TRUE(core.deactivate().ok());
+  // 按槽位锁存的 final 反馈属于未送达结果，不能随运动期复位清空。
+  EXPECT_EQ(core.final_feedback_slots_[slot].sequence, 99u);
+  EXPECT_EQ(core.final_feedback_sequences_[slot].load(), 99u);
+  EXPECT_EQ(core.cleanup().status, CoreOperationStatus::ResultsPending);
+  EXPECT_EQ(core.final_feedback_slots_[slot].sequence, 99u);
+
+  size_t taken = GoalLedger::kInvalidSlot;
+  ASSERT_TRUE(core.goal_ledger_.take_ready(taken));
+  ASSERT_TRUE(core.goal_ledger_.acknowledge_result(taken));
+  EXPECT_TRUE(core.cleanup().ok());
+  EXPECT_EQ(core.final_feedback_slots_[slot].sequence, 0u);
+}
 }  // namespace
 }  // namespace moon_jtac_controller
 

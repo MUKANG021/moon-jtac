@@ -541,6 +541,73 @@ public:
     return count;
   }
 
+  size_t pending_result_count_for_test() const
+  {
+    return core_.goal_ledger_.pending_result_count();
+  }
+
+  /// 测试注入目标没有真实 Action handle；模拟发送成功后释放结果槽位，
+  /// 使生命周期测试可以继续重新激活/配置。
+  void acknowledge_pending_results_for_test()
+  {
+    size_t slot = moon_jtac_controller::GoalLedger::kInvalidSlot;
+    while (core_.goal_ledger_.take_ready(slot))
+    {
+      goal_handles_[slot].reset();
+      core_.final_feedback_slots_[slot] = moon_jtac_controller::GoalFeedbackSnapshot{};
+      core_.final_feedback_sequences_[slot].store(0, std::memory_order_release);
+      core_.last_published_final_sequence_[slot] = 0;
+      if (!core_.goal_ledger_.acknowledge_result(slot))
+      {
+        break;
+      }
+    }
+    core_.goal_active_.store(false, std::memory_order_release);
+  }
+
+  bool goal_handle_present_for_test(size_t slot) const
+  {
+    return slot < goal_handles_.size() && goal_handles_[slot] != nullptr;
+  }
+
+  std::shared_ptr<GoalHandle> take_goal_handle_for_test(size_t slot)
+  {
+    if (slot >= goal_handles_.size())
+    {
+      return nullptr;
+    }
+    auto handle = goal_handles_[slot];
+    goal_handles_[slot].reset();
+    return handle;
+  }
+
+  void restore_goal_handle_for_test(
+    size_t slot, const std::shared_ptr<GoalHandle> & handle)
+  {
+    if (slot < goal_handles_.size())
+    {
+      goal_handles_[slot] = handle;
+    }
+  }
+
+  bool cleanup_pending_for_test() const { return cleanup_pending_; }
+  bool completion_timer_alive_for_test() const { return completion_timer_ != nullptr; }
+  bool action_server_alive_for_test() const { return action_server_ != nullptr; }
+  size_t active_slot_for_test() const { return core_.goal_ledger_.active_slot(); }
+  void finish_pending_cleanup_for_test()
+  {
+    std::lock_guard<std::mutex> lock(non_realtime_mutex_);
+    finish_pending_cleanup_locked();
+  }
+  void handle_accepted_for_test(const std::shared_ptr<GoalHandle> & handle)
+  {
+    handle_accepted(handle);
+  }
+  size_t goal_slot_for_uuid_for_test(const rclcpp_action::GoalUUID & uuid) const
+  {
+    return core_.goal_ledger_.find_by_uuid(uuid);
+  }
+
   rclcpp_action::GoalResponse goal_response_for_test(
     std::shared_ptr<const FollowJointTrajectory::Goal> goal)
   {
@@ -4796,6 +4863,10 @@ TEST(MoonJtacControllerTest, reload_clears_old_goal_diagnostics_and_events)
   EXPECT_TRUE(had_final_feedback);
   EXPECT_GT(rig.controller.diagnostic_events_pending_for_test(), 0u);
 
+  // 测试注入目标没有真实 handle；先模拟送达确认，再验证完整清理。
+  rig.controller.acknowledge_pending_results_for_test();
+  ASSERT_EQ(rig.controller.pending_result_count_for_test(), 0u);
+
   // 重新加载后旧目标的 final 反馈、事件队列、待处理请求和周期统计都不能
   // 进入新实例；新实例从 Hold 开始，不续跑旧目标。
   ASSERT_EQ(
@@ -4928,6 +4999,9 @@ TEST(MoonJtacControllerTest, deactivate_during_execution_cleans_and_reactivates)
   EXPECT_FALSE(rig.controller.has_active_goal_for_test());
   EXPECT_EQ(
     rig.controller.state(), admittance_controller::ExecutionState::Uninitialized);
+  // 停用生成 Aborted 终态；没有真实 handle 时结果必须保留而不是被清空。
+  EXPECT_EQ(rig.controller.ready_result_count(), 1u);
+  rig.controller.acknowledge_pending_results_for_test();
   EXPECT_EQ(rig.controller.ready_result_count(), 0u);
 
   ASSERT_TRUE(rig.controller.activate_for_test());
@@ -4953,6 +5027,10 @@ TEST(MoonJtacControllerTest, deactivate_while_goal_pending_cleans_and_reactivate
   EXPECT_FALSE(rig.controller.has_active_goal_for_test());
   EXPECT_EQ(
     rig.controller.state(), admittance_controller::ExecutionState::Uninitialized);
+  // 接管前停用也要产生一次终态，并保留到送达确认。
+  EXPECT_EQ(rig.controller.ready_result_count(), 1u);
+  rig.controller.acknowledge_pending_results_for_test();
+
   ASSERT_TRUE(rig.controller.activate_for_test());
   EXPECT_EQ(rig.controller.state(), admittance_controller::ExecutionState::Hold);
 
@@ -4964,6 +5042,174 @@ TEST(MoonJtacControllerTest, deactivate_while_goal_pending_cleans_and_reactivate
     controller_interface::return_type::OK);
   EXPECT_EQ(rig.controller.state(), admittance_controller::ExecutionState::Running);
   EXPECT_DOUBLE_EQ(rig.controller.active_trajectory_time(), 0.0);
+}
+
+TEST(MoonJtacControllerTest, deactivate_retains_unsent_result_and_pending_cleanup)
+{
+  MoonControllerRig rig;
+  ASSERT_TRUE(rig.setup());
+  ASSERT_TRUE(rig.controller.inject_running_goal());
+  const auto period = rclcpp::Duration::from_seconds(0.01);
+  ASSERT_EQ(
+    rig.controller.update(rclcpp::Time(0), period),
+    controller_interface::return_type::OK);
+  ASSERT_TRUE(rig.controller.force_fault_for_test());
+  ASSERT_EQ(
+    rig.controller.update(rclcpp::Time(0), period),
+    controller_interface::return_type::OK);
+  const size_t slot = rig.controller.active_slot_for_test();
+  ASSERT_NE(slot, moon_jtac_controller::GoalLedger::kInvalidSlot);
+  ASSERT_EQ(rig.controller.ready_result_count(), 1u);
+  ASSERT_GT(rig.controller.final_feedback_sequence_for_test(slot), 0u);
+
+  ASSERT_TRUE(rig.controller.deactivate_for_test());
+  EXPECT_FALSE(rig.controller.has_active_goal_for_test());
+  EXPECT_EQ(
+    rig.controller.state(), admittance_controller::ExecutionState::Uninitialized);
+  // 停用后结果与 final 反馈仍然存在；发送通道继续持有句柄与定时器。
+  EXPECT_EQ(rig.controller.ready_result_count(), 1u);
+  EXPECT_EQ(rig.controller.pending_result_count_for_test(), 1u);
+  EXPECT_GT(rig.controller.final_feedback_sequence_for_test(slot), 0u);
+  EXPECT_TRUE(rig.controller.completion_timer_alive_for_test());
+  EXPECT_TRUE(rig.controller.action_server_alive_for_test());
+
+  ASSERT_EQ(
+    rig.controller.on_cleanup(rclcpp_lifecycle::State()),
+    controller_interface::CallbackReturn::SUCCESS);
+  EXPECT_TRUE(rig.controller.cleanup_pending_for_test());
+  EXPECT_EQ(rig.controller.ready_result_count(), 1u);
+  EXPECT_TRUE(rig.controller.completion_timer_alive_for_test());
+  EXPECT_TRUE(rig.controller.action_server_alive_for_test());
+  // 结果未排空时拒绝重新配置，避免覆盖旧结果所需数据。
+  EXPECT_EQ(
+    rig.controller.on_configure(rclcpp_lifecycle::State()),
+    controller_interface::CallbackReturn::ERROR);
+
+  // 模拟发送成功（真实 Action handle 由专门用例覆盖），排空后完成清理。
+  rig.controller.acknowledge_pending_results_for_test();
+  ASSERT_EQ(rig.controller.pending_result_count_for_test(), 0u);
+  rig.controller.finish_pending_cleanup_for_test();
+  EXPECT_FALSE(rig.controller.cleanup_pending_for_test());
+  EXPECT_FALSE(rig.controller.completion_timer_alive_for_test());
+  EXPECT_FALSE(rig.controller.action_server_alive_for_test());
+  ASSERT_EQ(
+    rig.controller.on_configure(rclcpp_lifecycle::State()),
+    controller_interface::CallbackReturn::SUCCESS);
+}
+
+TEST(MoonJtacControllerTest, deactivate_missing_handle_then_resend_succeeds)
+{
+  MoonControllerRig rig;
+  ASSERT_TRUE(rig.setup());
+  rig.feedback_follows_command = true;
+  auto controller_node = rig.controller.node_for_test();
+  auto client_node = std::make_shared<rclcpp::Node>("jtac_resend_client");
+  auto client = rclcpp_action::create_client<FollowJointTrajectory>(
+    client_node, "/test_moon_jtac_controller/follow_joint_trajectory");
+  rclcpp::executors::SingleThreadedExecutor executor;
+  executor.add_node(controller_node->get_node_base_interface());
+  executor.add_node(client_node);
+  std::atomic<bool> stop_spinner{false};
+  std::thread spinner([&executor, &stop_spinner]() {
+      while (!stop_spinner.load(std::memory_order_acquire))
+      {
+        executor.spin_some(std::chrono::milliseconds(2));
+      }
+    });
+
+  ASSERT_TRUE(client->wait_for_action_server(std::chrono::seconds(3)));
+  auto goal_future = client->async_send_goal(*make_valid_goal());
+  ASSERT_EQ(
+    goal_future.wait_for(std::chrono::seconds(3)), std::future_status::ready);
+  auto goal_handle = goal_future.get();
+  ASSERT_NE(goal_handle, nullptr);
+  auto result_future = client->async_get_result(goal_handle);
+
+  size_t slot = moon_jtac_controller::GoalLedger::kInvalidSlot;
+  for (int wait = 0; wait < 200; ++wait)
+  {
+    slot = rig.controller.active_slot_for_test();
+    if (slot != moon_jtac_controller::GoalLedger::kInvalidSlot &&
+      rig.controller.goal_handle_present_for_test(slot))
+    {
+      break;
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(2));
+  }
+  ASSERT_NE(slot, moon_jtac_controller::GoalLedger::kInvalidSlot);
+  auto saved_handle = rig.controller.take_goal_handle_for_test(slot);
+  ASSERT_NE(saved_handle, nullptr);
+
+  const auto period = rclcpp::Duration::from_seconds(0.01);
+  int64_t now_ns = 0;
+  for (int cycle = 0; cycle < 50 &&
+    rig.controller.state() != admittance_controller::ExecutionState::Running; ++cycle)
+  {
+    now_ns += 10000000;
+    ASSERT_EQ(
+      rig.controller.update(rclcpp::Time(now_ns), period),
+      controller_interface::return_type::OK);
+  }
+  ASSERT_EQ(
+    rig.controller.state(), admittance_controller::ExecutionState::Running);
+  ASSERT_TRUE(rig.controller.force_fault_for_test());
+  ASSERT_EQ(
+    rig.controller.update(rclcpp::Time(now_ns + 10000000), period),
+    controller_interface::return_type::OK);
+  ASSERT_EQ(rig.controller.ready_result_count(), 1u);
+
+  // 第一次发送时 handle 缺失：停用后结果仍在，不得清空或重复生成终态。
+  ASSERT_TRUE(rig.controller.deactivate_for_test());
+  EXPECT_EQ(rig.controller.ready_result_count(), 1u);
+  EXPECT_FALSE(rig.controller.goal_handle_present_for_test(slot));
+
+  // handle_accepted 晚到：按 UUID 找到已决定的终态，绑定原 handle 后发送。
+  rig.controller.handle_accepted_for_test(saved_handle);
+  ASSERT_EQ(
+    result_future.wait_for(std::chrono::seconds(3)), std::future_status::ready);
+  const auto wrapped = result_future.get();
+  EXPECT_EQ(wrapped.code, rclcpp_action::ResultCode::ABORTED);
+  for (int wait = 0; wait < 100 && rig.controller.ready_result_count() != 0; ++wait)
+  {
+    std::this_thread::sleep_for(std::chrono::milliseconds(2));
+  }
+  EXPECT_EQ(rig.controller.ready_result_count(), 0u);
+  EXPECT_FALSE(rig.controller.goal_handle_present_for_test(slot));
+
+  stop_spinner.store(true, std::memory_order_release);
+  spinner.join();
+}
+
+TEST(MoonJtacControllerTest, accepted_before_deactivate_can_be_found_by_uuid)
+{
+  MoonControllerRig rig;
+  ASSERT_TRUE(rig.setup());
+  auto goal = make_valid_goal();
+  EXPECT_EQ(
+    rig.controller.goal_response_for_test(goal),
+    rclcpp_action::GoalResponse::ACCEPT_AND_EXECUTE);
+  const size_t slot = rig.controller.active_slot_for_test();
+  ASSERT_NE(slot, moon_jtac_controller::GoalLedger::kInvalidSlot);
+  const rclcpp_action::GoalUUID uuid{};
+  EXPECT_EQ(rig.controller.goal_slot_for_uuid_for_test(uuid), slot);
+  EXPECT_FALSE(rig.controller.goal_handle_present_for_test(slot));
+
+  // handle_accepted 尚未到达就停用：槽位不再是 Active，但终态与身份保留。
+  ASSERT_TRUE(rig.controller.deactivate_for_test());
+  EXPECT_FALSE(rig.controller.has_active_goal_for_test());
+  EXPECT_EQ(rig.controller.ready_result_count(), 1u);
+  EXPECT_EQ(rig.controller.goal_slot_for_uuid_for_test(uuid), slot);
+  EXPECT_FALSE(rig.controller.goal_handle_present_for_test(slot));
+
+  ASSERT_EQ(
+    rig.controller.on_cleanup(rclcpp_lifecycle::State()),
+    controller_interface::CallbackReturn::SUCCESS);
+  EXPECT_EQ(rig.controller.goal_slot_for_uuid_for_test(uuid), slot);
+  rig.controller.acknowledge_pending_results_for_test();
+  rig.controller.finish_pending_cleanup_for_test();
+  EXPECT_EQ(
+    rig.controller.goal_slot_for_uuid_for_test(uuid),
+    moon_jtac_controller::GoalLedger::kInvalidSlot);
 }
 
 TEST(MoonJtacControllerTest, action_client_completes_goal_and_releases_resources)

@@ -51,10 +51,19 @@ public:
   GoalLedger();
 
   /// 生命周期切换时清空所有槽位；只允许在非实时线程调用。
+  /// 清空前等待实时线程退出所有槽位，不能直接把访问计数强制清零。
   void reset();
 
   /// 为非实时接收的目标预留槽位并写入上下文；没有空槽时返回 kInvalidSlot。
   size_t admit(const GoalContext & context);
+
+  /// 按 Goal UUID 查找仍在账本中的目标槽位（Reserved/Active/待发送结果）。
+  /// 用于 handle_accepted 晚到时，按身份找到停用/清理前已记录终态的目标。
+  size_t find_by_uuid(const std::array<uint8_t, 16> & uuid) const;
+
+  /// 是否还有 ResultReady/Delivering 的结果等待送达确认。
+  bool has_pending_results() const;
+  size_t pending_result_count() const;
 
   /// 只读或由实时线程更新当前目标；返回 nullptr 表示槽位无效。
   GoalContext * context(size_t slot);

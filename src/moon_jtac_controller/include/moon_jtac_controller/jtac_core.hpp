@@ -97,6 +97,7 @@ enum class CoreOperationStatus : uint8_t
 {
   Ok = 0,
   WrongState,
+  ResultsPending,
   InvalidConfiguration,
   CannotAllocate,
   AdmittanceUnavailable,
@@ -195,17 +196,24 @@ public:
 
   // ===== 生命周期 =====
   /// 只允许在未配置或已配置（重新配置）时调用；失败不留下已配置状态。
+  /// 仍有未送达结果时返回 ResultsPending，拒绝覆盖旧结果所需的数据。
   CoreOperationResult configure(const JtacConfiguration & configuration);
   /// 只允许在已配置且未激活时调用；初始反馈无效或状态机无法进入 Hold
-  /// 时不改变“已配置但未激活”的状态。
+  /// 时不改变“已配置但未激活”的状态。未送达结果未排空时返回 ResultsPending。
   CoreOperationResult activate(const JointFeedbackSample & initial_feedback);
-  /// 允许重复停用；清理运动输出与运行期状态并保留配置。
-  /// 调用方应先 abort_active_goal() 并发送完已决定的结果，再调用本方法。
+  /// 允许重复停用；清理运动输出与运动运行状态，保留配置和未送达结果。
+  /// 调用方应在实时周期退出后调用；结果由非实时发送通道继续处理。
   CoreOperationResult deactivate();
-  /// 清理到未配置状态。调用方应已发送完已决定的结果。
+  /// 清理到未配置状态。仍有未送达结果时先停止运动并返回 ResultsPending，
+  /// 保留账本、最终反馈与配置；结果确认后再调用一次即可完成清理。
   CoreOperationResult cleanup();
-  /// 与 cleanup 相同的清理语义；错误处理不保留半有效实例。
+  /// 与 cleanup 相同的清理语义；错误处理不保留半有效实例，
+  /// 但同样不会丢弃未送达结果。
   CoreOperationResult error();
+
+  /// 未送达结果（ResultReady/Delivering）数量与存在性。
+  bool has_pending_results() const;
+  size_t pending_result_count() const;
 
   // ===== 输入管理 =====
   /// 校验一帧关节反馈并推进差分速度估计、实际速度来源与接管快照。
@@ -251,6 +259,12 @@ public:
   bool configured() const;
   bool active() const;
   CoreLifecycleState lifecycle_state() const;
+
+  /// 运动期反馈/接管通道复位；不清除按槽位锁存的 final 反馈。
+  void reset_motion_feedback_channels();
+  /// 交付期反馈通道复位：清空各槽位 final 快照与已发送标记。
+  /// 只允许在没有未送达结果时调用。
+  void reset_delivery_feedback_channels();
 
   // ===== 预分配运行状态（第 9 步迁移窗口） =====
   JtacConfiguration configuration_;
@@ -391,6 +405,8 @@ public:
   int64_t ft_receive_time_ns_ = 0;
 
 private:
+  void reset_motion_runtime();
+  void reset_delivery_runtime();
   void reset_configured_runtime();
   void reset_allocated_buffers();
   void allocate_buffers(size_t joint_count);

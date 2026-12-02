@@ -124,6 +124,13 @@ bool JtacCore::array_matches_joint_count(const std::vector<double> & values) con
 CoreOperationResult JtacCore::configure(const JtacConfiguration & configuration)
 {
   CoreOperationResult result;
+  if (has_pending_results())
+  {
+    result.status = CoreOperationStatus::ResultsPending;
+    result.detail =
+      "unsent goal results must be delivered before reconfiguration";
+    return result;
+  }
   if (active())
   {
     result.status = CoreOperationStatus::WrongState;
@@ -429,29 +436,24 @@ void JtacCore::reset_allocated_buffers()
   stop_configured_ = false;
   stop_generator_.reset();
   state_machine_.reset();
-  goal_ledger_.reset();
-  takeover_buffer_.reset();
-  feedback_buffer_.reset();
-  diagnostic_events_.reset();
 }
 
-void JtacCore::reset_configured_runtime()
+void JtacCore::reset_motion_feedback_channels()
 {
-  state_machine_.reset();
-  goal_ledger_.reset();
-  current_goal_slot_ = GoalLedger::kInvalidSlot;
-  reserved_goal_slot_ = GoalLedger::kInvalidSlot;
-  current_trajectory_slot_ = 0;
-  last_consumed_request_ = 0;
-  next_cancel_sequence_ = 1;
-  last_consumed_cancel_ = 0;
-  goal_active_.store(false, std::memory_order_release);
+  // 接管状态与周期反馈只描述当前运动期；按槽位锁存的 final 反馈不属于这里。
   next_takeover_sequence_ = 1;
   takeover_buffer_.reset();
   takeover_stationary_verified_.store(false, std::memory_order_release);
   next_feedback_sequence_ = 1;
   feedback_buffer_.reset();
   diagnostic_events_.reset();
+  latest_feedback_snapshot_ = GoalFeedbackSnapshot{};
+  last_feedback_sequence_.store(0, std::memory_order_release);
+}
+
+void JtacCore::reset_delivery_feedback_channels()
+{
+  // 只在确认没有未送达结果后调用；这些槽位可能正被发送线程读取。
   for (auto & snapshot : final_feedback_slots_)
   {
     snapshot = GoalFeedbackSnapshot{};
@@ -461,8 +463,20 @@ void JtacCore::reset_configured_runtime()
     sequence.store(0, std::memory_order_release);
   }
   last_published_final_sequence_.fill(0);
-  last_feedback_sequence_.store(0, std::memory_order_release);
-  latest_feedback_snapshot_ = GoalFeedbackSnapshot{};
+}
+
+void JtacCore::reset_motion_runtime()
+{
+  // 只清理运动期状态。GoalLedger 与 final 反馈槽位保留，供停用后继续发送
+  // 尚未确认送达的结果；这里不重置任何结果状态。
+  state_machine_.reset();
+  current_goal_slot_ = GoalLedger::kInvalidSlot;
+  reserved_goal_slot_ = GoalLedger::kInvalidSlot;
+  current_trajectory_slot_ = 0;
+  last_consumed_request_ = 0;
+  next_cancel_sequence_ = 1;
+  last_consumed_cancel_ = 0;
+  goal_active_.store(false, std::memory_order_release);
   command_baseline_ready_ = false;
   feedback_velocity_valid_ = false;
   difference_velocity_current_valid_ = false;
@@ -484,8 +498,32 @@ void JtacCore::reset_configured_runtime()
   ft_sequence_number_ = 0;
   ft_has_receive_time_ = false;
   ft_receive_time_ns_ = 0;
+  reset_motion_feedback_channels();
   reset_stop_runtime();
 }
+
+void JtacCore::reset_delivery_runtime()
+{
+  goal_ledger_.reset();
+  reset_delivery_feedback_channels();
+}
+
+void JtacCore::reset_configured_runtime()
+{
+  reset_motion_runtime();
+  reset_delivery_runtime();
+}
+
+bool JtacCore::has_pending_results() const
+{
+  return goal_ledger_.has_pending_results();
+}
+
+size_t JtacCore::pending_result_count() const
+{
+  return goal_ledger_.pending_result_count();
+}
+
 
 CoreOperationResult JtacCore::activate(const JointFeedbackSample & initial_feedback)
 {
@@ -494,6 +532,12 @@ CoreOperationResult JtacCore::activate(const JointFeedbackSample & initial_feedb
   {
     result.status = CoreOperationStatus::WrongState;
     result.detail = "activate requires a configured, inactive core";
+    return result;
+  }
+  if (has_pending_results())
+  {
+    result.status = CoreOperationStatus::ResultsPending;
+    result.detail = "unsent goal results must be delivered before reactivation";
     return result;
   }
   const size_t joint_count = joint_names_.size();
@@ -508,6 +552,8 @@ CoreOperationResult JtacCore::activate(const JointFeedbackSample & initial_feedb
   }
   try
   {
+    // 激活前账本不应再有未送达结果；清空交付期通道，建立新的运动基准。
+    reset_delivery_runtime();
     initial_positions_ = initial_feedback.positions;
     const bool velocity_valid =
       initial_feedback.velocities_available &&
@@ -621,7 +667,8 @@ CoreOperationResult JtacCore::deactivate()
     return result;
   }
   abort_active_goal();
-  reset_configured_runtime();
+  // 运动输出与运动期状态立即复位；账本和 final 反馈保留给非实时发送通道。
+  reset_motion_runtime();
   lifecycle_state_.store(
     static_cast<uint8_t>(CoreLifecycleState::Configured),
     std::memory_order_release);
@@ -632,7 +679,19 @@ CoreOperationResult JtacCore::cleanup()
 {
   CoreOperationResult result;
   abort_active_goal();
-  reset_configured_runtime();
+  reset_motion_runtime();
+  if (has_pending_results())
+  {
+    // 停用后结果仍由非实时通道发送；这里不能清空账本、final 反馈或配置，
+    // 也不能把“清理已返回”解释成结果已经送达。
+    lifecycle_state_.store(
+      static_cast<uint8_t>(CoreLifecycleState::Configured),
+      std::memory_order_release);
+    result.status = CoreOperationStatus::ResultsPending;
+    result.detail = "goal results are still pending delivery";
+    return result;
+  }
+  reset_delivery_runtime();
   reset_allocated_buffers();
   configuration_ = JtacConfiguration{};
   joint_names_.clear();

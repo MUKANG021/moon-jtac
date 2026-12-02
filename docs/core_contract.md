@@ -586,6 +586,16 @@ valid/age/sequence 接口存在时才标记 `Hardware`。`make_start_state`、
 主执行流水线（采样/检查/停止/命令出口）仍由 ROS `update()` 驱动，但只读写
 核心拥有的状态，不再保留第二份积分、滤波、目标或停止状态；完整迁移留待第 9 步。
 
+**第 8 步补充：未送达结果的生命周期**：`deactivate()` 只复位运动期状态，
+保留 `GoalLedger` 中 `ResultReady/Delivering` 的目标、按槽位锁存的 final 反馈、
+handle 与配置；结果仍由非实时发送通道继续投递，运动输出权不因结果未送达而保留。
+`cleanup()/error()` 在有未送达结果时先停运动并返回 `ResultsPending`，不清空账本、
+final 反馈或配置；结果确认后再调用一次才完成资源清理。存在未送达结果时拒绝
+`configure()/activate()`，避免新配置覆盖旧结果所需数据。`handle_accepted` 晚到时
+按 Goal UUID 在账本中找到停用/清理前已记录的终态，绑定 handle 后交给同一发送
+通道，不把非 Active 槽位当作过期预留。`GoalLedger::reset()` 在清空前等待所有
+槽位的实时访问计数归零，不以强制清零代替等待。
+
 ---
 
 ## 4. `CommandSink`

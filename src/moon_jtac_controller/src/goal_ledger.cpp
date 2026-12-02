@@ -33,13 +33,56 @@ void GoalLedger::store_state(Entry & entry, SlotState state)
 
 void GoalLedger::reset()
 {
+  // 非实时回收必须等待实时线程退出所有槽位。直接把计数清零会让仍持有
+  // 上下文指针的实时周期读到已清空/复用的槽位。
+  for (size_t slot = 0; slot < entries_.size(); ++slot)
+  {
+    while (rt_access_[slot].load(std::memory_order_acquire) != 0)
+    {
+      std::this_thread::yield();
+    }
+  }
   active_slot_.store(-1, std::memory_order_release);
   for (size_t slot = 0; slot < entries_.size(); ++slot)
   {
-    rt_access_[slot].store(0, std::memory_order_release);
     entries_[slot].context = GoalContext{};
     store_state(entries_[slot], SlotState::Free);
   }
+}
+
+size_t GoalLedger::find_by_uuid(const std::array<uint8_t, 16> & uuid) const
+{
+  for (size_t slot = 0; slot < entries_.size(); ++slot)
+  {
+    if (load_state(entries_[slot]) == SlotState::Free)
+    {
+      continue;
+    }
+    if (same_uuid(entries_[slot].context.uuid, uuid))
+    {
+      return slot;
+    }
+  }
+  return kInvalidSlot;
+}
+
+bool GoalLedger::has_pending_results() const
+{
+  return pending_result_count() != 0;
+}
+
+size_t GoalLedger::pending_result_count() const
+{
+  size_t count = 0;
+  for (const auto & entry : entries_)
+  {
+    const SlotState state = load_state(entry);
+    if (state == SlotState::ResultReady || state == SlotState::Delivering)
+    {
+      ++count;
+    }
+  }
+  return count;
 }
 
 void GoalLedger::rt_enter(size_t slot)
