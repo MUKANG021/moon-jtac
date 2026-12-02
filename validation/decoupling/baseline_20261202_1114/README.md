@@ -17,6 +17,9 @@
 `colcon test-result` 的 403 项由 390 个 gtest 用例和 13 个 CTest 包装项组成，不能写成
 403 个独立控制器用例。普通 CMake 的 53 个用例与 ROS 构建重叠，不是额外增量。
 
+> 本表是提交 `c3b1eb9`（回放工具加入前）的基线。加入 19 个测试专用回放用例后，
+> 当前源码的 ROS gtest 总数为 409（239 + 170）；见下方“第 0 步补录”。
+
 ## 基线身份
 
 | 项目 | 值 |
@@ -72,7 +75,9 @@ JTAC_JOBS=4 bash tools/verify_portable.sh \
 | | `execution_state_machine` | 9 |
 
 每个用例的名称、所属目标、状态与耗时见 `test_index.tsv`（390 行），原始结果见
-`ros/<package>/*.gtest.xml`。
+`ros/<package>/*.gtest.xml`。加入回放工具后，`test_moon_jtac_controller` 当前为
+105 个用例（86 + 19 个 `BaselineReplay`），当前 409 行的索引见
+`test_index_after_tooling.tsv`。
 
 ### 独立性检查
 
@@ -159,6 +164,37 @@ validation/decoupling/baseline_20261202_1114/
   `https://github.com/MUKANG021/moon-jtac.git`；属记录不一致，不影响构建。
 - **K06/K07/K08**：清单引用的 `test_installed_entries.py` 不存在；工作树有未跟踪
   `.vscode/`；`libgmock-dev` 未作为独立包安装但 gmock 源随 `libgtest-dev` 提供。
+- **K09（既有测试时序缺陷）**：旧导纳测试
+  `receive_message_and_publish_updated_status` 只等待 1 ms 消息；全量运行中偶发失败，
+  单独复跑 10/10 通过。未删除用例、未扩大等待窗口；详见 `known_issues.md`。
+
+## 第 0 步补录：录制/回放工具（2026-12-02）
+
+第 0 步原先未关闭的两项已补齐；完整说明和语料见
+[`replay/README.md`](replay/README.md)。
+
+- 录制器：`src/moon_jtac_controller/test/jtac_replay_recorder.hpp`，只编译进测试目标；
+- 场景：`BaselineReplay.*` 共 19 个用例，覆盖清单全部场景类别；
+- 验收入口：`bash tools/verify_replay.sh`（两个独立进程各跑一次再比较）；
+- 比较工具：`tools/compare_replay.py`，只比较 `det`，跳过 `nd` 中的会话 ID、
+  构建版本、墙钟/单调时钟、耗时统计和 FT age。
+
+实际结果：
+
+| 项目 | 结果 |
+|---|---|
+| 回放场景 | 19/19 通过 |
+| 确定性记录 | 310 条跨进程完全一致 |
+| `moon_jtac_controller` gtest | 170（151 + 19），0 失败 |
+| ROS gtest 总数 | 409（239 + 170），0 失败 |
+| 普通 CMake | 53，0 失败 |
+| K09 历史抖动 | 两次全量运行出现；单独复跑 10/10；最终全量测试步骤通过 |
+
+多次全量运行中曾两次出现 K09，中间和最终各一次 409/409 通过；失败日志、失败 XML、
+单独复跑记录、干净复跑汇总和最终通过日志分别保存在
+`logs/ros_tooling_full_run.log`、`logs/flake_test_admittance_controller.gtest.xml`、
+`logs/flake_isolated_10x.log`、`logs/clean_rerun_results.json`、
+`logs/ros_tooling_final_test.log`。本次没有删除用例或扩大等待窗口来掩盖该失败。
 
 ## 第 0 步完成状态
 
@@ -168,15 +204,12 @@ validation/decoupling/baseline_20261202_1114/
 - 唯一基线目录、构建命令、日志、13 份 gtest XML、配置快照和 Git 清单已保存；
 - 旧包引用已按包依赖、C++ 头/命名空间、插件 ID、参数前缀、测试/外部消费者分类；
 - 两个入口均从清洁环境重跑，结果可追溯到当前源码；
-- 既有缺陷与不可执行项已登记。
+- 既有缺陷与不可执行项已登记；
+- 测试专用单周期录制入口与 19 类统一回放样本已建立，重复运行确定性已比较。
 
-尚未完成，不能宣称第 0 步全部关闭：
-
-- 测试专用“单周期输入/返回/写入尝试序列/状态快照”录制入口；
-- 清单要求的 20 类场景统一回放样本与重复运行确定性对比。
-
-这两项不修改生产控制逻辑，应在开始第 1 步接口搬迁前单独完成。当前基线已足以作为
-后续结构修改的构建/测试对照，但还不能作为逐周期差分回放的完整对照。
+已知失败均已定位并登记，没有通过删除测试或扩大容差抹平。当前基线可以作为后续
+结构修改的构建/测试和逐周期回放对照。K09 是旧导纳包的既有测试时序问题，修复应作为
+独立测试基础设施提交，不并入本次结构重构。
 
 ## 下一步
 

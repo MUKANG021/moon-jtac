@@ -22,6 +22,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <iostream>
 #include <iterator>
 #include <limits>
@@ -35,6 +36,7 @@
 #include "controller_interface/chainable_controller_interface.hpp"
 #include "hardware_interface/loaned_command_interface.hpp"
 #include "hardware_interface/loaned_state_interface.hpp"
+#include "jtac_replay_recorder.hpp"
 #include "moon_jtac_controller/moon_jtac_controller.hpp"
 #include "pluginlib/class_loader.hpp"
 #include "rclcpp/executors/single_threaded_executor.hpp"
@@ -161,6 +163,14 @@ public:
     last_current = current_joint_state;
     last_wrench = measured_wrench;
     last_reference = reference_joint_state;
+    if (!wrench_valid || !transform_valid)
+    {
+      // 真实 AdmittanceRule 在力输入或外部变换不可用时拒绝准备；测试注入
+      // 用同一原因表达，并由快照中的 valid 标志记录具体是哪一路失效。
+      detail.reason = admittance_controller::StopReason::FtInputInvalid;
+      detail.status = admittance_controller::CheckStatus::NotReady;
+      return detail.reason;
+    }
     if (fail_prepare)
     {
       detail.reason = admittance_controller::StopReason::NumericalFailure;
@@ -194,8 +204,8 @@ public:
     moon_jtac_controller::AdmittanceWrenchSample & sample) const override
   {
     sample = moon_jtac_controller::AdmittanceWrenchSample{};
-    sample.raw_valid = true;
-    sample.compensated_valid = true;
+    sample.raw_valid = wrench_valid;
+    sample.compensated_valid = wrench_valid;
     sample.raw = {last_wrench.force.x, last_wrench.force.y, last_wrench.force.z,
       last_wrench.torque.x, last_wrench.torque.y, last_wrench.torque.z};
     sample.compensated = sample.raw;
@@ -205,7 +215,8 @@ public:
     moon_jtac_controller::AdmittanceTransformSample & sample) const override
   {
     sample = moon_jtac_controller::AdmittanceTransformSample{};
-    sample.valid = true;
+    sample.required = true;
+    sample.valid = transform_valid;
   }
 
   const std::string & raw_wrench_frame() const override
@@ -228,6 +239,8 @@ public:
   int commit_count = 0;
   int discard_count = 0;
   bool fail_prepare = false;
+  bool wrench_valid = true;
+  bool transform_valid = true;
   double correction_position = 0.001;
   double correction_velocity = 0.002;
   double correction_acceleration = 0.003;
@@ -540,6 +553,82 @@ public:
   uint64_t stop_parameter_version_for_test() const
   {
     return stop_parameter_version_.load(std::memory_order_acquire);
+  }
+
+  uint64_t last_consumed_request_for_test() const { return last_consumed_request_; }
+
+  uint64_t next_request_sequence_for_test() const { return next_request_sequence_; }
+
+  uint64_t last_consumed_cancel_for_test() const { return last_consumed_cancel_; }
+
+  uint64_t next_cancel_sequence_for_test() const { return next_cancel_sequence_; }
+
+  bool current_goal_start_time_for_test(int64_t & start_time_ns) const
+  {
+    const auto * context = goal_ledger_.context(goal_ledger_.active_slot());
+    if (context == nullptr)
+    {
+      return false;
+    }
+    start_time_ns = context->start_time_ns;
+    return true;
+  }
+
+  bool pending_goal_for_test(
+    uint64_t & goal_id, uint64_t & request_sequence, int64_t & start_time_ns) const
+  {
+    const PendingGoal * pending = pending_goal_.readFromNonRT();
+    if (pending == nullptr)
+    {
+      return false;
+    }
+    const auto * context = goal_ledger_.context(pending->slot);
+    if (context == nullptr)
+    {
+      return false;
+    }
+    goal_id = pending->goal_id;
+    request_sequence = pending->request_sequence;
+    start_time_ns = context->start_time_ns;
+    return true;
+  }
+
+  void begin_replay_capture()
+  {
+    replay_capture_ = true;
+    replay_write_count_ = 0;
+  }
+
+  size_t replay_write_attempts_for_test(
+    jtac_replay::WriteAttempt * output, size_t capacity) const
+  {
+    const size_t count = std::min(replay_write_count_, capacity);
+    for (size_t i = 0; i < count; ++i)
+    {
+      output[i] = replay_write_attempts_[i];
+    }
+    return count;
+  }
+
+  size_t drain_traces_for_test(
+    moon_jtac_controller::ExecutionTrace * output, size_t capacity)
+  {
+    size_t count = 0;
+    moon_jtac_controller::ExecutionTrace trace;
+    while (count < capacity && trace_buffer_.pop(trace))
+    {
+      output[count++] = trace;
+    }
+    return count;
+  }
+
+  void repush_traces_for_test(
+    const moon_jtac_controller::ExecutionTrace * traces, size_t count)
+  {
+    for (size_t i = 0; i < count; ++i)
+    {
+      trace_buffer_.push(traces[i]);
+    }
   }
 
   bool trace_logging_enabled_for_test() const
@@ -981,6 +1070,10 @@ public:
 public:
   bool fail_sampling = false;
   int fail_write_calls = 0;
+  bool replay_capture_ = false;
+  std::array<jtac_replay::WriteAttempt, jtac_replay::kMaxWrites>
+  replay_write_attempts_{};
+  size_t replay_write_count_ = 0;
   moon_jtac_controller::GoalFeedbackSnapshot feedback_test_cache_;
   SlotGuardObservation write_point_guard_observation_;
 
@@ -1086,9 +1179,28 @@ protected:
     if (fail_write_calls > 0)
     {
       --fail_write_calls;
+      if (replay_capture_ && replay_write_count_ < replay_write_attempts_.size())
+      {
+        auto & attempt = replay_write_attempts_[replay_write_count_++];
+        attempt.joint_count =
+          std::min(positions.size(), jtac_replay::kMaxJoints);
+        std::copy_n(
+          positions.begin(), attempt.joint_count, attempt.positions.begin());
+        attempt.ok = false;
+      }
       return false;
     }
-    return moon_jtac_controller::MoonJtacController::write_joint_positions(positions);
+    const bool ok = moon_jtac_controller::MoonJtacController::write_joint_positions(
+      positions);
+    if (replay_capture_ && replay_write_count_ < replay_write_attempts_.size())
+    {
+      auto & attempt = replay_write_attempts_[replay_write_count_++];
+      attempt.joint_count = std::min(positions.size(), jtac_replay::kMaxJoints);
+      std::copy_n(
+        positions.begin(), attempt.joint_count, attempt.positions.begin());
+      attempt.ok = ok;
+    }
+    return ok;
   }
 };
 
@@ -1179,6 +1291,7 @@ public:
 
     command_interfaces.emplace_back("joint1", "position", &command_values[0]);
     command_interfaces.emplace_back("joint2", "position", &command_values[1]);
+    has_velocity_state = provide_velocity_state;
     state_interfaces.emplace_back("joint1", "position", &position_values[0]);
     if (provide_velocity_state)
     {
@@ -1208,6 +1321,7 @@ public:
   /// 仿真“位置反馈跟随上一周期命令”。末端完成条件检查实际反馈，
   /// 因此需要此开关的测试才有真实到位过程；默认关闭表示机械臂滞后。
   bool feedback_follows_command = false;
+  bool has_velocity_state = true;
 
   controller_interface::return_type step(
     const rclcpp::Time & time, const rclcpp::Duration & period)
@@ -4887,6 +5001,801 @@ TEST(MoonJtacControllerTest, action_client_completes_goal_and_releases_resources
 
   stop_spinner.store(true, std::memory_order_release);
   spinner.join();
+}
+
+namespace
+{
+/// 单个回放会话：在 update() 前后采集测试侧输入、实时快照、写入尝试和轨迹。
+/// 录制在 update() 返回后进行，不进入生产实时路径；测试通过 env 决定是否落盘。
+class ReplaySession
+{
+public:
+  ReplaySession(jtac_replay::Capture & capture, std::string instance)
+  : capture_(capture), instance_(std::move(instance))
+  {
+  }
+
+  controller_interface::return_type step_raw(double dt = 0.01)
+  {
+    const rclcpp::Time update_time(time_ns_);
+    const rclcpp::Duration period = rclcpp::Duration::from_seconds(dt);
+    jtac_replay::CycleRecord record;
+    record.instance = instance_;
+    record.cycle_index = cycle_index_++;
+    record.update_time_ns = time_ns_;
+    record.dt = dt;
+    record.joint_count =
+      std::min<size_t>(rig.position_values.size(), jtac_replay::kMaxJoints);
+    record.velocity_state_available = rig.has_velocity_state;
+    int64_t scheduled_start_ns = 0;
+    record.has_scheduled_start =
+      rig.controller.current_goal_start_time_for_test(scheduled_start_ns);
+    record.scheduled_start_ns = scheduled_start_ns;
+    uint64_t pending_goal_id = 0;
+    uint64_t pending_request_sequence = 0;
+    int64_t pending_start_ns = 0;
+    record.has_pending_goal = rig.controller.pending_goal_for_test(
+      pending_goal_id, pending_request_sequence, pending_start_ns);
+    record.pending_goal_id = pending_goal_id;
+    record.pending_request_sequence = pending_request_sequence;
+    if (record.has_pending_goal && !record.has_scheduled_start)
+    {
+      record.has_scheduled_start = true;
+      record.scheduled_start_ns = pending_start_ns;
+    }
+    for (size_t joint = 0; joint < record.joint_count; ++joint)
+    {
+      record.q_before[joint] = rig.position_values[joint];
+      record.v_before[joint] = rig.velocity_values[joint];
+    }
+
+    rig.controller.begin_replay_capture();
+    const auto result = rig.step(update_time, period);
+    record.return_code = static_cast<int32_t>(result);
+
+    record.snapshot = rig.controller.raw_feedback_snapshot_for_test();
+    moon_jtac_controller::ExecutionTrace traces[jtac_replay::kMaxTraces];
+    record.trace_count = rig.controller.drain_traces_for_test(
+      traces, jtac_replay::kMaxTraces);
+    for (size_t i = 0; i < record.trace_count; ++i)
+    {
+      record.traces[i] = traces[i];
+    }
+    rig.controller.repush_traces_for_test(traces, record.trace_count);
+    record.write_count = rig.controller.replay_write_attempts_for_test(
+      record.writes.data(), jtac_replay::kMaxWrites);
+
+    record.goal_active = rig.controller.goal_active_for_test();
+    record.ready_result_count = rig.controller.ready_result_count();
+    record.exit_phase = rig.controller.exit_phase_for_test();
+    record.takeover_verified = rig.controller.takeover_verified_for_test();
+    record.state = static_cast<uint8_t>(rig.controller.state());
+    record.stop_phase = static_cast<uint8_t>(rig.controller.stop_phase());
+    record.last_consumed_request =
+      rig.controller.last_consumed_request_for_test();
+    record.next_request_sequence =
+      rig.controller.next_request_sequence_for_test();
+    record.last_consumed_cancel =
+      rig.controller.last_consumed_cancel_for_test();
+    record.next_cancel_sequence =
+      rig.controller.next_cancel_sequence_for_test();
+    record.motion_parameter_version =
+      rig.controller.motion_parameter_version_for_test();
+    record.admittance_parameter_version =
+      rig.controller.admittance_parameter_version_for_test();
+    record.stop_parameter_version =
+      rig.controller.stop_parameter_version_for_test();
+    const auto & stop = rig.controller.stop_runtime();
+    record.stop_active = stop.active;
+    record.stop_id = stop.stop_id;
+    record.stop_elapsed = stop.elapsed;
+    record.stop_command_complete = stop.command_complete;
+    record.stop_endpoint_valid = stop.endpoint_valid;
+    record.stop_feedback_settled = stop.feedback_settled;
+    record.stop_confirmed = stop.confirmed;
+    record.stop_confirm_count = stop.confirm_count;
+    record.stop_settle_elapsed = stop.settle_elapsed;
+    record.steady_clock_ns =
+      std::chrono::duration_cast<std::chrono::nanoseconds>(
+      std::chrono::steady_clock::now().time_since_epoch()).count();
+    record.snapshot_fresh =
+      record.trace_count > 0 &&
+      record.traces[0].cycle == record.snapshot.cycle_sequence;
+
+    capture_.cycles.push_back(record);
+    time_ns_ += static_cast<int64_t>(std::llround(dt * 1e9));
+    return result;
+  }
+
+  bool step(double dt = 0.01)
+  {
+    return step_raw(dt) == controller_interface::return_type::OK;
+  }
+
+  bool step_at(int64_t time_ns, double dt = 0.01)
+  {
+    time_ns_ = time_ns;
+    return step(dt);
+  }
+
+  bool run_until_result(
+    int max_cycles = 2000, bool feedback_follows_after_stop = false)
+  {
+    for (int cycle = 0; cycle < max_cycles; ++cycle)
+    {
+      if (rig.controller.ready_result_count() > 0)
+      {
+        return true;
+      }
+      if (!step())
+      {
+        return false;
+      }
+      if (
+        feedback_follows_after_stop &&
+        rig.controller.state() == admittance_controller::ExecutionState::Stopping)
+      {
+        rig.feedback_follows_command = true;
+      }
+    }
+    return rig.controller.ready_result_count() > 0;
+  }
+
+  MoonControllerRig rig;
+  int64_t time_ns_ = 0;
+
+private:
+  jtac_replay::Capture & capture_;
+  std::string instance_;
+  uint64_t cycle_index_ = 0;
+};
+
+jtac_replay::RequestRecord make_request_record(
+  uint64_t index, const FollowJointTrajectory::Goal & goal,
+  rclcpp_action::GoalResponse response)
+{
+  jtac_replay::RequestRecord record;
+  record.index = index;
+  record.joint_count = goal.trajectory.joint_names.size();
+  record.point_count = goal.trajectory.points.size();
+  record.response = static_cast<int32_t>(response);
+  size_t with_positions = 0;
+  size_t with_velocities = 0;
+  size_t with_accelerations = 0;
+  size_t with_efforts = 0;
+  bool velocity_sizes_ok = true;
+  bool acceleration_sizes_ok = true;
+  bool finite_values = true;
+  for (const auto & point : goal.trajectory.points)
+  {
+    with_positions += point.positions.empty() ? 0u : 1u;
+    with_velocities += point.velocities.empty() ? 0u : 1u;
+    with_accelerations += point.accelerations.empty() ? 0u : 1u;
+    with_efforts += point.effort.empty() ? 0u : 1u;
+    if (!point.velocities.empty() &&
+      point.velocities.size() != record.joint_count)
+    {
+      velocity_sizes_ok = false;
+    }
+    if (!point.accelerations.empty() &&
+      point.accelerations.size() != record.joint_count)
+    {
+      acceleration_sizes_ok = false;
+    }
+    for (const double value : point.positions)
+    {
+      finite_values = finite_values && std::isfinite(value);
+    }
+    for (const double value : point.velocities)
+    {
+      finite_values = finite_values && std::isfinite(value);
+    }
+    for (const double value : point.accelerations)
+    {
+      finite_values = finite_values && std::isfinite(value);
+    }
+    for (const double value : point.effort)
+    {
+      finite_values = finite_values && std::isfinite(value);
+    }
+  }
+  record.all_have_positions =
+    record.point_count > 0 && with_positions == record.point_count;
+  record.all_have_velocities =
+    record.point_count > 0 && with_velocities == record.point_count;
+  record.all_have_accelerations =
+    record.point_count > 0 && with_accelerations == record.point_count;
+  record.all_have_efforts =
+    record.point_count > 0 && with_efforts == record.point_count;
+  record.consistent_velocity_sizes =
+    (with_velocities == 0 || with_velocities == record.point_count) &&
+    velocity_sizes_ok;
+  record.consistent_acceleration_sizes =
+    (with_accelerations == 0 || with_accelerations == record.point_count) &&
+    acceleration_sizes_ok;
+  record.finite_values = finite_values;
+  if (!goal.trajectory.points.empty())
+  {
+    const auto & point = goal.trajectory.points.front();
+    if (!point.positions.empty())
+    {
+      record.first_position0 = point.positions.front();
+    }
+    if (!point.velocities.empty())
+    {
+      record.first_velocity0 = point.velocities.front();
+    }
+    if (!point.accelerations.empty())
+    {
+      record.first_acceleration0 = point.accelerations.front();
+    }
+    record.first_time_from_start =
+      static_cast<double>(point.time_from_start.sec) +
+      static_cast<double>(point.time_from_start.nanosec) * 1e-9;
+  }
+  return record;
+}
+
+/// 同一驱动运行两次，比较确定性记录；可选把两次结果写入 JTAC_REPLAY_DIR。
+bool run_replay_scenario(
+  const std::string & scenario,
+  const std::function<bool(jtac_replay::Capture &)> & driver)
+{
+  jtac_replay::Capture first;
+  if (!driver(first))
+  {
+    ADD_FAILURE() << scenario << ": first replay run failed";
+    return false;
+  }
+  jtac_replay::Capture second;
+  if (!driver(second))
+  {
+    ADD_FAILURE() << scenario << ": second replay run failed";
+    return false;
+  }
+  if (first.cycles.empty() && first.requests.empty())
+  {
+    ADD_FAILURE() << scenario << ": replay recorded no cycles or requests";
+    return false;
+  }
+  const std::string first_det = jtac_replay::serialize_capture_det(first);
+  const std::string second_det = jtac_replay::serialize_capture_det(second);
+  if (first_det != second_det)
+  {
+    ADD_FAILURE() << scenario << ": repeated replay is not deterministic ("
+                  << first_det.size() << " vs " << second_det.size()
+                  << " deterministic bytes)";
+    return false;
+  }
+  if (jtac_replay::replay_enabled() &&
+    (!jtac_replay::write_capture(scenario, first, 1) ||
+    !jtac_replay::write_capture(scenario, second, 2)))
+  {
+    ADD_FAILURE() << scenario << ": failed to write replay files";
+    return false;
+  }
+  return true;
+}
+
+FollowJointTrajectory::Goal make_replay_goal(
+  bool with_velocities, bool with_accelerations, bool with_efforts,
+  bool inconsistent_velocities, bool non_finite, double first_time = 0.0,
+  double end_time = 2.0)
+{
+  FollowJointTrajectory::Goal goal;
+  goal.trajectory.joint_names = {"joint1", "joint2"};
+  trajectory_msgs::msg::JointTrajectoryPoint first;
+  first.positions = {0.1, 0.2};
+  if (with_velocities)
+  {
+    first.velocities = {0.0, 0.0};
+  }
+  if (with_accelerations)
+  {
+    first.accelerations = {0.0, 0.0};
+  }
+  if (with_efforts)
+  {
+    first.effort = {0.0, 0.0};
+  }
+  first.time_from_start.sec = static_cast<int32_t>(first_time);
+  trajectory_msgs::msg::JointTrajectoryPoint last = first;
+  last.positions = {0.5, 0.6};
+  last.time_from_start.sec = static_cast<int32_t>(end_time);
+  if (non_finite)
+  {
+    last.positions[0] = std::numeric_limits<double>::quiet_NaN();
+  }
+  goal.trajectory.points.push_back(first);
+  if (inconsistent_velocities)
+  {
+    last.velocities.clear();
+  }
+  goal.trajectory.points.push_back(last);
+  return goal;
+}
+}  // namespace
+
+TEST(BaselineReplay, normal_trajectory)
+{
+  EXPECT_TRUE(run_replay_scenario("normal_trajectory", [](jtac_replay::Capture & capture) {
+    ReplaySession session(capture, "single");
+    if (!session.rig.setup()) {
+      return false;
+    }
+    session.rig.feedback_follows_command = true;
+    if (!session.rig.controller.inject_running_goal()) {
+      return false;
+    }
+    return session.run_until_result(400);
+  }));
+}
+
+TEST(BaselineReplay, derivative_field_combinations)
+{
+  EXPECT_TRUE(run_replay_scenario(
+    "derivative_field_combinations", [](jtac_replay::Capture & capture) {
+      ReplaySession session(capture, "single");
+      if (!session.rig.setup()) {
+        return false;
+      }
+      uint64_t index = 0;
+      const auto record_goal = [&](FollowJointTrajectory::Goal goal) {
+          auto response = session.rig.controller.goal_response_for_test(
+            std::make_shared<FollowJointTrajectory::Goal>(goal));
+          capture.requests.push_back(
+            make_request_record(index++, goal, response));
+          session.rig.controller.release_reserved_goal_for_test();
+        };
+      record_goal(make_replay_goal(false, false, false, false, false));
+      record_goal(make_replay_goal(true, false, false, false, false));
+      record_goal(make_replay_goal(true, true, false, false, false));
+      record_goal(make_replay_goal(true, false, true, false, false));
+      record_goal(make_replay_goal(true, false, false, true, false));
+      record_goal(make_replay_goal(false, false, false, false, true));
+      return true;
+    }));
+}
+
+TEST(BaselineReplay, delayed_first_point)
+{
+  EXPECT_TRUE(run_replay_scenario(
+    "delayed_first_point", [](jtac_replay::Capture & capture) {
+      ReplaySession session(capture, "single");
+      if (!session.rig.setup()) {
+        return false;
+      }
+      // 首点不在 0 时刻的请求：验证接收阶段要求接管起点快照。
+      auto goal = make_replay_goal(true, false, false, false, false, 1.0, 3.0);
+      auto response = session.rig.controller.goal_response_for_test(
+        std::make_shared<FollowJointTrajectory::Goal>(goal));
+      capture.requests.push_back(make_request_record(0, goal, response));
+      session.rig.controller.release_reserved_goal_for_test();
+      if (!session.rig.controller.inject_pending_goal(1000000000LL, {0.1, 0.2})) {
+        return false;
+      }
+      if (!session.step_at(0)) {
+        return false;
+      }
+      if (!session.step_at(1000000000LL)) {
+        return false;
+      }
+      for (int cycle = 0; cycle < 5; ++cycle) {
+        if (!session.step()) {
+          return false;
+        }
+      }
+      return true;
+    }));
+}
+
+TEST(BaselineReplay, future_start)
+{
+  EXPECT_TRUE(run_replay_scenario("future_start", [](jtac_replay::Capture & capture) {
+    ReplaySession session(capture, "single");
+    if (!session.rig.setup()) {
+      return false;
+    }
+    if (!session.rig.controller.inject_pending_goal(2000000000LL, {0.1, 0.2})) {
+      return false;
+    }
+    if (!session.step_at(0)) {
+      return false;
+    }
+    if (!session.step_at(1000000000LL)) {
+      return false;
+    }
+    if (!session.step_at(2000000000LL)) {
+      return false;
+    }
+    return session.step_at(2500000000LL);
+  }));
+}
+
+TEST(BaselineReplay, expired_start)
+{
+  EXPECT_TRUE(run_replay_scenario("expired_start", [](jtac_replay::Capture & capture) {
+    ReplaySession session(capture, "single");
+    if (!session.rig.setup()) {
+      return false;
+    }
+    if (!session.rig.controller.inject_pending_goal(-200000000LL, {0.1, 0.2})) {
+      return false;
+    }
+    return session.step_at(0) && session.step();
+  }));
+}
+
+TEST(BaselineReplay, nonzero_velocity_cancel)
+{
+  EXPECT_TRUE(run_replay_scenario(
+    "nonzero_velocity_cancel", [](jtac_replay::Capture & capture) {
+      ReplaySession session(capture, "single");
+      if (!session.rig.setup()) {
+        return false;
+      }
+      session.rig.feedback_follows_command = true;
+      if (!session.rig.controller.inject_running_goal()) {
+        return false;
+      }
+      for (int cycle = 0; cycle < 10; ++cycle) {
+        if (!session.step()) {
+          return false;
+        }
+      }
+      session.rig.controller.enqueue_cancel_for_test(true);
+      return session.run_until_result();
+    }));
+}
+
+TEST(BaselineReplay, endpoint_wait_cancel)
+{
+  EXPECT_TRUE(run_replay_scenario(
+    "endpoint_wait_cancel", [](jtac_replay::Capture & capture) {
+      ReplaySession session(capture, "single");
+      if (!session.rig.setup()) {
+        return false;
+      }
+      if (!session.rig.controller.inject_running_goal()) {
+        return false;
+      }
+      if (!session.step()) {
+        return false;
+      }
+      if (!session.rig.controller.force_endpoint_wait_for_test()) {
+        return false;
+      }
+      session.rig.controller.enqueue_cancel_for_test(true);
+      return session.run_until_result();
+    }));
+}
+
+TEST(BaselineReplay, candidate_limit)
+{
+  EXPECT_TRUE(run_replay_scenario("candidate_limit", [](jtac_replay::Capture & capture) {
+    ReplaySession session(capture, "single");
+    session.rig.controller.use_fake_admittance = true;
+    if (!session.rig.setup(1.0, 0.0, 0.0, true)) {
+      return false;
+    }
+    session.rig.controller.relax_command_acceleration_for_test(100.0);
+    // 最终命令速度上限极低：导纳候选在最终检查处被拒绝。
+    if (!session.rig.controller.inject_running_goal(
+        std::numeric_limits<double>::infinity(), 2.0, 0.4, 0.0, false, 1e-4))
+    {
+      return false;
+    }
+    return session.run_until_result(300, true);
+  }));
+}
+
+TEST(BaselineReplay, brake_infeasible)
+{
+  EXPECT_TRUE(run_replay_scenario(
+    "brake_infeasible", [](jtac_replay::Capture & capture) {
+      ReplaySession session(capture, "single");
+      if (!session.rig.setup()) {
+        return false;
+      }
+      session.rig.feedback_follows_command = true;
+      if (!session.rig.controller.inject_running_goal()) {
+        return false;
+      }
+      for (int cycle = 0; cycle < 20; ++cycle) {
+        if (!session.step()) {
+          return false;
+        }
+      }
+      const double upper = session.rig.command_values[0] + 0.005;
+      session.rig.controller.set_stop_bounds_for_test({-3.0, -3.0}, {upper, 3.0});
+      if (!session.step()) {
+        return false;
+      }
+      return session.run_until_result();
+    }));
+}
+
+TEST(BaselineReplay, write_failure_same_cycle_stop)
+{
+  EXPECT_TRUE(run_replay_scenario(
+    "write_failure_same_cycle_stop", [](jtac_replay::Capture & capture) {
+      ReplaySession session(capture, "single");
+      if (!session.rig.setup()) {
+        return false;
+      }
+      if (!session.rig.controller.inject_running_goal()) {
+        return false;
+      }
+      if (!session.step()) {
+        return false;
+      }
+      session.rig.controller.fail_write_calls = 1;
+      return session.step();
+    }));
+}
+
+TEST(BaselineReplay, stop_write_failure)
+{
+  EXPECT_TRUE(run_replay_scenario(
+    "stop_write_failure", [](jtac_replay::Capture & capture) {
+      ReplaySession session(capture, "single");
+      if (!session.rig.setup()) {
+        return false;
+      }
+      if (!session.rig.controller.inject_running_goal()) {
+        return false;
+      }
+      session.rig.controller.fail_write_calls = 2;
+      return session.step();
+    }));
+}
+
+TEST(BaselineReplay, feedback_unavailable)
+{
+  EXPECT_TRUE(run_replay_scenario(
+    "feedback_unavailable", [](jtac_replay::Capture & capture) {
+      ReplaySession session(capture, "single");
+      if (!session.rig.setup()) {
+        return false;
+      }
+      if (!session.rig.controller.inject_running_goal()) {
+        return false;
+      }
+      session.rig.position_values[0] =
+        std::numeric_limits<double>::quiet_NaN();
+      // 本场景预期 update() 返回 ERROR；录制仍必须完成。
+      session.step_raw();
+      return session.rig.controller.ready_result_count() == 1u;
+    }));
+}
+
+TEST(BaselineReplay, ft_freeze)
+{
+  EXPECT_TRUE(run_replay_scenario("ft_freeze", [](jtac_replay::Capture & capture) {
+    ReplaySession session(capture, "single");
+    session.rig.controller.use_fake_admittance = true;
+    if (!session.rig.setup(1.0, 0.0, 0.0, true)) {
+      return false;
+    }
+    session.rig.controller.relax_command_acceleration_for_test(100.0);
+    if (!session.rig.controller.inject_running_goal()) {
+      return false;
+    }
+    for (int cycle = 0; cycle < 3; ++cycle) {
+      if (!session.step()) {
+        return false;
+      }
+    }
+    auto * fake = session.rig.controller.fake_admittance;
+    if (fake == nullptr) {
+      return false;
+    }
+    fake->wrench_valid = false;
+    return session.run_until_result(300, true);
+  }));
+}
+
+TEST(BaselineReplay, transform_interruption)
+{
+  EXPECT_TRUE(run_replay_scenario(
+    "transform_interruption", [](jtac_replay::Capture & capture) {
+      ReplaySession session(capture, "single");
+      session.rig.controller.use_fake_admittance = true;
+      if (!session.rig.setup(1.0, 0.0, 0.0, true)) {
+        return false;
+      }
+      session.rig.controller.relax_command_acceleration_for_test(100.0);
+      if (!session.rig.controller.inject_running_goal()) {
+        return false;
+      }
+      for (int cycle = 0; cycle < 3; ++cycle) {
+        if (!session.step()) {
+          return false;
+        }
+      }
+      auto * fake = session.rig.controller.fake_admittance;
+      if (fake == nullptr) {
+        return false;
+      }
+      fake->transform_valid = false;
+      return session.run_until_result(300, true);
+    }));
+}
+
+TEST(BaselineReplay, stop_confirmation_timeout)
+{
+  EXPECT_TRUE(run_replay_scenario(
+    "stop_confirmation_timeout", [](jtac_replay::Capture & capture) {
+      ReplaySession session(capture, "single");
+      if (!session.rig.setup(
+          1.0, 0.0, 0.0, false, 0.01, 0.01, 0.1, 0.1, 0.02, 0.01,
+          "test_moon_jtac_controller", "~/follow_joint_trajectory",
+          true, 1.9, 0.0, 0.025, 1e-3, 1e-9))
+      {
+        return false;
+      }
+      if (!session.rig.controller.inject_running_goal()) {
+        return false;
+      }
+      if (!session.step()) {
+        return false;
+      }
+      session.rig.position_values = {0.5, 0.6};
+      session.rig.controller.enqueue_cancel_for_test(true);
+      for (int cycle = 0; cycle < 4; ++cycle) {
+        if (!session.step()) {
+          return false;
+        }
+      }
+      return session.rig.controller.ready_result_count() == 1u;
+    }));
+}
+
+TEST(BaselineReplay, parameter_version_mismatch)
+{
+  EXPECT_TRUE(run_replay_scenario(
+    "parameter_version_mismatch", [](jtac_replay::Capture & capture) {
+      {
+        ReplaySession session(capture, "motion");
+        if (!session.rig.setup()) {
+          return false;
+        }
+        if (!session.rig.controller.inject_pending_goal(0, {0.1, 0.2})) {
+          return false;
+        }
+        session.rig.controller.bump_parameter_version_for_test();
+        if (!session.step()) {
+          return false;
+        }
+      }
+      {
+        ReplaySession session(capture, "admittance");
+        session.rig.controller.use_fake_admittance = true;
+        if (!session.rig.setup(1.0, 0.0, 0.0, true)) {
+          return false;
+        }
+        if (!session.rig.controller.inject_pending_goal(0, {0.1, 0.2})) {
+          return false;
+        }
+        session.rig.controller.bump_admittance_parameter_version_for_test();
+        if (!session.step()) {
+          return false;
+        }
+      }
+      {
+        ReplaySession session(capture, "stop");
+        if (!session.rig.setup()) {
+          return false;
+        }
+        if (!session.rig.controller.inject_pending_goal(0, {0.1, 0.2})) {
+          return false;
+        }
+        session.rig.controller.bump_stop_parameter_version_for_test();
+        if (!session.step()) {
+          return false;
+        }
+      }
+      return true;
+    }));
+}
+
+TEST(BaselineReplay, delayed_cancel)
+{
+  EXPECT_TRUE(run_replay_scenario("delayed_cancel", [](jtac_replay::Capture & capture) {
+    ReplaySession session(capture, "single");
+    if (!session.rig.setup()) {
+      return false;
+    }
+    if (!session.rig.controller.inject_running_goal()) {
+      return false;
+    }
+    if (!session.step()) {
+      return false;
+    }
+    // 旧目标身份的延迟取消：只消费，不影响当前目标。
+    session.rig.controller.enqueue_cancel_for_test(false);
+    if (!session.step()) {
+      return false;
+    }
+    session.rig.controller.enqueue_cancel_for_test(true);
+    return session.run_until_result();
+  }));
+}
+
+TEST(BaselineReplay, result_consumer_lag)
+{
+  EXPECT_TRUE(run_replay_scenario(
+    "result_consumer_lag", [](jtac_replay::Capture & capture) {
+      ReplaySession session(capture, "single");
+      if (!session.rig.setup()) {
+        return false;
+      }
+      if (!session.rig.controller.inject_running_goal()) {
+        return false;
+      }
+      if (!session.step()) {
+        return false;
+      }
+      if (!session.rig.controller.force_fault_for_test()) {
+        return false;
+      }
+      if (!session.step()) {
+        return false;
+      }
+      // 注入目标没有真实 Action handle：结果必须保留而不是丢弃。
+      session.rig.controller.deliver_goal_results_for_test();
+      if (!session.step()) {
+        return false;
+      }
+      session.rig.controller.deliver_goal_results_for_test();
+      return session.rig.controller.ready_result_count() == 1u;
+    }));
+}
+
+TEST(BaselineReplay, dual_instance_interleaving)
+{
+  EXPECT_TRUE(run_replay_scenario(
+    "dual_instance_interleaving", [](jtac_replay::Capture & capture) {
+      ReplaySession left(capture, "left");
+      ReplaySession right(capture, "right");
+      if (!left.rig.setup(
+          1.0, 0.0, 0.0, false, 0.01, 0.01, 0.1, 0.1, 0.02, 0.01,
+          "jtac_replay_left", "~/follow_joint_trajectory",
+          true, 1.9, 0.0, 1.0, 1e-3, 1e-3, true,
+          "左臂回放", "tests#replay.left", ""))
+      {
+        return false;
+      }
+      if (!right.rig.setup(
+          1.0, 0.0, 0.0, false, 0.01, 0.01, 0.1, 0.1, 0.02, 0.01,
+          "jtac_replay_right", "~/follow_joint_trajectory",
+          true, 1.9, 0.0, 1.0, 1e-3, 1e-3, true,
+          "右臂回放", "tests#replay.right", ""))
+      {
+        return false;
+      }
+      if (!left.rig.controller.inject_running_goal() ||
+        !right.rig.controller.inject_running_goal())
+      {
+        return false;
+      }
+      for (int cycle = 0; cycle < 4; ++cycle) {
+        if (!left.step() || !right.step()) {
+          return false;
+        }
+      }
+      left.rig.controller.enqueue_cancel_for_test(true);
+      if (!left.run_until_result()) {
+        return false;
+      }
+      for (int cycle = 0; cycle < 2; ++cycle) {
+        if (!right.step()) {
+          return false;
+        }
+      }
+      return left.rig.controller.ready_result_count() == 1u &&
+             right.rig.controller.ready_result_count() == 0u;
+    }));
 }
 
 int main(int argc, char ** argv)

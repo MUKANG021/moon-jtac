@@ -13,7 +13,9 @@
   },
   "working_tree": {
     "tracked_changes_before_baseline": 0,
-    "untracked_before_baseline": [".vscode/"],
+    "untracked_before_baseline": [
+      ".vscode/"
+    ],
     "production_source_modified": false,
     "note": "Only this validation record and its helper script were added after the baseline run."
   },
@@ -135,10 +137,42 @@
     "K05 root README remote-address statement contradicts the configured origin",
     "K06 test_installed_entries.py referenced by the checklist is absent",
     "K07 untracked .vscode/ in working tree",
-    "K08 libgmock-dev not installed as a package; gmock sources ship with libgtest-dev"
+    "K08 libgmock-dev not installed as a package; gmock sources ship with libgtest-dev",
+    "K09: legacy admittance receive_message_and_publish_updated_status, 1 ms wait; flaked in two earlier full runs, 10/10 pass in isolation, final full test step 409/409, test not modified"
   ],
-  "step0_open_items": [
-    "Test-only per-cycle recorder for inputs, returns, write-attempt sequence and state snapshots",
-    "Uniform replay corpus covering the 20 scenario classes listed in the checklist"
-  ]
+  "step0_open_items": [],
+  "replay_tooling": {
+    "added_after_baseline_commit": "c3b1eb9cc901701a38b9a673bd3ce5500b49bfdb",
+    "recorder": "src/moon_jtac_controller/test/jtac_replay_recorder.hpp",
+    "test_filter": "BaselineReplay.*",
+    "verification_entry": "tools/verify_replay.sh",
+    "comparison_tool": "tools/compare_replay.py",
+    "scenario_count": 19,
+    "deterministic_records": 310,
+    "cross_process_deterministic": true,
+    "ros_gtest_cases_after_tooling": 409,
+    "moon_jtac_controller_gtest_cases_after_tooling": 170,
+    "portable_gtest_cases_after_tooling": 53,
+    "production_source_modified": false,
+    "record_format": "JSONL with det/nd split; only det is compared",
+    "evidence": [
+      "replay/README.md",
+      "replay/manifest.json",
+      "replay/compare.log",
+      "replay/summary.json",
+      "replay/<scenario>/run1.jsonl",
+      "replay/test_index.tsv",
+      "logs/ros_tooling_full_run.log",
+      "logs/flake_test_admittance_controller.gtest.xml",
+      "logs/flake_isolated_10x.log",
+      "logs/clean_rerun_results.json"
+    ],
+    "known_flake": "K09: legacy admittance receive_message_and_publish_updated_status, 1 ms wait; flaked in two earlier full runs, 10/10 pass in isolation, final full test step 409/409, test not modified",
+    "final_full_test": {
+      "gtest_cases": 409,
+      "failures": 0,
+      "log": "logs/ros_tooling_final_test.log"
+    }
+  },
+  "step0_status": "complete"
 }

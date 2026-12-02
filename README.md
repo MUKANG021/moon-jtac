@@ -52,6 +52,20 @@ bash tools/verify_portable.sh
 
 `standalone/` 引用本仓库 `src/` 的唯一源码，不复制导纳算法。这个过渡入口后续由统一包的 `JTAC_BUILD_ROS=OFF` 入口替代。
 
+## 录制/回放验收
+
+第 0 步的测试专用单周期录制与确定性回放入口：
+
+```bash
+bash tools/verify_ros.sh        # 先构建两个包
+bash tools/verify_replay.sh     # 两个独立进程各跑 19 类场景并比较确定性记录
+```
+
+`verify_replay.sh` 默认使用 `.artifacts/ros/build` 和 `.artifacts/ros/install`，也可传入
+自定义构建/安装/输出目录。录制器只在测试目标中编译，不在生产实时路径写日志；每行
+记录把确定性的 `det` 与包含会话 ID、时钟和耗时统计的 `nd` 分开。19 类场景和当前
+结果见 [回放基线](validation/decoupling/baseline_20261202_1114/replay/README.md)。
+
 ## 后续开发规则
 
 - 在本仓库创建 `codex/` 前缀分支，修改和验收以这里为准。
@@ -65,3 +79,5 @@ bash tools/verify_portable.sh
 ## 已完成的基线验收
 
 见 [2026-12-02 验收记录](validation/baseline_20261202/README.md)：ROS 构建下 390 个 gtest 用例通过，普通 CMake 构建下 53 个用例通过；后者是前者的纯模块子集。验收范围见 [验收边界](docs/ACCEPTANCE_SCOPE.md)。
+
+加入第 0 步录制/回放工具后，当前源码的 ROS gtest 总数为 409（新增 19 个 `BaselineReplay` 用例）；回放验收 19/19 通过、310 条确定性记录跨进程一致，最终全量验收 409/409 通过。旧导纳包的 1 ms 消息等待抖动曾两次出现，单独复跑 10/10 通过，作为既有测试问题单独登记，未修改该测试。

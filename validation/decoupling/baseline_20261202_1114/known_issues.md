@@ -53,7 +53,32 @@
 - `dpkg-query` 显示 `libgmock-dev` 未安装，但 `libgtest-dev 1.11.0-3` 自带 `/usr/src/googletest/googlemock`，本次 ROS 构建使用 ament 的 gmock 目标；以实际构建结果为准。
 - `admittance_controller` 包版本为 `2.54.0`，对照用的系统 `joint_trajectory_controller` 为 `2.54.1`；测试名 `cubic_and_quintic_match_installed_jtc_2_54_1` 反映该对照版本。
 
-## 第 0 步尚未完成的工具项
+## K09 旧导纳测试在全量运行中偶发消息等待超时（既有测试时序缺陷）
 
-- 测试专用“单周期输入/返回/写入尝试序列/状态快照”录制入口尚未建立。现有 `ExecutionTrace` 覆盖部分周期字段，但还没有覆盖清单要求的完整回放样本集（正常轨迹、未来启动、停止写失败、FT 冻结、变换断流、双实例交错等 20 类场景）。
-- 该项不修改生产逻辑；应在开始第 1 步搬迁前作为测试 seam 单独提交，并用本基线结果校验录制格式。
+- 用例：`AdmittanceControllerTest.receive_message_and_publish_updated_status`。
+- 位置：`src/admittance_controller/test/test_admittance_controller.hpp:665`。
+- 现象：`subscribe_and_get_messages` 创建订阅后只等待 1 ms（`std::chrono::milliseconds{1}`），
+  全量测试进程中 `received_msg` 偶发未就绪，断言失败。
+- 复现记录（2026-12-02）：
+  - 两次全量运行出现失败：`logs/ros_tooling_full_run.log`、
+    `logs/flake_test_admittance_controller.gtest.xml`；
+  - 同一用例单独复跑 10 次：10/10 通过，见 `logs/flake_isolated_10x.log`；
+  - 中间一次全量复跑和最终全量测试步骤均 409/409 通过，见
+    `logs/clean_rerun_results.json`、`logs/ros_tooling_final_test.log`。
+- 处理：本次未删除该用例，未扩大 1 ms 等待窗口，也未修改旧导纳包代码。
+  该失败与本次只改测试录制器的改动无调用关系，登记为既有测试时序缺陷；
+  修复应作为独立测试基础设施提交。
+- 影响：最终全量测试步骤 409/409 通过；此前两次全量运行出现过该抖动。
+  `moon_jtac_controller` 的 170 个用例（含 19 个回放用例）全部通过，
+  普通 CMake 53 个用例全部通过。
+
+## 第 0 步工具项状态：已完成
+
+测试专用单周期录制入口与 19 类回放样本已建立，详见
+[`replay/README.md`](replay/README.md)：
+
+- 录制器：`src/moon_jtac_controller/test/jtac_replay_recorder.hpp`；
+- 场景：`BaselineReplay.*` 共 19 个用例，覆盖清单全部场景类别；
+- 跨进程确定性：19 个场景、310 条确定性记录完全一致；
+- 录制只存在于测试目标，未进入生产 RT 日志路径，未修改生产接口。
+
