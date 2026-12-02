@@ -1601,6 +1601,309 @@ bool JtacCore::control_period_valid(double dt) const
   return true;
 }
 
+CycleStatus JtacCore::begin_cycle(
+  int64_t time_ns, double dt, ExecutionTrace & trace)
+{
+  // 实际控制周期 dt 只用于导纳积分、命令差分、轨迹时间推进和超时计时。
+  // ROS 时间只用于外部启动时刻判定，绝不参与积分；这里保存一份仅用于
+  // 诊断的采样时间戳，随快照交给非实时侧。
+  current_cycle_time_ns_ = time_ns;
+  // 力/变换诊断只在本周期真正调用导纳规则时有效；停止、保持和故障周期
+  // 不沿用上一周期的值。
+  wrench_sample_fresh_ = false;
+  ft_freshness_fresh_ = false;
+  trace.dt = dt;
+  trace.execution_state = static_cast<int32_t>(state_machine_.state());
+  // 即使本周期在读取反馈前就失败，也让诊断记录带上当前目标身份。
+  if (const auto * active = goal_ledger_.context(current_goal_slot_); active != nullptr)
+  {
+    trace.have_goal = true;
+    trace.goal_id = active->goal_id;
+    trace.execution_generation = active->execution_generation;
+    trace.trajectory_slot = active->trajectory_slot;
+    trace.goal_phase = static_cast<int32_t>(active->phase);
+    trace.committed_before = active->trajectory_time;
+    trace.committed_after = active->trajectory_time;
+    trace.frozen = active->trajectory_frozen;
+    trace.wait_elapsed = active->wait_elapsed;
+  }
+
+  if (!control_period_valid(dt))
+  {
+    // 第五步异常周期策略：本周期不推进任何时间，也不带着旧轨迹继续。
+    // 非有限/非正周期与越界周期都走这里，避免负时间积分和静默跳段。
+    trace.kind = TraceKind::PeriodAnomaly;
+    trace.reason = static_cast<int32_t>(
+      admittance_controller::StopReason::PeriodAnomaly);
+    return CycleStatus::InvalidPeriod;
+  }
+  return CycleStatus::Ok;
+}
+
+CycleStatus JtacCore::ingest_cycle_feedback(
+  const JointFeedbackSample & feedback, double dt, ExecutionTrace & trace)
+{
+  if (!ingest_joint_feedback(feedback, dt))
+  {
+    // 位置反馈失效时不能继续等到“超时”：明确结束为停止未确认，
+    // 不尝试用不可信反馈生成新的停止命令。
+    trace.kind = TraceKind::Anomaly;
+    trace.reason = static_cast<int32_t>(
+      admittance_controller::StopReason::FeedbackStale);
+    trace.stop_failure_reason = static_cast<int32_t>(
+      admittance_controller::StopReason::StopNotAvailable);
+    if (current_goal_slot_ != GoalLedger::kInvalidSlot)
+    {
+      admittance_controller::FaultDetail detail;
+      detail.reason = admittance_controller::StopReason::FeedbackStale;
+      detail.status = admittance_controller::CheckStatus::NotReady;
+      finish_goal_with_stop_failure(
+        admittance_controller::StopReason::FeedbackStale,
+        admittance_controller::StopReason::StopNotAvailable, detail);
+    }
+    return CycleStatus::FeedbackUnavailable;
+  }
+  trace.velocity_source = static_cast<uint8_t>(velocity_source_);
+  if (actual_velocities_.size() == joint_names_.size())
+  {
+    trace.actual_velocity0 = actual_velocities_[0];
+  }
+  return CycleStatus::Ok;
+}
+
+void JtacCore::process_pending_requests(
+  const PendingGoal * pending, const PendingCancel * cancel,
+  bool exit_requested, double now_seconds, ExecutionTrace & trace)
+{
+  // 每周期发布一份完整接管状态；目标接收/接管检查只读该快照，
+  // 不在非实时回调中直接读写实时数组。
+  publish_takeover_state();
+
+  auto state = state_machine_.state();
+  if (state == admittance_controller::ExecutionState::Uninitialized)
+  {
+    hold_positions_ = feedback_;
+    admittance_controller::TransitionConditions conditions;
+    conditions.baseline_ready = true;
+    state_machine_.handle(
+      admittance_controller::ExecutionEvent::BaselineEstablished, conditions);
+    state = state_machine_.state();
+  }
+
+  // 周期边界消费已准备目标。取消请求携带目标身份，必须同时匹配槽位和代次。
+  const GoalContext * pending_trace_context = nullptr;
+  // 停止并退出开始后，已经在队列中的待接管目标也不能再启动。
+  if (
+    exit_requested &&
+    pending != nullptr && pending->request_sequence != 0 &&
+    pending->request_sequence != last_consumed_request_)
+  {
+    const auto * pending_context = goal_ledger_.context(pending->slot);
+    if (
+      pending_context != nullptr &&
+      goal_ledger_.pending_request_matches(
+        pending->slot, pending->goal_id, pending->execution_generation,
+        pending->request_sequence))
+    {
+      goal_ledger_.finish(
+        pending->slot, GoalOutcome::Aborted,
+        admittance_controller::StopReason::Deactivated);
+      goal_active_.store(false);
+    }
+    last_consumed_request_ = pending->request_sequence;
+  }
+  bool cancel_available =
+    cancel != nullptr && cancel->request_sequence != 0 &&
+    cancel->request_sequence != last_consumed_cancel_;
+  if (
+    pending != nullptr && pending->request_sequence != 0 &&
+    pending->request_sequence != last_consumed_request_)
+  {
+    const auto * pending_context = goal_ledger_.context(pending->slot);
+    const bool identity_ok =
+      pending_context != nullptr &&
+      goal_ledger_.pending_request_matches(
+        pending->slot, pending->goal_id, pending->execution_generation,
+        pending->request_sequence);
+    if (!identity_ok)
+    {
+      // 陈旧 pending 请求：只消费，不影响槽位当前目标，也不启动。
+      last_consumed_request_ = pending->request_sequence;
+    }
+    else
+    {
+      pending_trace_context = pending_context;
+      bool consume = true;
+      bool can_start =
+        state == admittance_controller::ExecutionState::Hold &&
+        goal_ledger_.is_active(pending->slot);
+      admittance_controller::StopReason start_reject_reason =
+        admittance_controller::StopReason::StartRejected;
+
+      if (!can_start)
+      {
+        // 控制器已不在 Hold、槽位失效或目标已结束：立即终结，不无限等待。
+        consume = true;
+      }
+      else if (
+        cancel_available && cancel->slot == pending->slot &&
+        cancel->goal_id == pending->goal_id &&
+        cancel->execution_generation == pending->execution_generation)
+      {
+        // 尚未启动的目标可以直接取消，不进入执行状态，也不生成运动。
+        consume = true;
+        can_start = false;
+        last_consumed_cancel_ = cancel->request_sequence;
+        cancel_available = false;
+        goal_ledger_.finish(
+          pending->slot, GoalOutcome::Cancelled,
+          admittance_controller::StopReason::Cancel);
+        trace.kind = TraceKind::Cancel;
+        trace.reason = static_cast<int32_t>(
+          admittance_controller::StopReason::Cancel);
+      }
+      else if (pending_context->start_time_ns != 0)
+      {
+        const double start_s =
+          static_cast<double>(pending_context->start_time_ns) / 1e9;
+        if (now_seconds + 1e-9 < start_s)
+        {
+          // 未来时间戳：继续保持，不消费请求。ROS 时间回退时同样继续等待，
+          // 不会因时钟跳变产生负的等待时间或错误启动。
+          consume = false;
+        }
+        else if (now_seconds > start_s + goal_start_lateness_tolerance_)
+        {
+          // 已过期：第一版拒绝，不截去前半段执行。使用标准时间戳语义。
+          consume = true;
+          can_start = false;
+          start_reject_reason =
+            admittance_controller::StopReason::OldHeaderTimestamp;
+          trace.kind = TraceKind::Abort;
+          trace.reason = static_cast<int32_t>(
+            admittance_controller::StopReason::OldHeaderTimestamp);
+        }
+      }
+
+      if (consume && can_start)
+      {
+        // 接管时复核反馈、保持基准、故障状态/三个参数版本与起点连续性。
+        const auto start_check = start_snapshot_matches(*pending_context);
+        if (start_check != admittance_controller::StopReason::None)
+        {
+          can_start = false;
+          start_reject_reason = start_check;
+        }
+        // 新目标开始时按恢复规则建立一致的参考与积分基准：名义参考=保持点，
+        // 导纳修正与滤波记忆清零。只写预分配状态，不分配内存。
+        if (can_start && admittance_input_ != nullptr)
+        {
+          can_start = admittance_input_->reset_for_hold(
+            pending_context->start_position);
+          if (!can_start)
+          {
+            start_reject_reason =
+              admittance_controller::StopReason::ExecutionNotReady;
+          }
+        }
+      }
+
+      if (consume)
+      {
+        last_consumed_request_ = pending->request_sequence;
+        if (can_start && goal_ledger_.start(pending->slot))
+        {
+          // 新目标从干净的停止诊断状态开始：上一个目标的 stop_confirmed/
+          // stop_id 不能延续到本目标，否则新目标的采样会被误报为已确认停止。
+          reset_stop_runtime();
+          // 命令历史基准与接管时的实际状态对齐：位置取准备/保持点，速度取
+          // 已校验的接管速度。这样首段候选的差分加速度不会把“真实起始速度”
+          // 误当成从零速度跳变。
+          admittance_controller::establish_command_history_baseline(
+            command_history_, pending_context->start_position,
+            joint_names_.size(), true);
+          if (
+            pending_context->start_velocity.size() == joint_names_.size() &&
+            finite_all(pending_context->start_velocity))
+          {
+            std::copy(
+              pending_context->start_velocity.begin(),
+              pending_context->start_velocity.end(),
+              command_history_.velocity.begin());
+            command_history_.velocity_valid = true;
+          }
+          current_goal_slot_ = pending->slot;
+          current_trajectory_slot_ = pending_context->trajectory_slot;
+          admittance_controller::TransitionConditions conditions;
+          conditions.reference_synced = true;
+          conditions.blocking_fault = false;
+          state_machine_.handle(
+            admittance_controller::ExecutionEvent::StartRequested, conditions);
+          state = state_machine_.state();
+          trace.kind = TraceKind::Start;
+        }
+        else if (goal_ledger_.is_active(pending->slot))
+        {
+          // 起点复核失败或状态不允许启动：拒绝，不在实时线程重新规划。
+          goal_ledger_.finish(
+            pending->slot, GoalOutcome::Aborted, start_reject_reason);
+          trace.have_goal = true;
+          trace.goal_id = pending_context->goal_id;
+          trace.execution_generation = pending_context->execution_generation;
+          trace.trajectory_slot = pending_context->trajectory_slot;
+          trace.kind = TraceKind::Abort;
+          trace.reason = static_cast<int32_t>(start_reject_reason);
+        }
+      }
+      if (pending_trace_context != nullptr && goal_ledger_.is_ready(pending->slot) &&
+          pending->slot != current_goal_slot_)
+      {
+        // 取消/过期等在本周期已决定结果：把身份带进诊断记录。
+        trace.have_goal = true;
+        trace.goal_id = pending_trace_context->goal_id;
+        trace.execution_generation = pending_trace_context->execution_generation;
+        trace.trajectory_slot = pending_trace_context->trajectory_slot;
+        trace.goal_phase = static_cast<int32_t>(pending_trace_context->phase);
+        if (trace.kind == TraceKind::Cycle)
+        {
+          trace.kind = TraceKind::Cancel;
+          trace.reason = static_cast<int32_t>(
+            admittance_controller::StopReason::Cancel);
+        }
+      }
+    }
+  }
+
+  // 本周期诊断身份：优先当前活动目标；等待启动的目标也记录为 Pending。
+  GoalContext * goal_context = goal_ledger_.context(current_goal_slot_);
+  if (goal_context != nullptr)
+  {
+    trace.have_goal = true;
+    trace.goal_id = goal_context->goal_id;
+    trace.execution_generation = goal_context->execution_generation;
+    trace.trajectory_slot = goal_context->trajectory_slot;
+    trace.goal_phase = static_cast<int32_t>(goal_context->phase);
+    trace.committed_before = goal_context->trajectory_time;
+    trace.committed_after = goal_context->trajectory_time;
+    trace.segment_index = goal_context->segment_index;
+    trace.frozen = goal_context->trajectory_frozen;
+    trace.wait_elapsed = goal_context->wait_elapsed;
+  }
+  else if (
+    pending_trace_context != nullptr && pending != nullptr &&
+    goal_ledger_.is_active(pending->slot))
+  {
+    // 等待未来启动时刻的目标还没有成为 current，但仍属于本周期诊断上下文。
+    trace.have_goal = true;
+    trace.goal_id = pending_trace_context->goal_id;
+    trace.execution_generation = pending_trace_context->execution_generation;
+    trace.trajectory_slot = pending_trace_context->trajectory_slot;
+    trace.goal_phase = static_cast<int32_t>(pending_trace_context->phase);
+    trace.committed_before = pending_trace_context->trajectory_time;
+    trace.committed_after = pending_trace_context->trajectory_time;
+  }
+}
+
 admittance_controller::StopReason JtacCore::start_snapshot_matches(
   const GoalContext & context) const
 {

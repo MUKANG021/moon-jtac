@@ -264,7 +264,7 @@ size_t activate_ledger_goal(JtacCore & core, uint64_t goal_id = 1)
 {
   GoalContext context;
   context.goal_id = goal_id;
-  context.execution_generation = 1;
+  context.execution_generation = goal_id;
   context.trajectory_slot = goal_id;
   const size_t slot = core.goal_ledger_.admit(context);
   EXPECT_NE(slot, GoalLedger::kInvalidSlot);
@@ -272,6 +272,38 @@ size_t activate_ledger_goal(JtacCore & core, uint64_t goal_id = 1)
   core.current_goal_slot_ = slot;
   core.goal_active_.store(true);
   return slot;
+}
+
+struct PendingGoalSetup
+{
+  size_t slot = GoalLedger::kInvalidSlot;
+  PendingGoal request;
+};
+
+/// 登记一个待执行目标并发布纯请求快照；上下文保持 Pending。
+PendingGoalSetup admit_pending_goal(
+  JtacCore & core, uint64_t goal_id, uint64_t request_sequence,
+  int64_t start_time_ns, std::vector<double> start_position,
+  std::vector<double> start_velocity = {})
+{
+  GoalContext context;
+  context.goal_id = goal_id;
+  context.execution_generation = goal_id;
+  context.trajectory_slot = goal_id;
+  context.phase = GoalPhase::Pending;
+  context.start_time_ns = start_time_ns;
+  context.start_position = std::move(start_position);
+  context.start_velocity = std::move(start_velocity);
+  context.prepared_execution_state =
+    static_cast<int32_t>(admittance_controller::ExecutionState::Hold);
+  core.capture_parameter_versions(context);
+
+  PendingGoalSetup setup;
+  setup.slot = core.goal_ledger_.admit(context);
+  EXPECT_NE(setup.slot, GoalLedger::kInvalidSlot);
+  EXPECT_TRUE(core.goal_ledger_.publish_pending(setup.slot, request_sequence));
+  setup.request = PendingGoal{setup.slot, goal_id, goal_id, request_sequence};
+  return setup;
 }
 
 TEST(JtacCoreLifecycleTest, configure_activate_hold_deactivate_cleanup)
@@ -1647,6 +1679,225 @@ TEST(JtacCoreGoalFinishTest, return_to_hold_uses_confirmed_stop_sequence)
     core.state_machine_.last_transition().event,
     admittance_controller::ExecutionEvent::StopConfirmed);
   EXPECT_TRUE(core.state_machine_.last_transition().accepted);
+}
+
+TEST(JtacCoreCycleEntryTest, invalid_period_does_not_advance_state)
+{
+  JtacCore core;
+  ASSERT_TRUE(core.configure(make_configuration()).ok());
+  ASSERT_TRUE(core.activate(make_sample({0.1, 0.2}, {0.0, 0.0})).ok());
+  const uint64_t state_sequence = core.state_machine_.sequence();
+  const uint64_t history_sequence = core.command_history_.sequence;
+
+  ExecutionTrace trace;
+  trace.cycle = 7;
+  EXPECT_EQ(core.begin_cycle(123, 0.0, trace), CycleStatus::InvalidPeriod);
+  EXPECT_EQ(trace.kind, TraceKind::PeriodAnomaly);
+  EXPECT_EQ(trace.reason, static_cast<int32_t>(StopReason::PeriodAnomaly));
+  EXPECT_DOUBLE_EQ(trace.dt, 0.0);
+  // 非法周期不推进状态机、命令历史或轨迹时间；只记录诊断采样时间戳。
+  EXPECT_EQ(core.state_machine_.sequence(), state_sequence);
+  EXPECT_EQ(core.command_history_.sequence, history_sequence);
+  EXPECT_EQ(core.current_cycle_time_ns_, 123);
+
+  ExecutionTrace nan_trace;
+  EXPECT_EQ(
+    core.begin_cycle(
+      124, std::numeric_limits<double>::quiet_NaN(), nan_trace),
+    CycleStatus::InvalidPeriod);
+  EXPECT_EQ(nan_trace.kind, TraceKind::PeriodAnomaly);
+  EXPECT_EQ(core.state_machine_.sequence(), state_sequence);
+}
+
+TEST(JtacCoreCycleEntryTest, future_pending_goal_is_not_consumed)
+{
+  JtacCore core;
+  ASSERT_TRUE(core.configure(make_configuration()).ok());
+  ASSERT_TRUE(core.activate(make_sample({0.1, 0.2}, {0.0, 0.0})).ok());
+  const auto setup = admit_pending_goal(
+    core, 3, 1, 5000000000LL, {0.1, 0.2}, {0.0, 0.0});
+
+  ExecutionTrace trace;
+  core.process_pending_requests(&setup.request, nullptr, false, 1.0, trace);
+  // 未来启动时刻：请求保持、不消费，也不改变当前状态。
+  EXPECT_EQ(core.last_consumed_request_, 0u);
+  EXPECT_TRUE(core.goal_ledger_.is_active(setup.slot));
+  EXPECT_EQ(core.current_goal_slot_, GoalLedger::kInvalidSlot);
+  EXPECT_EQ(
+    core.state_machine_.state(), admittance_controller::ExecutionState::Hold);
+  // 等待中的目标仍进入本周期诊断身份。
+  EXPECT_TRUE(trace.have_goal);
+  EXPECT_EQ(trace.goal_id, 3u);
+}
+
+TEST(JtacCoreCycleEntryTest, expired_pending_goal_is_rejected_once)
+{
+  JtacCore core;
+  ASSERT_TRUE(core.configure(make_configuration()).ok());
+  ASSERT_TRUE(core.activate(make_sample({0.1, 0.2}, {0.0, 0.0})).ok());
+  const auto setup = admit_pending_goal(
+    core, 4, 1, 100000000LL, {0.1, 0.2}, {0.0, 0.0});
+
+  ExecutionTrace trace;
+  core.process_pending_requests(&setup.request, nullptr, false, 1.0, trace);
+  EXPECT_EQ(core.last_consumed_request_, 1u);
+  EXPECT_TRUE(core.goal_ledger_.is_ready(setup.slot));
+  EXPECT_FALSE(core.goal_ledger_.has_active_goal());
+  auto * context = core.goal_ledger_.context(setup.slot);
+  ASSERT_NE(context, nullptr);
+  EXPECT_EQ(context->outcome, GoalOutcome::Aborted);
+  EXPECT_EQ(context->original_reason, StopReason::OldHeaderTimestamp);
+  EXPECT_EQ(trace.kind, TraceKind::Abort);
+  EXPECT_EQ(
+    trace.reason, static_cast<int32_t>(StopReason::OldHeaderTimestamp));
+  // 过期拒绝不进入执行，也不生成任何轨迹运动。
+  EXPECT_EQ(
+    core.state_machine_.state(), admittance_controller::ExecutionState::Hold);
+  EXPECT_EQ(core.current_goal_slot_, GoalLedger::kInvalidSlot);
+}
+
+TEST(JtacCoreCycleEntryTest, cancel_before_start_decides_without_motion)
+{
+  JtacCore core;
+  ASSERT_TRUE(core.configure(make_configuration()).ok());
+  ASSERT_TRUE(core.activate(make_sample({0.1, 0.2}, {0.0, 0.0})).ok());
+  const auto setup = admit_pending_goal(
+    core, 5, 1, 0, {0.1, 0.2}, {0.0, 0.0});
+  const PendingCancel cancel{setup.slot, 5, 5, 2};
+
+  ExecutionTrace trace;
+  core.process_pending_requests(&setup.request, &cancel, false, 0.0, trace);
+  EXPECT_EQ(core.last_consumed_request_, 1u);
+  EXPECT_EQ(core.last_consumed_cancel_, 2u);
+  EXPECT_TRUE(core.goal_ledger_.is_ready(setup.slot));
+  auto * context = core.goal_ledger_.context(setup.slot);
+  ASSERT_NE(context, nullptr);
+  EXPECT_EQ(context->outcome, GoalOutcome::Cancelled);
+  EXPECT_EQ(context->original_reason, StopReason::Cancel);
+  EXPECT_EQ(context->phase, GoalPhase::ResultPending);
+  EXPECT_EQ(trace.kind, TraceKind::Cancel);
+  // 启动前取消不启动目标，也不生成运动。
+  EXPECT_EQ(
+    core.state_machine_.state(), admittance_controller::ExecutionState::Hold);
+  EXPECT_EQ(core.current_goal_slot_, GoalLedger::kInvalidSlot);
+  EXPECT_EQ(core.current_trajectory_slot_, 0u);
+}
+
+TEST(JtacCoreCycleEntryTest, stale_pending_and_cancel_do_not_affect_current_goal)
+{
+  {
+    JtacCore core;
+    prepare_running_core(core, {0.1, 0.2}, {0.0, 0.0});
+    const size_t current = activate_ledger_goal(core, 7);
+    // 序号与上下文发布时不一致：只能消费，不能启动/结束当前目标。
+    const PendingGoal stale{current, 7, 7, 3};
+    ExecutionTrace trace;
+    core.process_pending_requests(&stale, nullptr, false, 0.0, trace);
+    EXPECT_EQ(core.last_consumed_request_, 3u);
+    EXPECT_TRUE(core.goal_ledger_.is_active(current));
+    EXPECT_EQ(core.current_goal_slot_, current);
+    EXPECT_EQ(
+      core.state_machine_.state(), admittance_controller::ExecutionState::Running);
+  }
+  {
+    JtacCore core;
+    ASSERT_TRUE(core.configure(make_configuration()).ok());
+    ASSERT_TRUE(core.activate(make_sample({0.1, 0.2}, {0.0, 0.0})).ok());
+    const auto setup = admit_pending_goal(
+      core, 3, 1, 5000000000LL, {0.1, 0.2}, {0.0, 0.0});
+    // 旧目标的取消（身份不匹配）不能取消新目标，也不能消费新请求。
+    const PendingCancel old_cancel{setup.slot, 99, 99, 2};
+    ExecutionTrace trace;
+    core.process_pending_requests(
+      &setup.request, &old_cancel, false, 1.0, trace);
+    EXPECT_EQ(core.last_consumed_request_, 0u);
+    EXPECT_EQ(core.last_consumed_cancel_, 0u);
+    EXPECT_TRUE(core.goal_ledger_.is_active(setup.slot));
+    EXPECT_EQ(
+      core.state_machine_.state(), admittance_controller::ExecutionState::Hold);
+  }
+}
+
+TEST(JtacCoreCycleEntryTest, start_establishes_fresh_baselines_and_clears_stop_state)
+{
+  JtacCore core;
+  auto admittance = std::make_unique<FakeAdmittanceInput>();
+  FakeAdmittanceInput * fake = admittance.get();
+  core.set_admittance_input(std::move(admittance));
+  ASSERT_TRUE(core.configure(make_configuration(true)).ok());
+  ASSERT_TRUE(
+    core.activate(make_sample({0.1, 0.2}, {0.05, -0.05})).ok());
+  const int resets_before = fake->reset_calls;
+
+  // 旧目标的停止确认/原因/ID 不能延续到新目标。
+  core.stop_runtime_.active = true;
+  core.stop_runtime_.confirmed = true;
+  core.stop_runtime_.outcome = GoalOutcome::Cancelled;
+  core.stop_runtime_.task_reason = StopReason::Cancel;
+  core.stop_runtime_.stop_id = 9;
+
+  const auto setup = admit_pending_goal(
+    core, 11, 1, 0, {0.1, 0.2}, {0.05, -0.05});
+  ExecutionTrace trace;
+  core.process_pending_requests(&setup.request, nullptr, false, 0.0, trace);
+
+  EXPECT_EQ(
+    core.state_machine_.state(), admittance_controller::ExecutionState::Running);
+  EXPECT_EQ(
+    core.state_machine_.last_transition().event,
+    admittance_controller::ExecutionEvent::StartRequested);
+  EXPECT_EQ(core.current_goal_slot_, setup.slot);
+  EXPECT_EQ(core.current_trajectory_slot_, 11u);
+  EXPECT_EQ(core.last_consumed_request_, 1u);
+  EXPECT_EQ(trace.kind, TraceKind::Start);
+
+  // 停止运行状态清空，命令历史与导纳基准来自本次接管点。
+  EXPECT_FALSE(core.stop_runtime_.active);
+  EXPECT_FALSE(core.stop_runtime_.confirmed);
+  EXPECT_EQ(core.stop_runtime_.outcome, GoalOutcome::None);
+  EXPECT_EQ(core.stop_runtime_.task_reason, StopReason::None);
+  EXPECT_EQ(core.stop_runtime_.stop_id, 0u);
+  EXPECT_EQ(fake->reset_calls, resets_before + 1);
+  EXPECT_EQ(fake->last_hold, (std::vector<double>{0.1, 0.2}));
+  EXPECT_EQ(core.command_history_.position, (std::vector<double>{0.1, 0.2}));
+  EXPECT_EQ(core.command_history_.velocity, (std::vector<double>{0.05, -0.05}));
+  EXPECT_TRUE(core.command_history_.velocity_valid);
+}
+
+TEST(JtacCoreCycleEntryTest, feedback_failure_decides_without_generating_stop_command)
+{
+  JtacCore core;
+  prepare_running_core(core, {0.1, 0.2}, {0.0, 0.0});
+  const size_t slot = activate_ledger_goal(core, 3);
+  const std::vector<double> history_before = core.command_history_.position;
+  const std::vector<double> last_commanded_before =
+    core.last_commanded_.position;
+
+  JointFeedbackSample bad = make_sample({0.1, 0.2});
+  bad.positions[0] = std::numeric_limits<double>::quiet_NaN();
+  ExecutionTrace trace;
+  EXPECT_EQ(
+    core.ingest_cycle_feedback(bad, 0.01, trace),
+    CycleStatus::FeedbackUnavailable);
+  EXPECT_EQ(trace.kind, TraceKind::Anomaly);
+  EXPECT_EQ(trace.reason, static_cast<int32_t>(StopReason::FeedbackStale));
+  EXPECT_EQ(
+    trace.stop_failure_reason,
+    static_cast<int32_t>(StopReason::StopNotAvailable));
+
+  // 反馈失效直接用“停止未确认”结案，不启动停止运行、不生成停止命令。
+  auto * context = core.goal_ledger_.context(slot);
+  ASSERT_NE(context, nullptr);
+  EXPECT_EQ(context->outcome, GoalOutcome::Aborted);
+  EXPECT_EQ(context->original_reason, StopReason::FeedbackStale);
+  EXPECT_EQ(context->stop_failure_reason, StopReason::StopNotAvailable);
+  EXPECT_TRUE(context->stop_unconfirmed);
+  EXPECT_FALSE(core.stop_runtime_.active);
+  EXPECT_EQ(core.command_history_.position, history_before);
+  EXPECT_EQ(core.last_commanded_.position, last_commanded_before);
+  // 状态机不被这次结案推进（仍在运行/停止前状态）。
+  EXPECT_EQ(
+    core.state_machine_.state(), admittance_controller::ExecutionState::Running);
 }
 }  // namespace
 }  // namespace moon_jtac_controller

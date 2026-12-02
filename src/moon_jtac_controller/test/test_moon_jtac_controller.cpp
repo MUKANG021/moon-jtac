@@ -1135,6 +1135,11 @@ public:
     return core_.goal_ledger_.context(core_.goal_ledger_.active_slot());
   }
 
+  uint32_t slot_access_count_for_test(size_t slot) const
+  {
+    return core_.goal_ledger_.rt_access_count(slot);
+  }
+
   moon_jtac_controller::GoalContext * ready_context_for_test()
   {
     for (size_t slot = 0; slot < moon_jtac_controller::GoalLedger::kSlotCount; ++slot)
@@ -3449,9 +3454,35 @@ TEST(MoonJtacControllerTest, pending_goal_slot_is_registered_before_context_acce
   EXPECT_GT(observation.pending_access, 0u);
 }
 
-TEST(MoonJtacControllerTest, newly_taken_over_goal_is_registered_in_first_update)
+TEST(MoonJtacControllerTest, early_return_paths_release_rt_slot_registration)
 {
   MoonControllerRig rig;
+  ASSERT_TRUE(rig.setup());
+  ASSERT_TRUE(rig.controller.inject_running_goal());
+  const size_t slot = rig.controller.active_slot_for_test();
+  ASSERT_NE(slot, moon_jtac_controller::GoalLedger::kInvalidSlot);
+
+  // 非法周期：在读取反馈与 pending 之前返回；登记由 RAII 释放，目标不结案。
+  const auto invalid_period = rclcpp::Duration::from_seconds(0.0);
+  EXPECT_EQ(
+    rig.controller.update(rclcpp::Time(0), invalid_period),
+    controller_interface::return_type::ERROR);
+  EXPECT_EQ(rig.controller.slot_access_count_for_test(slot), 0u);
+  EXPECT_TRUE(rig.controller.has_active_goal_for_test());
+
+  // 反馈失效：结案后返回；同样必须释放登记，不能把槽位留作已访问。
+  rig.position_values[0] = std::numeric_limits<double>::quiet_NaN();
+  const auto period = rclcpp::Duration::from_seconds(0.01);
+  EXPECT_EQ(
+    rig.controller.update(rclcpp::Time(0), period),
+    controller_interface::return_type::ERROR);
+  EXPECT_EQ(rig.controller.slot_access_count_for_test(slot), 0u);
+  EXPECT_FALSE(rig.controller.has_active_goal_for_test());
+  EXPECT_EQ(rig.controller.ready_result_count(), 1u);
+}
+
+TEST(MoonJtacControllerTest, newly_taken_over_goal_is_registered_in_first_update)
+{  MoonControllerRig rig;
   ASSERT_TRUE(rig.setup());
   ASSERT_TRUE(rig.controller.inject_pending_goal(0, {0.1, 0.2}));
   const auto period = rclcpp::Duration::from_seconds(0.01);

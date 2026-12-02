@@ -1105,3 +1105,26 @@ wrapper: take_ready → receipt → ROS result → acknowledge(receipt) → core
 - 成功结案前的目标/收尾条件复核、保持基准建立失败时改判 Aborted、以及
   新目标启动前的 `reset_stop_runtime()` / 历史基准重建仍由 `update()` 在
   原位置执行。
+
+### 13.13 周期入口与待执行请求
+
+- 周期入口按固定三段由核心处理，`update()` 只负责 ROS 输入读取与返回码映射：
+  1. `JtacCore::begin_cycle()`：记录诊断采样时间、清 FT/力新鲜标志、填写
+     周期执行状态与当前目标身份、校验周期。非法周期返回 `InvalidPeriod`，
+     不推进状态机、命令历史或轨迹时间。
+  2. `JtacCore::ingest_cycle_feedback()`：接收宿主已读取的关节反馈并推进
+     速度来源。反馈失效时直接按“停止未确认”结案当前目标（原始原因
+     `FeedbackStale`、停止失败 `StopNotAvailable`），不启动停止运行、不生成
+     停止命令，返回 `FeedbackUnavailable`。
+  3. `JtacCore::process_pending_requests()`：发布接管快照、建立初始保持基准，
+     并处理纯 `PendingGoal`/`PendingCancel` 快照：身份与序号校验、过期判断、
+     启动前取消、起点/参数版本复核、启动基线建立。
+- `RealtimeBuffer` 仍由 ROS 层持有；核心只接收已发布快照。RT 槽位访问登记
+  仍由 `update()` 的 RAII 守卫完成：先登记当前目标，再在读取 pending 槽位
+  前登记 pending；登记覆盖整个 `update()`，所有提前返回路径都必须由守卫
+  析构释放，核心入口方法不会提前退出登记。
+- 未来启动时刻的目标保持 Active 且不消费请求；过期目标按原规则拒绝；
+  启动前取消在同一周期决定 Cancelled 且不进入执行。旧 pending/旧 cancel
+  只消费序号，不影响槽位当前目标。
+- 成功启动时核心重建命令历史基准、清空旧停止运行状态并调用导纳
+  `reset_for_hold()`，新目标不继承旧目标的停止确认、停止原因或积分基准。

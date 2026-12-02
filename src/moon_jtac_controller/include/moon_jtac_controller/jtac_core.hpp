@@ -202,10 +202,10 @@ struct StopRuntime
  *
  * 第 8 步把纯配置、轨迹组件、状态机、目标账本、导纳运行对象、停止上下文
  * 和预分配数值缓冲集中到这里。ROS 插件只负责接口认领、Action/消息转换、
- * 参数监听器与发布。第 9 步把采样、容差/保护判断、命令出口、停止闭环、
- * 目标结案和 Hold/Fault 转换迁入核心；`MoonJtacController::update()` 仍作为
- * 周期调度器，但每个已迁移环节只有核心这一份实现，不再保留第二份积分/
- * 滤波/目标/停止状态。
+ * 参数监听器与发布。第 9 步把周期入口与待执行请求、采样、容差/保护判断、
+ * 命令出口、停止闭环、目标结案和 Hold/Fault 转换迁入核心；
+ * `MoonJtacController::update()` 仍作为周期调度器，但每个已迁移环节只有核心
+ * 这一份实现，不再保留第二份积分/滤波/目标/停止状态。
  *
  * 状态字段在第 9 步前保持公开，供迁移中的 ROS 周期代码和现有测试直接读写；
  * 生命周期与输入管理入口本身仍由核心做状态和数值校验。
@@ -253,6 +253,24 @@ public:
     admittance_controller::FaultDetail & detail) const;
   /// 控制周期合法性：有限、大于 0，并在配置的可选上下界内。
   bool control_period_valid(double dt) const;
+
+  // ===== 周期入口与待执行请求 =====
+  /// 周期入口第 1 段：记录采样时间、清诊断新鲜度、填写周期身份并校验周期。
+  /// 返回 InvalidPeriod 时 trace 已带 PeriodAnomaly，调用方不得再读输入。
+  /// 本方法只读当前目标上下文；调用方必须已登记当前槽位的实时访问。
+  CycleStatus begin_cycle(
+    int64_t time_ns, double dt, ExecutionTrace & trace);
+  /// 周期入口第 2 段：接收宿主已读取的关节反馈并推进速度来源。
+  /// 失败时按“停止未确认”结案当前目标且不生成停止命令；trace 带
+  /// FeedbackStale，调用方直接返回。
+  CycleStatus ingest_cycle_feedback(
+    const JointFeedbackSample & feedback, double dt, ExecutionTrace & trace);
+  /// 周期入口第 3 段：发布接管快照、建立初始保持基准，并处理已发布的
+  /// pending 目标/取消快照。`now_seconds` 只用于启动时刻判断，不参与积分。
+  /// 调用方必须在读取 pending 槽位前登记实时访问；本方法不退出该登记。
+  void process_pending_requests(
+    const PendingGoal * pending, const PendingCancel * cancel,
+    bool exit_requested, double now_seconds, ExecutionTrace & trace);
   /// 从同一 tau 采样 q/v/a 到核心参考缓冲，并设置加速度来源与有效性。
   /// 采样算法仍是唯一一份 TrajectorySampler；不分配、不发布。
   bool sample_reference(
