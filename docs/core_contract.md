@@ -1270,3 +1270,31 @@ wrapper: take_ready → receipt → ROS result → acknowledge(receipt) → core
   同一份测试夹具，只替换生产核心源码。报告按 normal/停止/Fault 与场景分别
   给出样本数、分配、mean/p99/max、超周期，并记录提交与构建条件；历史数据
   不得因统计集合不同而直接当作同条件基线。
+
+---
+
+## 14. 第 10 步：ROS 封装收敛
+
+- `MoonJtacController` 只持有 `JtacCore`、ROS 句柄/接口和消息适配；轨迹推进、
+  导纳积分、停止状态机、命令历史与容差检查没有第二份实现。仅转发核心的
+  包装和无人消费的 ROS 消息镜像已删除，测试 seam 直接调用核心。
+- 生命周期回调先完成参数读取、模型/接口准备，再调用核心；停用/清理/错误
+  在非实时锁内执行，未送达结果保留发送通道，旧代次定时器回调按
+  `lifecycle_generation_` 退出。
+- Action 回调只做消息转换、纯请求/账本分发和 handle 管理；Action 错误码由
+  `result_mapping` 在 ROS 侧映射。
+- `ExternalTransformBuffer` 只负责订阅交接和纯快照
+  `(transform, age_seconds)`；`AdmittanceInput::read_transform_status()` 提供
+  required/available/age/timeout，`JtacCore::prepare_normal_candidate()` 用
+  唯一阈值决定超时并按原 `KinematicsFailure`/`NotReady` 拒绝。生产导纳输入
+  只消费核心已接受的本周期变换，不再自行判断超时。
+- 参数名分类、ROS 内部参数和事务记录留在封装；配置可应用性、版本一致性
+  由纯配置/核心规则决定。JSON、配置记录落盘、日志和 topic 发布只在非实时
+  侧；核心提供纯数值快照/事件。
+- 标准 Feedback 保持 `desired`=名义参考、`actual`=实际反馈；导纳后命令与
+  偏移在 `~/jtac_status` JSON 中单独表达；速度不可用时不输出有效零值。
+- `~/request_stop_and_exit` 保持“请求 → 停止确认 → 目标结果处理 →
+  `exit_status` 发布”的顺序。
+- 包名/插件 ID、C++ 类型、动态库名、Action 名称/字段/错误码、FT/position
+  接口、参数前缀/版本和状态话题 QoS 保持兼容。配置包、MoveIt 与整机启动
+  验收属于仓库外集成，单独记录，不因本步通过而宣称完成。

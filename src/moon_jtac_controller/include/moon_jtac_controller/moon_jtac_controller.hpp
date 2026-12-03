@@ -182,8 +182,6 @@ protected:
   // 所有非实时共享状态（账本、handle、反馈快照、结果发送）由同一把锁串行化。
   // 实时线程不取该锁：它只通过原子账本状态和定长缓冲交接。
   void deliver_goal_results();
-  /// 停用/清理前的核心结案：活动目标记为停止未确认，结果槽位保留。
-  void abort_active_goal();
   /// 核心已生成数值快照并负责入队/最终锁存；这里只补齐 ROS 附加信息
   /// （配置字符串、帧名、完整 ROS update 耗时统计），不得再次发布。
   void enrich_feedback_snapshot(GoalFeedbackSnapshot & snapshot);
@@ -213,8 +211,6 @@ protected:
   /// 独立诊断中的导纳偏移、最终命令、执行状态、停止阶段与目标编号。
   void publish_diagnostic_status_locked();
   void publish_traces_locked();
-
-  static uint64_t command_hash(const trajectory_msgs::msg::JointTrajectoryPoint & command);
 
   /// 封装读取：只取值和来源标记，不决定能否执行。核心负责尺寸/有限性/
   /// 新鲜度校验。关节状态接口没有硬件序列证据，freshness 必须为 Unknown。
@@ -281,15 +277,6 @@ protected:
   virtual bool sample_reference(
     const PreparedTrajectory & trajectory, double time,
     size_t & segment_index, bool & at_trajectory_end);
-  /// 停止阶段失败：任务原因与停止失败分别保存，终态 Aborted 且停止未确认。
-  /// 结案本身由核心完成；这里只同步退出请求的对外状态。
-  void finish_goal_with_stop_failure(
-    admittance_controller::StopReason task_reason,
-    admittance_controller::StopReason stop_reason,
-    const admittance_controller::FaultDetail & stop_detail);
-  /// 核心推进状态机到 Hold 后，同步退出请求的对外状态。
-  void return_to_hold();
-
   // ===== 停止闭环 =====
   // 一次停止从请求到结果包含三个阶段，全部按控制周期推进：
   // 1) 由 StopGenerator 从最后一条已写命令的多周期减速曲线生成停止命令；
@@ -365,31 +352,6 @@ protected:
   /// 封装只读取原始六维力到纯视图；调用时点由核心的 FT 检查决定。
   bool read_wrench(WrenchView & view);
 
-  /// 把核心已生成的导纳候选镜像到 ROS 消息缓冲，供观察/消息组装；
-  /// 控制路径始终读取核心缓冲。`candidate_prepared` 来自本周期 trace，
-  /// 因为写后提交会清空核心的就绪标志。
-  void mirror_admittance_candidate(bool candidate_prepared);
-
-  /// 四类检查分别对应独立输入、阈值和失败原因：
-  /// - path：实际反馈 vs 本周期名义参考；
-  /// - goal：实际反馈 vs 固定名义终点（Action goal_tolerance 快照）；
-  /// - following：实际反馈 vs 已写且与反馈对应的命令；
-  /// - completion：已写命令/实际运动等项目附加收尾条件。
-  /// 路径与跟随检查使用目标接收时的有效容差快照，按索引访问，不查找名称。
-  bool check_path_tolerance(
-    const GoalContext & context, const std::vector<double> & reference_position,
-    const std::vector<double> & reference_velocity, ExecutionTrace & trace,
-    admittance_controller::FaultDetail & detail);
-  bool check_following_protection(
-    const GoalContext & context, ExecutionTrace & trace,
-    admittance_controller::FaultDetail & detail);
-  bool standard_goal_satisfied(
-    const GoalContext & context, ExecutionTrace & trace,
-    admittance_controller::FaultDetail & detail);
-  bool completion_conditions_satisfied(
-    const GoalContext & context, ExecutionTrace & trace,
-    admittance_controller::FaultDetail & detail);
-
   /// 通过公共执行库检查并写入本周期命令：命令历史差分、最终命令约束检查，
   /// 写入成功后才提交候选历史与最后命令快照。
   /// 虚拟仅为测试侧观察每次尝试的完整检查结果；生产实现不分配、不改变行为。
@@ -423,12 +385,7 @@ protected:
   // 预分配的关节反馈输入；封装只写元素与来源标记，核心负责校验。
   JointFeedbackSample feedback_input_;
 
-  // ROS 消息适配缓冲（第 9 步随控制周期迁入核心前仍由封装持有）。
-  trajectory_msgs::msg::JointTrajectoryPoint output_command_;
-  trajectory_msgs::msg::JointTrajectoryPoint last_commanded_;
-  trajectory_msgs::msg::JointTrajectoryPoint reference_point_;
-  trajectory_msgs::msg::JointTrajectoryPoint candidate_point_;
-  trajectory_msgs::msg::JointTrajectoryPoint current_state_point_;
+  // 六维力读取的 ROS 消息缓冲；数值控制状态由核心持有。
   geometry_msgs::msg::Wrench measured_wrench_;
 
   // FT 接口认领与六维读数属于 ROS 封装；有效性数值与阈值归核心。

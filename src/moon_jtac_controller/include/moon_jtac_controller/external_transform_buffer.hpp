@@ -38,7 +38,11 @@ public:
   /// 非实时线程调用；非有限变换被忽略，保留上一份有效样本。
   void update(const Eigen::Isometry3d & transform, TimePoint received);
 
-  /// 实时线程调用；只有完整、有限且未超过 timeout_s 的样本才返回 true。
+  /// 实时线程调用；只取最新完整有限样本和年龄，不做超时判定。核心使用
+  /// 该快照自行决定 timeout，避免缓冲层和核心各有一套业务阈值。
+  bool snapshot(TimePoint now, Eigen::Isometry3d & transform, double & age_s);
+
+  /// 兼容既有测试/旧调用：在 snapshot 结果上应用 timeout_s。
   bool read(TimePoint now, double timeout_s, Eigen::Isometry3d & transform);
 
   /// 清除已接收样本；生命周期切换时调用，RT 已停止。

@@ -448,12 +448,6 @@ public:
     core_.last_commanded_.position_available = true;
     core_.last_commanded_.velocity_available = true;
     core_.last_commanded_.acceleration_available = true;
-    for (size_t joint = 0; joint < joint_names_.size(); ++joint)
-    {
-      last_commanded_.positions[joint] = start_positions[joint];
-      last_commanded_.velocities[joint] = 0.0;
-      last_commanded_.accelerations[joint] = 0.0;
-    }
     admittance_controller::establish_command_history_baseline(
       core_.command_history_, start_positions, joint_names_.size(), true);
     if (std::isfinite(command_upper_limit))
@@ -797,19 +791,19 @@ public:
     }
     if (
       core_.admittance_candidate_prepared_ &&
-      candidate_point_.positions.size() == joint_count &&
-      candidate_point_.velocities.size() == joint_count &&
-      candidate_point_.accelerations.size() == joint_count)
+      core_.admittance_candidate_.position.size() == joint_count &&
+      core_.admittance_candidate_.velocity.size() == joint_count &&
+      core_.admittance_candidate_.acceleration.size() == joint_count)
     {
       observation.candidate_valid = true;
       std::copy_n(
-        candidate_point_.positions.begin(), observation.joint_count,
+        core_.admittance_candidate_.position.begin(), observation.joint_count,
         observation.candidate_position.begin());
       std::copy_n(
-        candidate_point_.velocities.begin(), observation.joint_count,
+        core_.admittance_candidate_.velocity.begin(), observation.joint_count,
         observation.candidate_velocity.begin());
       std::copy_n(
-        candidate_point_.accelerations.begin(), observation.joint_count,
+        core_.admittance_candidate_.acceleration.begin(), observation.joint_count,
         observation.candidate_acceleration.begin());
     }
     if (
@@ -864,6 +858,26 @@ public:
   const admittance_controller::JointCommand & last_commanded_for_test() const
   {
     return core_.last_commanded_;
+  }
+
+  rclcpp::QoS parameter_status_qos_for_test() const
+  {
+    return parameter_status_publisher_->get_actual_qos();
+  }
+
+  rclcpp::QoS diagnostic_status_qos_for_test() const
+  {
+    return diagnostic_status_publisher_->get_actual_qos();
+  }
+
+  rclcpp::QoS configuration_status_qos_for_test() const
+  {
+    return configuration_status_publisher_->get_actual_qos();
+  }
+
+  rclcpp::QoS exit_status_qos_for_test() const
+  {
+    return exit_status_publisher_->get_actual_qos();
   }
 
   bool current_goal_identity_for_test(
@@ -1218,7 +1232,7 @@ public:
     moon_jtac_controller::ExecutionTrace & trace,
     admittance_controller::FaultDetail & detail)
   {
-    return standard_goal_satisfied(context, trace, detail);
+    return core_.standard_goal_satisfied(context, trace, detail);
   }
 
   bool completion_for_test(
@@ -1226,7 +1240,7 @@ public:
     moon_jtac_controller::ExecutionTrace & trace,
     admittance_controller::FaultDetail & detail)
   {
-    return completion_conditions_satisfied(context, trace, detail);
+    return core_.completion_conditions_satisfied(context, trace, detail);
   }
 
   bool following_for_test(
@@ -1234,7 +1248,7 @@ public:
     moon_jtac_controller::ExecutionTrace & trace,
     admittance_controller::FaultDetail & detail)
   {
-    return check_following_protection(context, trace, detail);
+    return core_.check_following_protection(context, trace, detail);
   }
 
   bool path_for_test(
@@ -1244,7 +1258,7 @@ public:
     moon_jtac_controller::ExecutionTrace & trace,
     admittance_controller::FaultDetail & detail)
   {
-    return check_path_tolerance(
+    return core_.check_path_tolerance(
       context, reference_position, reference_velocity, trace, detail);
   }
 
@@ -1366,7 +1380,7 @@ public:
 
   bool force_hold_for_test()
   {
-    return_to_hold();
+    core_.return_to_hold();
     return core_.state_machine_.state() == admittance_controller::ExecutionState::Hold;
   }
 
@@ -1886,6 +1900,22 @@ TEST(PluginLoad, loads_moon_jtac_controller)
     "controller_interface", "controller_interface::ControllerInterface");
   auto instance = loader.createSharedInstance("moon_jtac_controller/MoonJtacController");
   ASSERT_NE(instance, nullptr);
+}
+
+TEST(MoonJtacControllerTest, status_topics_are_latched_and_reliable)
+{
+  MoonControllerRig rig;
+  ASSERT_TRUE(rig.setup());
+  const auto expect_latched = [](const rclcpp::QoS & qos) {
+      EXPECT_EQ(qos.depth(), 1u);
+      EXPECT_EQ(
+        qos.durability(), rclcpp::DurabilityPolicy::TransientLocal);
+      EXPECT_EQ(qos.reliability(), rclcpp::ReliabilityPolicy::Reliable);
+    };
+  expect_latched(rig.controller.parameter_status_qos_for_test());
+  expect_latched(rig.controller.diagnostic_status_qos_for_test());
+  expect_latched(rig.controller.configuration_status_qos_for_test());
+  expect_latched(rig.controller.exit_status_qos_for_test());
 }
 
 TEST(MoonJtacControllerTest, cycle_status_maps_to_controller_return_type)
@@ -6689,6 +6719,14 @@ TEST(MoonJtacControllerTest, admittance_adapter_invalid_inputs_have_no_compensat
   ASSERT_NE(transform_input, nullptr);
   ASSERT_TRUE(transform_input->reset_for_hold({0.0, 0.0}));
   auto transform_cycle = make_adapter_cycle_input(20.0);
+  // 先走纯快照接口：没有发布样本时 required=true/available=false；超时
+  // 判定已由核心负责，这里模拟核心拒绝后的 AdmittanceCycleInput。
+  moon_jtac_controller::AdmittanceTransformStatus transform_status;
+  ASSERT_TRUE(transform_input->read_transform_status(transform_status));
+  EXPECT_TRUE(transform_status.required);
+  EXPECT_FALSE(transform_status.available);
+  transform_cycle.external_transform_required = true;
+  transform_cycle.external_transform_valid = false;
   EXPECT_EQ(
     transform_input->prepare(transform_cycle, 0.01, candidate),
     admittance_controller::StopReason::KinematicsFailure);

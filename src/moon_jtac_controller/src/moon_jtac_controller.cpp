@@ -26,7 +26,6 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
-#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <map>
@@ -1433,33 +1432,6 @@ void MoonJtacController::publish_parameter_status(
   }
 }
 
-uint64_t MoonJtacController::command_hash(
-  const trajectory_msgs::msg::JointTrajectoryPoint & command)
-{
-  // FNV-1a 摘要只用于日志中区分“写入了哪一份命令”，不参与控制计算。
-  uint64_t hash = 1469598103934665603ULL;
-  const auto mix = [&hash](double value) {
-      uint64_t bits = 0;
-      static_assert(sizeof(bits) == sizeof(value), "double must be 64-bit");
-      std::memcpy(&bits, &value, sizeof(bits));
-      hash ^= bits;
-      hash *= 1099511628211ULL;
-    };
-  for (const double value : command.positions)
-  {
-    mix(value);
-  }
-  for (const double value : command.velocities)
-  {
-    mix(value);
-  }
-  for (const double value : command.accelerations)
-  {
-    mix(value);
-  }
-  return hash;
-}
-
 bool MoonJtacController::make_start_state(TrajectoryStartState & start)
 {
   StartStateCheck check;
@@ -1756,19 +1728,8 @@ controller_interface::CallbackReturn MoonJtacController::on_activate(
     return controller_interface::CallbackReturn::ERROR;
   }
 
-  // ROS 消息适配缓冲仍由封装持有，内容来自核心的激活快照。
-  reference_point_.positions = core_.initial_positions_;
-  reference_point_.velocities.assign(joint_count, 0.0);
-  reference_point_.accelerations.assign(joint_count, 0.0);
-  candidate_point_.positions = core_.initial_positions_;
-  candidate_point_.velocities.assign(joint_count, 0.0);
-  candidate_point_.accelerations.assign(joint_count, 0.0);
-  current_state_point_.positions = core_.initial_positions_;
+  // 数值控制状态与反馈快照由核心持有；封装只保留六维力消息读取缓冲。
   measured_wrench_ = geometry_msgs::msg::Wrench{};
-  output_command_.positions = core_.initial_positions_;
-  output_command_.velocities = core_.zero_velocity_;
-  output_command_.accelerations = core_.zero_acceleration_;
-  last_commanded_ = output_command_;
 
   pending_goal_.writeFromNonRT(PendingGoal{});
   pending_cancel_.writeFromNonRT(PendingCancel{});
@@ -1883,11 +1844,6 @@ controller_interface::CallbackReturn MoonJtacController::on_error(
   action_server_.reset();
   return controller_interface::CallbackReturn::SUCCESS;
 }
-void MoonJtacController::abort_active_goal()
-{
-  core_.abort_active_goal();
-}
-
 void MoonJtacController::release_motion_ros_resources()
 {
   // 只清理 ROS 运动期资源；账本、handle 与 final 反馈由交付通道管理。
@@ -1909,11 +1865,6 @@ void MoonJtacController::release_motion_ros_resources()
   cycle_sequence_ = 0;
   reset_cycle_timing();
   last_reported_trace_drops_ = 0;
-  output_command_ = trajectory_msgs::msg::JointTrajectoryPoint{};
-  last_commanded_ = trajectory_msgs::msg::JointTrajectoryPoint{};
-  reference_point_ = trajectory_msgs::msg::JointTrajectoryPoint{};
-  candidate_point_ = trajectory_msgs::msg::JointTrajectoryPoint{};
-  current_state_point_ = trajectory_msgs::msg::JointTrajectoryPoint{};
   measured_wrench_ = geometry_msgs::msg::Wrench{};
   feedback_input_.positions.clear();
   feedback_input_.velocities.clear();
@@ -2131,88 +2082,6 @@ bool MoonJtacController::write_checked_command(
     return false;
   }
   return true;
-}
-
-void MoonJtacController::mirror_admittance_candidate(bool candidate_prepared)
-{
-  if (
-    !candidate_prepared ||
-    candidate_point_.positions.size() != core_.admittance_candidate_.position.size() ||
-    candidate_point_.velocities.size() != core_.admittance_candidate_.velocity.size() ||
-    candidate_point_.accelerations.size() !=
-    core_.admittance_candidate_.acceleration.size())
-  {
-    return;
-  }
-  std::copy(
-    core_.admittance_candidate_.position.begin(),
-    core_.admittance_candidate_.position.end(),
-    candidate_point_.positions.begin());
-  std::copy(
-    core_.admittance_candidate_.velocity.begin(),
-    core_.admittance_candidate_.velocity.end(),
-    candidate_point_.velocities.begin());
-  std::copy(
-    core_.admittance_candidate_.acceleration.begin(),
-    core_.admittance_candidate_.acceleration.end(),
-    candidate_point_.accelerations.begin());
-}
-
-bool MoonJtacController::check_path_tolerance(
-  const GoalContext & context, const std::vector<double> & reference_position,
-  const std::vector<double> & reference_velocity, ExecutionTrace & trace,
-  admittance_controller::FaultDetail & detail)
-{
-  return core_.check_path_tolerance(
-    context, reference_position, reference_velocity, trace, detail);
-}
-
-bool MoonJtacController::check_following_protection(
-  const GoalContext & context, ExecutionTrace & trace,
-  admittance_controller::FaultDetail & detail)
-{
-  return core_.check_following_protection(context, trace, detail);
-}
-
-bool MoonJtacController::standard_goal_satisfied(
-  const GoalContext & context, ExecutionTrace & trace,
-  admittance_controller::FaultDetail & detail)
-{
-  return core_.standard_goal_satisfied(context, trace, detail);
-}
-
-bool MoonJtacController::completion_conditions_satisfied(
-  const GoalContext & context, ExecutionTrace & trace,
-  admittance_controller::FaultDetail & detail)
-{
-  return core_.completion_conditions_satisfied(context, trace, detail);
-}
-
-void MoonJtacController::finish_goal_with_stop_failure(
-  admittance_controller::StopReason task_reason,
-  admittance_controller::StopReason stop_reason,
-  const admittance_controller::FaultDetail & stop_detail)
-{
-  if (!core_.finish_goal_with_stop_failure(task_reason, stop_reason, stop_detail))
-  {
-    return;
-  }
-  if (exit_requested_.load(std::memory_order_acquire))
-  {
-    exit_phase_.store(static_cast<uint8_t>(ExitPhase::Fault));
-    exit_stop_confirmed_.store(false, std::memory_order_release);
-  }
-}
-
-void MoonJtacController::return_to_hold()
-{
-  core_.return_to_hold();
-  if (exit_requested_.load(std::memory_order_acquire))
-  {
-    // 这里的 confirmed 来自多周期停止反馈确认，不是 final/Hold 标签。
-    exit_phase_.store(static_cast<uint8_t>(ExitPhase::Stopped));
-    exit_stop_confirmed_.store(true, std::memory_order_release);
-  }
 }
 
 void MoonJtacController::deliver_goal_results()
@@ -3305,7 +3174,6 @@ controller_interface::return_type MoonJtacController::update(
       exit_stop_confirmed_.store(false, std::memory_order_release);
     }
   }
-  mirror_admittance_candidate(trace.admittance_candidate_prepared);
   trace_buffer_.push(trace);
   return return_type_for(status);
 }

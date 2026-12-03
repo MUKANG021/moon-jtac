@@ -16,6 +16,7 @@
 #define MOON_JTAC_CONTROLLER__ADMITTANCE_INPUT_HPP_
 
 #include <Eigen/Core>
+#include <Eigen/Geometry>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -49,6 +50,17 @@ struct AdmittanceTransformSample
   bool valid = false;
 };
 
+/// 外部变换的本周期纯快照。核心据此决定“是否需要、是否可用、是否超时”，
+/// 再通过 AdmittanceCycleInput 把已接受的本周期变换交给导纳实现。
+struct AdmittanceTransformStatus
+{
+  bool required = false;
+  bool available = false;
+  double age_seconds = 0.0;
+  double timeout_seconds = 0.0;
+  Eigen::Isometry3d transform = Eigen::Isometry3d::Identity();
+};
+
 /// 纯周期的导纳输入：当前状态、名义参考与原始六维力，不包含 ROS 消息。
 struct AdmittanceCycleInput
 {
@@ -58,6 +70,11 @@ struct AdmittanceCycleInput
   Eigen::VectorXd reference_joint_accelerations;
   Eigen::Matrix<double, 6, 1> measured_wrench =
     Eigen::Matrix<double, 6, 1>::Zero();
+  // 核心已决定本周期外部变换有效时才置位；required=false 表示该实现
+  // 不依赖外部变换（测试注入/纯适配器保留自己的配置）。
+  bool external_transform_required = false;
+  bool external_transform_valid = false;
+  Eigen::Isometry3d external_world_transform = Eigen::Isometry3d::Identity();
 };
 
 /// 纯候选命令：参考 + 导纳修正。宿主负责写入消息或命令接口。
@@ -112,6 +129,15 @@ public:
 
   /// 最近一次 prepare() 的外部变换状态。
   virtual void last_transform(AdmittanceTransformSample & sample) const = 0;
+
+  /// 读取外部变换的纯快照（不做超时判定）。返回 false 表示该实现没有
+  /// 外部变换来源；required=true 时由核心按 age/timeout 决定本周期是否可用。
+  /// 只在实时线程的原变换检查点调用，不得分配或阻塞。
+  virtual bool read_transform_status(
+    AdmittanceTransformStatus & /*status*/)
+  {
+    return false;
+  }
 
   /// 原始力所在传感器坐标系；空字符串表示该实现没有实际力输入。
   virtual const std::string & raw_wrench_frame() const = 0;

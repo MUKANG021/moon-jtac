@@ -173,6 +173,11 @@ public:
   {
     inner_.last_transform(sample);
   }
+  bool read_transform_status(
+    moon_jtac_controller::AdmittanceTransformStatus & status) override
+  {
+    return inner_.read_transform_status(status);
+  }
   const std::string & raw_wrench_frame() const override
   {
     return inner_.raw_wrench_frame();

@@ -151,6 +151,29 @@ public:
     return rule_->reset_runtime_state_for_hold(hold_reference);
   }
 
+  bool read_transform_status(AdmittanceTransformStatus & status) override
+  {
+    status = AdmittanceTransformStatus{};
+    status.required = requires_external_transform_;
+    if (!requires_external_transform_)
+    {
+      return true;
+    }
+    double age_s = 0.0;
+    Eigen::Isometry3d transform;
+    if (!base_transform_buffer_.snapshot(
+        std::chrono::steady_clock::now(), transform, age_s))
+    {
+      // required=true, available=false：由核心按 timeout 统一判定失败。
+      return true;
+    }
+    status.available = true;
+    status.age_seconds = age_s;
+    status.timeout_seconds = base_transform_timeout_s_;
+    status.transform = transform;
+    return true;
+  }
+
   admittance_controller::StopReason prepare(
     const AdmittanceCycleInput & input, double dt,
     AdmittanceCandidateCommand & candidate) override
@@ -169,27 +192,24 @@ public:
     wrench_sample_.raw_valid = raw_finite;
 
     transform_sample_ = AdmittanceTransformSample{};
-    transform_sample_.required = requires_external_transform_;
-    Eigen::Isometry3d external_world_transform = Eigen::Isometry3d::Identity();
-    if (requires_external_transform_)
+    transform_sample_.required = input.external_transform_required;
+    if (input.external_transform_required && !input.external_transform_valid)
     {
-      Eigen::Isometry3d transform;
-      if (!base_transform_buffer_.read(
-            std::chrono::steady_clock::now(), base_transform_timeout_s_, transform))
-      {
-        transform_sample_.valid = false;
-        transform_fault_.reason =
-          admittance_controller::StopReason::KinematicsFailure;
-        transform_fault_.status = admittance_controller::CheckStatus::NotReady;
-        // 本周期没有进入运行层：显式丢弃上一周期可能残留的候选。
-        rule_->discard_candidate();
-        return admittance_controller::StopReason::KinematicsFailure;
-      }
-      external_world_transform = transform;
-      // 只有实时线程写规则；回调只写上面的交接缓冲。
-      rule_->set_external_world_transform(transform);
+      // 核心已按唯一的 age/timeout 策略拒绝；这里是防御性检查，正常路径
+      // 不会带着无效变换进入本方法。
+      transform_sample_.valid = false;
+      transform_fault_.reason =
+        admittance_controller::StopReason::KinematicsFailure;
+      transform_fault_.status = admittance_controller::CheckStatus::NotReady;
+      rule_->discard_candidate();
+      return admittance_controller::StopReason::KinematicsFailure;
     }
     transform_sample_.valid = true;
+    if (input.external_transform_required)
+    {
+      // 只有实时线程写规则；回调只写交接缓冲，核心已决定本周期可用性。
+      rule_->set_external_world_transform(input.external_world_transform);
+    }
 
     const bool sizes_valid =
       input.current_joint_positions.size() == runtime_input_.current_joint_positions.size() &&
@@ -206,9 +226,10 @@ public:
       runtime_input_.reference_joint_accelerations = input.reference_joint_accelerations;
     }
     runtime_input_.measured_wrench = input.measured_wrench;
-    runtime_input_.use_external_world_transform = requires_external_transform_;
+    runtime_input_.use_external_world_transform = input.external_transform_required;
     runtime_input_.external_world_transform_valid = true;
-    runtime_input_.external_world_transform = external_world_transform;
+    runtime_input_.external_world_transform = input.external_transform_required ?
+      input.external_world_transform : Eigen::Isometry3d::Identity();
 
     const auto reason = rule_->prepare_candidate(runtime_input_, dt);
     // 补偿力是否有效只取决于本周期滤波是否成功提交，不取决于后续导纳

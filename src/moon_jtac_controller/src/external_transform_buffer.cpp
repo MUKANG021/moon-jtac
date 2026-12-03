@@ -34,33 +34,36 @@ void ExternalTransformBuffer::update(
   buffer_.writeFromNonRT(sample);
 }
 
-bool ExternalTransformBuffer::read(
-  TimePoint now, double timeout_s, Eigen::Isometry3d & transform)
+bool ExternalTransformBuffer::snapshot(
+  TimePoint now, Eigen::Isometry3d & transform, double & age_s)
 {
   const Sample * sample = buffer_.readFromRT();
-  if (sample == nullptr || !sample->valid)
+  if (
+    sample == nullptr || !sample->valid ||
+    !sample->transform.matrix().allFinite())
   {
     return false;
   }
+  // steady_clock 是单调时钟；接收时刻在未来只可能来自异常调用，年龄按 0。
+  age_s = now >= sample->received ?
+    std::chrono::duration<double>(now - sample->received).count() : 0.0;
+  transform = sample->transform;
+  return true;
+}
+
+bool ExternalTransformBuffer::read(
+  TimePoint now, double timeout_s, Eigen::Isometry3d & transform)
+{
   if (!std::isfinite(timeout_s) || timeout_s <= 0.0)
   {
     return false;
   }
-  // steady_clock 是单调时钟；接收时刻在未来只可能来自异常调用，按有效处理。
-  if (now >= sample->received)
-  {
-    const double age_s = std::chrono::duration<double>(now - sample->received).count();
-    if (age_s > timeout_s)
-    {
-      return false;
-    }
-  }
-  if (!sample->transform.matrix().allFinite())
+  double age_s = 0.0;
+  if (!snapshot(now, transform, age_s))
   {
     return false;
   }
-  transform = sample->transform;
-  return true;
+  return age_s <= timeout_s;
 }
 
 void ExternalTransformBuffer::reset()

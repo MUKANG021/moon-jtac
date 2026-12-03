@@ -1307,6 +1307,50 @@ bool JtacCore::prepare_normal_candidate(
     }
   }
 
+  admittance_cycle_input_.external_transform_required = false;
+  admittance_cycle_input_.external_transform_valid = false;
+  admittance_cycle_input_.external_world_transform.setIdentity();
+  AdmittanceTransformStatus transform_status;
+  if (
+    admittance_input_->read_transform_status(transform_status) &&
+    transform_status.required)
+  {
+    // 外部变换的“是否超时”只在这里决定：缓冲层只交付样本和年龄。
+    const bool fresh =
+      transform_status.available &&
+      std::isfinite(transform_status.age_seconds) &&
+      std::isfinite(transform_status.timeout_seconds) &&
+      transform_status.timeout_seconds > 0.0 &&
+      transform_status.age_seconds <= transform_status.timeout_seconds;
+    if (!fresh)
+    {
+      detail.reason = admittance_controller::StopReason::KinematicsFailure;
+      detail.status = admittance_controller::CheckStatus::NotReady;
+      trace.check_joint = -1;
+      trace.check_component = detail.component;
+      trace.check_value = detail.value;
+      trace.check_limit = detail.limit;
+      trace.reason = static_cast<int32_t>(detail.reason);
+      // 与旧路径一致：本周期读到了原始力，但没有补偿力或有效变换。
+      wrench_sample_ = AdmittanceWrenchSample{};
+      for (size_t i = 0; i < 6; ++i)
+      {
+        wrench_sample_.raw[i] = wrench.raw[i];
+      }
+      wrench_sample_.raw_valid = true;
+      transform_sample_ = AdmittanceTransformSample{};
+      transform_sample_.required = true;
+      transform_sample_.valid = false;
+      wrench_sample_fresh_ = true;
+      admittance_input_->discard_candidate();
+      return false;
+    }
+    admittance_cycle_input_.external_transform_required = true;
+    admittance_cycle_input_.external_transform_valid = true;
+    admittance_cycle_input_.external_world_transform =
+      transform_status.transform;
+  }
+
   const auto admittance_joints = static_cast<Eigen::Index>(joint_count);
   admittance_cycle_input_.current_joint_positions =
     Eigen::Map<const Eigen::VectorXd>(

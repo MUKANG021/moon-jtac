@@ -1,0 +1,9 @@
+# 第 10 步 ROS 封装收敛的依赖说明
+
+- 未新增生产依赖、CMake 目标或第三方库。
+- 外部变换超时改为核心判定后，`ExternalTransformBuffer` 只依赖已有的
+  `realtime_tools::RealtimeBuffer`；`AdmittanceInput` 的纯快照使用已存在的
+  Eigen 类型。
+- 删除的 ROS 包装/消息镜像没有替代实现；测试 seam 直接调用 `core_`。
+- 测试仍使用既有 controller_manager 集成夹具、真实 KDL/FT 接口和回放工具。
+- 冻结回放基线 `baseline_20261202_1114/` 未覆盖、未修改。
