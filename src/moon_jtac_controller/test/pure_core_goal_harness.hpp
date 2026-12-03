@@ -16,6 +16,7 @@
 #define MOON_JTAC_CONTROLLER__TEST__PURE_CORE_GOAL_HARNESS_HPP_
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -54,14 +55,31 @@ struct PureCoreGoalOptions
   /// 宿主 FT 视图：读取成功但 raw_valid=false 时六维值仍有限，用于验证
   /// 核心不能只依赖读取成功或数值有限性。
   bool wrench_raw_valid = true;
+  std::array<double, 6> wrench_raw{10.0, 0.0, 0.0, 0.0, 0.0, 0.0};
   /// 宿主 FT 元数据标志与实际序列号，用于注入有限但超范围/非有限的序列号。
   bool ft_values_finite = true;
   double ft_sequence = 1.0;
+  /// 在第 N 个周期注入一次正常候选写入拒绝（随后同周期停止回退）。
+  size_t fail_normal_write_cycle = std::numeric_limits<size_t>::max();
+  /// 在第 N 个周期注入一次停止/故障保持写入拒绝（通常与取消同周期）。
+  size_t fail_stop_write_cycle = std::numeric_limits<size_t>::max();
   size_t max_cycles = 600;
+};
+
+/// 一次命令写入尝试：正常候选/停止/故障保持可能在同一周期各尝试一次。
+struct PureCoreWriteAttempt
+{
+  bool require_normal_tracking = false;
+  bool accepted = false;
+  size_t joint_count = 0;
+  std::array<double, moon_jtac_controller::kMaxFeedbackJoints> positions{};
+  std::array<double, moon_jtac_controller::kMaxFeedbackJoints> velocities{};
+  std::array<double, moon_jtac_controller::kMaxFeedbackJoints> accelerations{};
 };
 
 struct PureCoreCycleRecord
 {
+  static constexpr size_t kMaxWriteAttempts = 4;
   uint64_t cycle = 0;
   int state = 0;
   int stop_phase = 0;
@@ -81,6 +99,8 @@ struct PureCoreCycleRecord
   double correction_position0 = 0.0;
   std::vector<double> command_positions;
   std::vector<double> trajectory_time_vector;  // 仅调试；不参与比较
+  std::array<PureCoreWriteAttempt, kMaxWriteAttempts> write_attempts{};
+  size_t write_attempt_count = 0;
 };
 
 struct PureCoreGoalResult
@@ -194,7 +214,7 @@ public:
   bool read_wrench(moon_jtac_controller::WrenchView & view) override
   {
     view = moon_jtac_controller::WrenchView{};
-    view.raw = {10.0, 0.0, 0.0, 0.0, 0.0, 0.0};
+    view.raw = raw;
     view.raw_valid = raw_valid;
     view.compensated = view.raw;
     view.compensated_valid = raw_valid;
@@ -209,6 +229,7 @@ public:
   double sequence = 1.0;
   bool values_finite = true;
   bool raw_valid = true;
+  std::array<double, 6> raw{10.0, 0.0, 0.0, 0.0, 0.0, 0.0};
 };
 
 inline moon_jtac_controller::JtacConfiguration make_harness_configuration(
@@ -329,6 +350,7 @@ public:
     input_source_.sequence = options_.ft_sequence;
     input_source_.values_finite = options_.ft_values_finite;
     input_source_.raw_valid = options_.wrench_raw_valid;
+    input_source_.raw = options_.wrench_raw;
     std::string configuration_error;
     const auto configuration = make_harness_configuration(
       options_.joint_count, options_.enable_admittance, true,
@@ -425,6 +447,10 @@ public:
       std::llround(cycle_index_ * options_.dt * 1e9));
     clock.monotonic_receive_ns = clock.scheduled_now_ns;
 
+    cycle_write_attempt_count_ = 0;
+    normal_write_rejected_this_cycle_ = false;
+    stop_write_rejected_this_cycle_ = false;
+
     moon_jtac_controller::CycleInput input;
     input.joint_feedback = &feedback_;
     input.pending_goal = consume_pending_ ? nullptr : &pending_goal_;
@@ -447,11 +473,58 @@ public:
       },
       this};
     input.sampling_hook = sampling_hook_;
-    input.event_hook = moon_jtac_controller::CycleEventHook{
-      [](void *, size_t, const moon_jtac_controller::GoalContext &, bool,
-        const moon_jtac_controller::ExecutionTrace &,
-        const admittance_controller::FaultDetail &) {},
-      nullptr};
+    input.write_hook = moon_jtac_controller::CycleWriteHook{
+      [](void * user, const std::vector<double> & positions,
+        const std::vector<double> & velocities,
+        const std::vector<double> & accelerations, double dt,
+        bool require_normal_tracking,
+        admittance_controller::FaultDetail & detail) {
+        auto * runner = static_cast<PureCoreGoalRunner *>(user);
+        bool reject = false;
+        if (
+          require_normal_tracking &&
+          runner->cycle_index_ == runner->options_.fail_normal_write_cycle &&
+          !runner->normal_write_rejected_this_cycle_)
+        {
+          reject = true;
+          runner->normal_write_rejected_this_cycle_ = true;
+        }
+        if (
+          !require_normal_tracking &&
+          runner->cycle_index_ == runner->options_.fail_stop_write_cycle &&
+          !runner->stop_write_rejected_this_cycle_)
+        {
+          reject = true;
+          runner->stop_write_rejected_this_cycle_ = true;
+        }
+        runner->sink_.reject_next = reject;
+        const bool accepted = runner->core_.write_via_sink(
+          dt, require_normal_tracking, runner->sink_, detail);
+        runner->sink_.reject_next = false;
+        if (
+          runner->cycle_write_attempt_count_ <
+          PureCoreCycleRecord::kMaxWriteAttempts)
+        {
+          auto & attempt =
+            runner->cycle_write_attempts_[runner->cycle_write_attempt_count_++];
+          attempt.require_normal_tracking = require_normal_tracking;
+          attempt.accepted = accepted;
+          attempt.joint_count = std::min(
+            positions.size(), moon_jtac_controller::kMaxFeedbackJoints);
+          std::copy_n(
+            positions.begin(), attempt.joint_count, attempt.positions.begin());
+          std::copy_n(
+            velocities.begin(), attempt.joint_count,
+            attempt.velocities.begin());
+          std::copy_n(
+            accelerations.begin(), attempt.joint_count,
+            attempt.accelerations.begin());
+        }
+        return accepted;
+      },
+      this};
+    // 默认不注册反馈/事件回调：核心必须自行生成周期反馈、最终快照和候选
+    // 拒绝事件，纯核心入口不依赖宿主才能产生完整结果。
 
     const moon_jtac_controller::CycleStatus status =
       core_.update(clock, input, sink_);
@@ -482,6 +555,11 @@ public:
       record.trace_stop_failure_reason = trace.stop_failure_reason;
       record.correction_position0 = trace.correction_position0;
       record.command_positions = core_.last_commanded_.position;
+      record.write_attempt_count = cycle_write_attempt_count_;
+      for (size_t i = 0; i < cycle_write_attempt_count_; ++i)
+      {
+        record.write_attempts[i] = cycle_write_attempts_[i];
+      }
       records_.push_back(record);
     }
 
@@ -592,10 +670,17 @@ private:
     {
       ++calls;
       moon_jtac_controller::WriteResult result;
+      if (reject_next)
+      {
+        reject_next = false;
+        result.outcome = moon_jtac_controller::WriteOutcome::Rejected;
+        return result;
+      }
       result.outcome = moon_jtac_controller::WriteOutcome::Accepted;
       return result;
     }
     int calls = 0;
+    bool reject_next = false;
   };
 
   PureCoreGoalOptions options_;
@@ -610,6 +695,11 @@ private:
   moon_jtac_controller::PendingGoal pending_goal_;
   moon_jtac_controller::PendingCancel cancel_;
   moon_jtac_controller::CycleSamplingHook sampling_hook_{};
+  std::array<PureCoreWriteAttempt, PureCoreCycleRecord::kMaxWriteAttempts>
+  cycle_write_attempts_{};
+  size_t cycle_write_attempt_count_ = 0;
+  bool normal_write_rejected_this_cycle_ = false;
+  bool stop_write_rejected_this_cycle_ = false;
   std::vector<PureCoreCycleRecord> records_;
   size_t slot_ = moon_jtac_controller::GoalLedger::kInvalidSlot;
   uint64_t cycle_index_ = 0;

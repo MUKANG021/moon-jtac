@@ -29,6 +29,7 @@
 #include <memory>
 #include <mutex>
 #include <new>
+#include <numeric>
 #include <string>
 #include <thread>
 #include <vector>
@@ -1417,10 +1418,26 @@ public:
   }
 
 public:
+  struct RecordedWriteAttempt
+  {
+    bool require_normal_tracking = false;
+    bool accepted = false;
+    size_t joint_count = 0;
+    std::array<double, moon_jtac_controller::kMaxFeedbackJoints> positions{};
+    std::array<double, moon_jtac_controller::kMaxFeedbackJoints> velocities{};
+    std::array<double, moon_jtac_controller::kMaxFeedbackJoints>
+    accelerations{};
+  };
+  static constexpr size_t kMaxRecordedWriteAttempts = 4;
+
   bool fail_sampling = false;
   int fail_write_calls = 0;
   bool use_scripted_sink = false;
   jtac_test::ScriptedCommandSink scripted_sink_;
+  bool record_write_attempts_ = false;
+  std::array<RecordedWriteAttempt, kMaxRecordedWriteAttempts>
+  recorded_write_attempts_{};
+  size_t recorded_write_attempt_count_ = 0;
   bool replay_capture_ = false;
   std::array<jtac_replay::WriteAttempt, jtac_replay::kMaxWrites>
   replay_write_attempts_{};
@@ -1448,6 +1465,11 @@ public:
     return slot < core_.final_feedback_slots_.size()
       ? core_.final_feedback_slots_[slot]
       : moon_jtac_controller::GoalFeedbackSnapshot{};
+  }
+
+  void begin_write_attempt_cycle_for_test()
+  {
+    recorded_write_attempt_count_ = 0;
   }
 
   bool pop_diagnostic_event_for_test(
@@ -1522,6 +1544,24 @@ protected:
     const uint64_t sink_calls_before = command_sink_calls_;
     const bool accepted = moon_jtac_controller::MoonJtacController::write_checked_command(
       positions, velocities, accelerations, dt, require_normal_tracking, detail);
+    if (
+      record_write_attempts_ &&
+      recorded_write_attempt_count_ < kMaxRecordedWriteAttempts)
+    {
+      auto & attempt =
+        recorded_write_attempts_[recorded_write_attempt_count_++];
+      attempt.require_normal_tracking = require_normal_tracking;
+      attempt.accepted = accepted;
+      attempt.joint_count = std::min(
+        positions.size(), moon_jtac_controller::kMaxFeedbackJoints);
+      std::copy_n(
+        positions.begin(), attempt.joint_count, attempt.positions.begin());
+      std::copy_n(
+        velocities.begin(), attempt.joint_count, attempt.velocities.begin());
+      std::copy_n(
+        accelerations.begin(), attempt.joint_count,
+        attempt.accelerations.begin());
+    }
     if (replay_capture_ && index < replay_check_attempts_.size())
     {
       auto & attempt = replay_check_attempts_[index];
@@ -7241,10 +7281,348 @@ TEST(BaselineReplay, dual_instance_interleaving)
 
 
 
+namespace
+{
+struct DualEntryAttempt
+{
+  bool require_normal_tracking = false;
+  bool accepted = false;
+  size_t joint_count = 0;
+  std::array<double, moon_jtac_controller::kMaxFeedbackJoints> positions{};
+};
+
+struct DualEntryCycle
+{
+  int state = 0;
+  int stop_phase = 0;
+  int source = 0;
+  bool write_attempted = false;
+  bool write_ok = false;
+  bool committed = false;
+  double committed_after = 0.0;
+  bool stop_command_complete = false;
+  bool stop_confirmed = false;
+  std::vector<double> command_positions;
+  std::array<DualEntryAttempt, 4> attempts{};
+  size_t attempt_count = 0;
+};
+
+size_t first_stopping_index(const std::vector<DualEntryCycle> & cycles)
+{
+  for (size_t index = 0; index < cycles.size(); ++index)
+  {
+    if (
+      cycles[index].state ==
+      static_cast<int>(admittance_controller::ExecutionState::Stopping))
+    {
+      return index;
+    }
+  }
+  return cycles.size();
+}
+
+std::vector<std::string> compare_dual_entry(
+  const std::vector<DualEntryCycle> & pure,
+  const std::vector<DualEntryCycle> & ros, size_t allowed_offset,
+  bool compare_command_positions,
+  moon_jtac_controller::GoalOutcome pure_outcome,
+  admittance_controller::StopReason pure_reason,
+  moon_jtac_controller::GoalOutcome ros_outcome,
+  admittance_controller::StopReason ros_reason)
+{
+  std::vector<std::string> errors;
+  const auto fail = [&errors](const std::string & message) {
+      errors.push_back(message);
+    };
+  if (pure_outcome != ros_outcome)
+  {
+    fail("terminal outcome differs");
+  }
+  if (pure_reason != ros_reason)
+  {
+    fail("terminal reason differs");
+  }
+  const size_t pure_stop = first_stopping_index(pure);
+  const size_t ros_stop = first_stopping_index(ros);
+  if (pure_stop == pure.size())
+  {
+    fail("pure entry never entered Stopping");
+  }
+  if (ros_stop == ros.size())
+  {
+    fail("ros entry never entered Stopping");
+  }
+  if (!errors.empty())
+  {
+    return errors;
+  }
+  const size_t offset = pure_stop > ros_stop ?
+    pure_stop - ros_stop : ros_stop - pure_stop;
+  if (offset > allowed_offset)
+  {
+    fail(
+      "handoff offset " + std::to_string(offset) + " exceeds " +
+      std::to_string(allowed_offset));
+  }
+
+  const auto compare_cycle = [&](
+    const DualEntryCycle & left, const DualEntryCycle & right,
+    const std::string & where) {
+      if (left.state != right.state)
+      {
+        fail(where + ": state differs");
+      }
+      if (left.stop_phase != right.stop_phase)
+      {
+        fail(where + ": stop phase differs");
+      }
+      if (left.source != right.source)
+      {
+        fail(where + ": source differs");
+      }
+      if (left.write_attempted != right.write_attempted)
+      {
+        fail(where + ": write_attempted differs");
+      }
+      if (left.write_ok != right.write_ok)
+      {
+        fail(where + ": write_ok differs");
+      }
+      if (left.committed != right.committed)
+      {
+        fail(where + ": committed differs");
+      }
+      if (std::abs(left.committed_after - right.committed_after) > 1e-9)
+      {
+        fail(where + ": committed_after differs");
+      }
+      if (left.stop_command_complete != right.stop_command_complete)
+      {
+        fail(where + ": stop_command_complete differs");
+      }
+      if (left.stop_confirmed != right.stop_confirmed)
+      {
+        fail(where + ": stop_confirmed differs");
+      }
+      if (left.command_positions.size() != right.command_positions.size())
+      {
+        fail(where + ": command size differs");
+      }
+      else if (compare_command_positions)
+      {
+        for (size_t joint = 0; joint < left.command_positions.size(); ++joint)
+        {
+          if (
+            std::abs(
+              left.command_positions[joint] - right.command_positions[joint]) >
+            1e-6)
+          {
+            fail(
+              where + ": command differs at joint " + std::to_string(joint) +
+              " pure=" + std::to_string(left.command_positions[joint]) +
+              " ros=" + std::to_string(right.command_positions[joint]));
+          }
+        }
+      }
+      if (left.attempt_count != right.attempt_count)
+      {
+        fail(where + ": write attempt count differs");
+        return;
+      }
+      for (size_t attempt = 0; attempt < left.attempt_count; ++attempt)
+      {
+        const auto & left_attempt = left.attempts[attempt];
+        const auto & right_attempt = right.attempts[attempt];
+        if (
+          left_attempt.require_normal_tracking !=
+          right_attempt.require_normal_tracking)
+        {
+          fail(
+            where + ": attempt " + std::to_string(attempt) + " kind differs");
+        }
+        if (left_attempt.accepted != right_attempt.accepted)
+        {
+          fail(
+            where + ": attempt " + std::to_string(attempt) +
+            " acceptance differs");
+        }
+        if (left_attempt.joint_count != right_attempt.joint_count)
+        {
+          fail(
+            where + ": attempt " + std::to_string(attempt) +
+            " joint count differs");
+          continue;
+        }
+        if (!compare_command_positions)
+        {
+          continue;
+        }
+        for (size_t joint = 0; joint < left_attempt.joint_count; ++joint)
+        {
+          if (
+            std::abs(
+              left_attempt.positions[joint] - right_attempt.positions[joint]) >
+            1e-6)
+          {
+            fail(
+              where + ": attempt " + std::to_string(attempt) +
+              " position differs at joint " + std::to_string(joint) +
+              " pure=" + std::to_string(left_attempt.positions[joint]) +
+              " ros=" + std::to_string(right_attempt.positions[joint]));
+          }
+        }
+      }
+    };
+
+  // 对齐前的公共前缀同样逐周期比较；候选提交时点等差异不能因位于停止前
+  // 就被忽略。
+  const size_t prefix = std::min(pure_stop, ros_stop);
+  for (size_t index = 0; index < prefix; ++index)
+  {
+    compare_cycle(
+      pure[index], ros[index], "prefix cycle " + std::to_string(index));
+  }
+
+  const size_t pure_remaining = pure.size() - pure_stop;
+  const size_t ros_remaining = ros.size() - ros_stop;
+  // 对齐后的完整长度必须相同；未匹配尾部不能被静默忽略。
+  if (pure_remaining != ros_remaining)
+  {
+    fail(
+      "remaining cycle count differs: pure=" + std::to_string(pure_remaining) +
+      " ros=" + std::to_string(ros_remaining));
+  }
+  const size_t common = std::min(pure_remaining, ros_remaining);
+  for (size_t offset_index = 0; offset_index < common; ++offset_index)
+  {
+    compare_cycle(
+      pure[pure_stop + offset_index], ros[ros_stop + offset_index],
+      "stop offset " + std::to_string(offset_index));
+  }
+  return errors;
+}
+
+DualEntryCycle dual_entry_from_pure(
+  const jtac_test::PureCoreCycleRecord & record)
+{
+  DualEntryCycle cycle;
+  cycle.state = record.state;
+  cycle.stop_phase = record.stop_phase;
+  cycle.source = record.source;
+  cycle.write_attempted = record.write_attempted;
+  cycle.write_ok = record.write_ok;
+  cycle.committed = record.committed;
+  cycle.committed_after = record.committed_after;
+  cycle.stop_command_complete = record.stop_command_complete;
+  cycle.stop_confirmed = record.stop_confirmed;
+  cycle.command_positions = record.command_positions;
+  cycle.attempt_count = record.write_attempt_count;
+  for (size_t attempt = 0; attempt < record.write_attempt_count; ++attempt)
+  {
+    const auto & source = record.write_attempts[attempt];
+    auto & target = cycle.attempts[attempt];
+    target.require_normal_tracking = source.require_normal_tracking;
+    target.accepted = source.accepted;
+    target.joint_count = source.joint_count;
+    target.positions = source.positions;
+  }
+  return cycle;
+}
+
+void collect_ros_dual_entry(
+  MoonControllerRig & rig, int cancel_cycle, int fail_write_cycle,
+  std::vector<DualEntryCycle> & cycles)
+{
+  const auto period = rclcpp::Duration::from_seconds(0.01);
+  rig.controller.record_write_attempts_ = true;
+  for (int cycle = 0; cycle < 600; ++cycle)
+  {
+    if (cycle == cancel_cycle)
+    {
+      rig.controller.enqueue_cancel_for_test(true);
+    }
+    if (cycle == fail_write_cycle)
+    {
+      // 下一个出口调用失败一次；同周期停止回退仍可成功。
+      rig.controller.fail_write_calls = 1;
+    }
+    rig.controller.begin_write_attempt_cycle_for_test();
+    const auto result = rig.step(rclcpp::Time(0), period);
+    DualEntryCycle record;
+    record.state = static_cast<int>(rig.controller.state());
+    record.stop_phase = static_cast<int>(rig.controller.stop_phase());
+    moon_jtac_controller::ExecutionTrace trace;
+    if (rig.controller.latest_trace_for_test(trace))
+    {
+      record.source = trace.output_source;
+      record.write_attempted = trace.write_attempted;
+      record.write_ok = trace.write_ok;
+      record.committed = trace.committed;
+      record.committed_after = trace.committed_after;
+    }
+    record.stop_command_complete = rig.controller.stop_runtime().command_complete;
+    record.stop_confirmed = rig.controller.stop_runtime().confirmed;
+    record.command_positions =
+      rig.controller.last_commanded_for_test().position;
+    record.attempt_count = rig.controller.recorded_write_attempt_count_;
+    for (size_t attempt = 0; attempt < record.attempt_count; ++attempt)
+    {
+      const auto & source =
+        rig.controller.recorded_write_attempts_[attempt];
+      auto & target = record.attempts[attempt];
+      target.require_normal_tracking = source.require_normal_tracking;
+      target.accepted = source.accepted;
+      target.joint_count = source.joint_count;
+      target.positions = source.positions;
+    }
+    cycles.push_back(record);
+    if (result != controller_interface::return_type::OK)
+    {
+      break;
+    }
+    if (
+      rig.controller.ready_result_count() > 0 &&
+      !rig.controller.has_active_goal_for_test())
+    {
+      break;
+    }
+  }
+}
+
+std::string join_errors(const std::vector<std::string> & errors)
+{
+  std::string joined;
+  for (const auto & error : errors)
+  {
+    joined += error;
+    joined += '\n';
+  }
+  return joined;
+}
+
+void collect_pure_dual_entry(
+  jtac_test::PureCoreGoalRunner & runner,
+  std::vector<DualEntryCycle> & cycles)
+{
+  int cycle = 0;
+  while (!runner.finished() && cycle < 600)
+  {
+    ASSERT_EQ(runner.step(), moon_jtac_controller::CycleStatus::Ok);
+    ++cycle;
+  }
+  ASSERT_TRUE(runner.finished());
+  for (const auto & record : runner.records())
+  {
+    cycles.push_back(dual_entry_from_pure(record));
+  }
+}
+}  // namespace
+
 TEST(MoonJtacControllerTest, pure_core_and_ros_entry_produce_same_cancel_sequence)
 {
   // 同一组规范化输入（起点、轨迹、反馈跟随命令、取消周期）分别驱动纯核心和
-  // ROS 封装，比较逐周期来源、写入结果、停止阶段和终态。
+  // ROS 封装。对齐后要求剩余周期数完全相同，并逐周期比较状态、来源、
+  // 提交标记与每一次命令尝试（内容 + 接受结果）。
   jtac_test::PureCoreGoalOptions options;
   options.joint_count = 2;
   options.start_positions = {0.1, 0.2};
@@ -7254,133 +7632,179 @@ TEST(MoonJtacControllerTest, pure_core_and_ros_entry_produce_same_cancel_sequenc
   options.cancel_cycle = 20;
   jtac_test::PureCoreGoalRunner pure(options);
   ASSERT_TRUE(pure.setup()) << pure.setup_error();
-  int pure_cycle_count = 0;
-  while (!pure.finished() && pure_cycle_count < static_cast<int>(options.max_cycles))
-  {
-    ASSERT_EQ(pure.step(), moon_jtac_controller::CycleStatus::Ok);
-    ++pure_cycle_count;
-  }
-  ASSERT_TRUE(pure.finished());
+  std::vector<DualEntryCycle> pure_cycles;
+  collect_pure_dual_entry(pure, pure_cycles);
   const auto pure_result = pure.result();
 
   MoonControllerRig rig;
   ASSERT_TRUE(rig.setup());
   rig.feedback_follows_command = true;
   ASSERT_TRUE(rig.controller.inject_running_goal());
-  const auto period = rclcpp::Duration::from_seconds(0.01);
-  struct RosCycle
-  {
-    int state = 0;
-    int stop_phase = 0;
-    uint8_t source = 0;
-    bool write_attempted = false;
-    bool write_ok = false;
-    bool committed = false;
-    bool stop_command_complete = false;
-    bool stop_confirmed = false;
-    uint64_t trace_cycle = 0;
-    double committed_after = 0.0;
-    std::vector<double> command_positions;
-  };
-  std::vector<RosCycle> ros_cycles;
-  for (int cycle = 0; cycle < 600; ++cycle)
-  {
-    if (cycle == 20)
-    {
-      rig.controller.enqueue_cancel_for_test(true);
-    }
-    const auto result = rig.step(rclcpp::Time(0), period);
-    moon_jtac_controller::ExecutionTrace trace;
-    const bool have_trace = rig.controller.latest_trace_for_test(trace);
-    RosCycle record;
-    record.state = static_cast<int>(rig.controller.state());
-    record.stop_phase = static_cast<int>(rig.controller.stop_phase());
-    if (have_trace)
-    {
-      record.source = trace.output_source;
-      record.write_attempted = trace.write_attempted;
-      record.write_ok = trace.write_ok;
-      record.committed = trace.committed;
-      record.committed_after = trace.committed_after;
-      record.trace_cycle = trace.cycle;
-    }
-    record.stop_command_complete = rig.controller.stop_runtime().command_complete;
-    record.stop_confirmed = rig.controller.stop_runtime().confirmed;
-    record.command_positions =
-      rig.controller.last_commanded_for_test().position;
-    ros_cycles.push_back(record);
-    if (result != controller_interface::return_type::OK)
-    {
-      break;
-    }
-    if (rig.controller.ready_result_count() > 0 &&
-      !rig.controller.has_active_goal_for_test())
-    {
-      break;
-    }
-  }
+  std::vector<DualEntryCycle> ros_cycles;
+  collect_ros_dual_entry(rig, 20, -1, ros_cycles);
 
-  const auto & pure_records = pure.records();
-  // RealtimeBuffer 交接允许取消请求在一周期边界上晚一个周期生效；从首次
-  // 进入 Stopping 的周期开始对齐，比较完整尝试序列与状态推进。
-  const auto first_stopping = [](const auto & cycles) {
-      for (size_t index = 0; index < cycles.size(); ++index)
-      {
-        if (static_cast<int>(cycles[index].state) ==
-          static_cast<int>(admittance_controller::ExecutionState::Stopping))
-        {
-          return index;
-        }
-      }
-      return cycles.size();
-    };
-  const size_t pure_stop = first_stopping(pure_records);
-  const size_t ros_stop = first_stopping(ros_cycles);
-  ASSERT_LT(pure_stop, pure_records.size());
-  ASSERT_LT(ros_stop, ros_cycles.size());
-  const size_t prefix = std::min(pure_stop, ros_stop);
-  for (size_t index = 0; index < prefix; ++index)
-  {
-    EXPECT_EQ(pure_records[index].state, ros_cycles[index].state)
-      << "prefix cycle " << index;
-    EXPECT_EQ(
-      static_cast<int>(pure_records[index].source),
-      static_cast<int>(ros_cycles[index].source)) << "prefix cycle " << index;
-  }
-  const size_t common = std::min(
-    pure_records.size() - pure_stop, ros_cycles.size() - ros_stop);
-  ASSERT_GE(common, 3u);
-  for (size_t offset = 0; offset < common; ++offset)
-  {
-    const size_t pi = pure_stop + offset;
-    const size_t ri = ros_stop + offset;
-    const auto & left = pure_records[pi];
-    const auto & right = ros_cycles[ri];
-    EXPECT_EQ(left.state, right.state) << "stop offset " << offset;
-    EXPECT_EQ(left.stop_phase, right.stop_phase) << "stop offset " << offset;
-    EXPECT_EQ(static_cast<int>(left.source), static_cast<int>(right.source))
-      << "stop offset " << offset;
-    EXPECT_EQ(left.write_attempted, right.write_attempted)
-      << "stop offset " << offset;
-    EXPECT_EQ(left.write_ok, right.write_ok) << "stop offset " << offset;
-    EXPECT_EQ(left.committed, right.committed) << "stop offset " << offset;
-    EXPECT_EQ(left.stop_command_complete, right.stop_command_complete)
-      << "stop offset " << offset;
-    EXPECT_EQ(left.stop_confirmed, right.stop_confirmed)
-      << "stop offset " << offset;
-    ASSERT_EQ(left.command_positions.size(), right.command_positions.size())
-      << "stop offset " << offset;
-    for (size_t joint = 0; joint < left.command_positions.size(); ++joint)
-    {
-      EXPECT_NEAR(
-        left.command_positions[joint], right.command_positions[joint], 1e-6)
-        << "stop offset " << offset << " joint " << joint;
-    }
-  }
   auto * ros_context = rig.controller.ready_context_for_test();
   ASSERT_NE(ros_context, nullptr);
-  EXPECT_EQ(pure_result.outcome, ros_context->outcome);
-  EXPECT_EQ(pure_result.reason, ros_context->original_reason);
+  // RealtimeBuffer 交接允许取消请求晚一个周期生效；其余偏移不接受。
+  const auto errors = compare_dual_entry(
+    pure_cycles, ros_cycles, 1, true, pure_result.outcome, pure_result.reason,
+    ros_context->outcome, ros_context->original_reason);
+  EXPECT_TRUE(errors.empty()) << join_errors(errors);
+  EXPECT_LT(first_stopping_index(pure_cycles), pure_cycles.size());
+  EXPECT_LT(first_stopping_index(ros_cycles), ros_cycles.size());
+}
+
+TEST(MoonJtacControllerTest, pure_core_and_ros_entry_match_with_real_admittance)
+{
+  // 两端都走真实导纳运行层（非 FakeAdmittanceInput）。FT 力为零，避免宿主
+  // 运动学差异污染结构对照；滤波/积分/提交仍真实执行。
+  jtac_test::PureCoreGoalOptions options;
+  options.joint_count = 2;
+  options.start_positions = {0.1, 0.2};
+  options.position_delta = 0.4;
+  options.duration = 2.0;
+  options.controller_defaults = true;
+  options.enable_admittance = true;
+  options.wrench_raw = {0.0, 0.0, 0.0, 0.0, 0.0, 0.0};
+  options.cancel_cycle = 20;
+  jtac_test::PureCoreGoalRunner pure(options);
+  ASSERT_TRUE(pure.setup()) << pure.setup_error();
+  std::vector<DualEntryCycle> pure_cycles;
+  collect_pure_dual_entry(pure, pure_cycles);
+  const auto pure_result = pure.result();
+  EXPECT_EQ(pure_result.outcome, moon_jtac_controller::GoalOutcome::Cancelled);
+  EXPECT_GT(pure_result.admittance_prepares, 0);
+  EXPECT_GT(pure_result.admittance_commits, 0);
+
+  MoonControllerRig rig;
+  ASSERT_TRUE(rig.setup_with_real_admittance(
+    adapter_test_parameters(false, 0.0)));
+  auto * admittance_input = rig.controller.admittance_input_for_test();
+  ASSERT_NE(admittance_input, nullptr);
+  // 生产适配器配置了真实 FT 名称；FakeAdmittanceInput 的默认为空。
+  EXPECT_FALSE(admittance_input->ft_sensor_name().empty());
+  rig.feedback_follows_command = true;
+  ASSERT_TRUE(rig.controller.inject_running_goal());
+  std::vector<DualEntryCycle> ros_cycles;
+  collect_ros_dual_entry(rig, 20, -1, ros_cycles);
+
+  auto * ros_context = rig.controller.ready_context_for_test();
+  ASSERT_NE(ros_context, nullptr);
+  const auto errors = compare_dual_entry(
+    pure_cycles, ros_cycles, 1, false, pure_result.outcome, pure_result.reason,
+    ros_context->outcome, ros_context->original_reason);
+  EXPECT_TRUE(errors.empty()) << join_errors(errors);
+}
+
+TEST(MoonJtacControllerTest, pure_core_and_ros_entry_match_write_fallback)
+{
+  // 正常候选写入被拒后，同一周期必须继续尝试停止命令。对照包含每次尝试
+  // 的内容、类型与接受结果。
+  jtac_test::PureCoreGoalOptions options;
+  options.joint_count = 2;
+  options.start_positions = {0.1, 0.2};
+  options.position_delta = 0.4;
+  options.duration = 2.0;
+  options.controller_defaults = true;
+  options.fail_normal_write_cycle = 10;
+  jtac_test::PureCoreGoalRunner pure(options);
+  ASSERT_TRUE(pure.setup()) << pure.setup_error();
+  std::vector<DualEntryCycle> pure_cycles;
+  collect_pure_dual_entry(pure, pure_cycles);
+  const auto pure_result = pure.result();
+  EXPECT_EQ(pure_result.outcome, moon_jtac_controller::GoalOutcome::Aborted);
+  EXPECT_EQ(pure_result.reason, admittance_controller::StopReason::WriteFailure);
+
+  MoonControllerRig rig;
+  ASSERT_TRUE(rig.setup());
+  rig.feedback_follows_command = true;
+  ASSERT_TRUE(rig.controller.inject_running_goal());
+  std::vector<DualEntryCycle> ros_cycles;
+  collect_ros_dual_entry(rig, -1, 10, ros_cycles);
+
+  auto * ros_context = rig.controller.ready_context_for_test();
+  ASSERT_NE(ros_context, nullptr);
+  const auto errors = compare_dual_entry(
+    pure_cycles, ros_cycles, 0, true, pure_result.outcome, pure_result.reason,
+    ros_context->outcome, ros_context->original_reason);
+  EXPECT_TRUE(errors.empty()) << join_errors(errors);
+
+  // 注入周期必须真的出现“正常候选拒绝 → 停止接受”两次尝试。
+  bool saw_fallback = false;
+  for (const auto & cycle : pure_cycles)
+  {
+    if (
+      cycle.attempt_count >= 2 && cycle.attempts[0].require_normal_tracking &&
+      !cycle.attempts[0].accepted &&
+      !cycle.attempts[1].require_normal_tracking &&
+      cycle.attempts[1].accepted)
+    {
+      saw_fallback = true;
+    }
+  }
+  EXPECT_TRUE(saw_fallback);
+}
+
+TEST(MoonJtacControllerTest, dual_entry_comparison_rejects_structural_changes)
+{
+  // 对照器自身的变异检查：增加停止周期、遗漏回退尝试或改变提交时点都必须
+  // 被发现，避免“只比较公共前缀”看起来通过。
+  DualEntryCycle running;
+  running.state =
+    static_cast<int>(admittance_controller::ExecutionState::Running);
+  running.source = static_cast<int>(moon_jtac_controller::OutputSource::Trajectory);
+  running.write_attempted = true;
+  running.write_ok = true;
+  running.committed = true;
+  running.committed_after = 0.1;
+  running.attempt_count = 1;
+  running.attempts[0].require_normal_tracking = true;
+  running.attempts[0].accepted = true;
+  running.attempts[0].joint_count = 2;
+  running.attempts[0].positions[0] = 0.1;
+  running.attempts[0].positions[1] = 0.2;
+
+  DualEntryCycle stopping = running;
+  stopping.state =
+    static_cast<int>(admittance_controller::ExecutionState::Stopping);
+  stopping.source = static_cast<int>(moon_jtac_controller::OutputSource::Stopping);
+  stopping.committed = false;
+  stopping.attempt_count = 2;
+  stopping.attempts[1].require_normal_tracking = false;
+  stopping.attempts[1].accepted = true;
+  stopping.attempts[1].joint_count = 2;
+
+  const std::vector<DualEntryCycle> pure{running, stopping};
+  const std::vector<DualEntryCycle> same = pure;
+  const auto baseline_errors = compare_dual_entry(
+    pure, same, 0, true, moon_jtac_controller::GoalOutcome::Cancelled,
+    admittance_controller::StopReason::Cancel, moon_jtac_controller::GoalOutcome::Cancelled,
+    admittance_controller::StopReason::Cancel);
+  EXPECT_TRUE(baseline_errors.empty()) << join_errors(baseline_errors);
+
+  auto extra_cycle = same;
+  extra_cycle.push_back(stopping);
+  const auto extra_errors = compare_dual_entry(
+    pure, extra_cycle, 0, true, moon_jtac_controller::GoalOutcome::Cancelled,
+    admittance_controller::StopReason::Cancel, moon_jtac_controller::GoalOutcome::Cancelled,
+    admittance_controller::StopReason::Cancel);
+  EXPECT_FALSE(extra_errors.empty());
+
+  auto missing_attempt = same;
+  missing_attempt[1].attempt_count = 1;
+  const auto attempt_errors = compare_dual_entry(
+    pure, missing_attempt, 0, true, moon_jtac_controller::GoalOutcome::Cancelled,
+    admittance_controller::StopReason::Cancel, moon_jtac_controller::GoalOutcome::Cancelled,
+    admittance_controller::StopReason::Cancel);
+  EXPECT_FALSE(attempt_errors.empty());
+
+  auto commit_changed = same;
+  commit_changed[0].committed_after += 0.01;
+  const auto commit_errors = compare_dual_entry(
+    pure, commit_changed, 0, true, moon_jtac_controller::GoalOutcome::Cancelled,
+    admittance_controller::StopReason::Cancel, moon_jtac_controller::GoalOutcome::Cancelled,
+    admittance_controller::StopReason::Cancel);
+  EXPECT_FALSE(commit_errors.empty());
 }
 
 
@@ -7466,7 +7890,11 @@ TEST(MoonJtacControllerTest, ros_full_update_latency_is_reported_separately)
 {
   MoonControllerRig rig;
   ASSERT_TRUE(rig.setup());
+  rig.feedback_follows_command = true;
+  ASSERT_TRUE(rig.controller.inject_running_goal());
   const auto period = rclcpp::Duration::from_seconds(0.01);
+  // 固定预热与实际测量使用同一输入（含正常轨迹、导纳关闭）；不把保持空转
+  // 当作完整 update 的代表。
   for (int cycle = 0; cycle < 50; ++cycle)
   {
     ASSERT_EQ(
@@ -7474,26 +7902,37 @@ TEST(MoonJtacControllerTest, ros_full_update_latency_is_reported_separately)
   }
   std::vector<double> samples_us;
   samples_us.reserve(200);
+  size_t overruns = 0;
   for (int cycle = 0; cycle < 200; ++cycle)
   {
     const auto start = std::chrono::steady_clock::now();
     const auto result = rig.step(rclcpp::Time(0), period);
     const auto finish = std::chrono::steady_clock::now();
     ASSERT_EQ(result, controller_interface::return_type::OK);
-    samples_us.push_back(
-      std::chrono::duration<double, std::micro>(finish - start).count());
+    const double elapsed_us =
+      std::chrono::duration<double, std::micro>(finish - start).count();
+    samples_us.push_back(elapsed_us);
+    if (elapsed_us > period.seconds() * 1e6)
+    {
+      ++overruns;
+    }
   }
+  const double mean = std::accumulate(
+    samples_us.begin(), samples_us.end(), 0.0) /
+    static_cast<double>(samples_us.size());
   std::sort(samples_us.begin(), samples_us.end());
   const double p50 = samples_us[samples_us.size() / 2];
   const double p99 = samples_us[
     static_cast<size_t>(0.99 * static_cast<double>(samples_us.size() - 1))];
   const double max = samples_us.back();
-  std::cerr << "[ros-rt] full_update cycles=" << samples_us.size()
+  std::cerr << "[ros-rt] full_update n=" << samples_us.size()
+            << " mean_us=" << mean
             << " p50_us=" << p50 << " p99_us=" << p99
-            << " max_us=" << max << std::endl;
+            << " max_us=" << max << " overruns=" << overruns << std::endl;
   // 与核心测量同样使用宽松上限；整周期预算仍是 10 ms。
   EXPECT_LE(p99, 5000.0);
   EXPECT_LE(max, 20000.0);
+  EXPECT_EQ(overruns, 0u);
 }
 
 int main(int argc, char ** argv)

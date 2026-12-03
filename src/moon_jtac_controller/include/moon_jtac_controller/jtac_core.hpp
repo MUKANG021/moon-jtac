@@ -235,27 +235,21 @@ struct CycleWriteHook
   void * user = nullptr;
 };
 
-/// 宿主诊断事件回调。当前仅用于“正常候选已算出但未被接受”的即时事件，
-/// 必须在停止候选推进之前同步调用；不得分配或保留视图。
-struct CycleEventHook
+/// 宿主反馈快照附加/消费回调。核心已生成数值快照并负责入队与最终锁存；
+/// 回调只允许补齐宿主附加信息（字符串/耗时统计）或观察，不得再次发布、
+/// 入队或保留引用，也不得分配。
+struct CycleFeedbackHook
 {
-  void (*candidate_rejected)(
-    void * user, size_t slot, const GoalContext & context,
-    bool candidate_valid, const ExecutionTrace & trace,
-    const admittance_controller::FaultDetail & detail) = nullptr;
+  void (*enrich_feedback)(
+    void * user, GoalFeedbackSnapshot & snapshot) = nullptr;
   void * user = nullptr;
 };
 
-/// 宿主反馈快照回调。结案路径在核心决定结果后同步调用，由宿主补齐字符串
-/// 并发布；不得分配或保留视图。
-struct CycleResultHook
-{
-  void (*capture_feedback)(
-    void * user, size_t slot, const GoalContext & context, bool final,
-    bool admittance_candidate_valid, bool admittance_candidate_committed,
-    const ExecutionTrace & trace, DiagnosticEventKind event_kind) = nullptr;
-  void * user = nullptr;
-};
+/// “正常候选已算出但未被接受”的即时事件使用同一附加回调；调用时点仍在
+/// 停止候选推进之前。
+using CycleEventHook = CycleFeedbackHook;
+/// 周期/结案反馈使用同一附加回调；核心决定结果后或写入提交后同步调用。
+using CycleResultHook = CycleFeedbackHook;
 
 /// 写后提交完成后需要宿主同步的退出状态。
 enum class CycleExitState : uint8_t
@@ -436,6 +430,14 @@ public:
   CycleCompletion complete_cycle(
     double dt, ExecutionTrace & trace, CycleScratch & scratch,
     CycleResultHook result_hook);
+  /// 生成数值反馈快照、调用宿主附加回调，然后由核心入队并锁存最终快照。
+  /// 无回调时仍发布完整的数值快照，纯核心入口不依赖宿主才能产生反馈。
+  void publish_cycle_feedback(
+    size_t slot, const GoalContext & context, bool final,
+    bool admittance_candidate_valid, bool admittance_candidate_committed,
+    const ExecutionTrace & trace, DiagnosticEventKind event_kind,
+    const admittance_controller::FaultDetail * candidate_rejection,
+    CycleFeedbackHook hook);
   /// 末端等待允许时限；只读目标容差快照，不参与积分。
   EndpointWaitLimit endpoint_wait_limit(const GoalContext & context) const;
   /// 从同一 tau 采样 q/v/a 到核心参考缓冲，并设置加速度来源与有效性。
@@ -708,6 +710,8 @@ public:
   GoalFeedbackSnapshot latest_feedback_snapshot_{};
 
   int64_t current_cycle_time_ns_ = 0;
+  /// 宿主周期序号的原样副本；纯核心入口没有宿主计数器时也由这里提供。
+  uint64_t current_cycle_index_ = 0;
 
   // 实际写入命令的诊断身份与退出状态；只在成功提交后更新。
   uint64_t next_command_sequence_ = 1;

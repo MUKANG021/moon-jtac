@@ -1,0 +1,64 @@
+-- Configuring done
+-- Generating done
+-- Build files have been written to: /home/swh/lanyue/jtac/.artifacts/step09fix2_portable/build
+Consolidate compiler generated dependencies of target jtac_portable_admittance
+Consolidate compiler generated dependencies of target jtac_pure_types_compile_check
+[  6%] Built target jtac_portable_admittance
+[  8%] Built target jtac_pure_types_compile_check
+Consolidate compiler generated dependencies of target jtac_portable_execution
+[ 23%] Built target jtac_portable_execution
+Consolidate compiler generated dependencies of target test_admittance_runtime
+Consolidate compiler generated dependencies of target test_stop_generator
+Consolidate compiler generated dependencies of target test_admittance_core
+Consolidate compiler generated dependencies of target test_admittance_equivalence
+Consolidate compiler generated dependencies of target test_execution_common
+Consolidate compiler generated dependencies of target test_execution_state_machine
+Consolidate compiler generated dependencies of target jtac_portable_trajectory
+[ 27%] Built target test_stop_generator
+[ 31%] Built target test_execution_state_machine
+[ 36%] Built target test_admittance_equivalence
+[ 44%] Built target test_admittance_core
+[ 44%] Built target test_admittance_runtime
+[ 48%] Built target test_execution_common
+[ 74%] Built target jtac_portable_trajectory
+Consolidate compiler generated dependencies of target jtac_portable_core
+Consolidate compiler generated dependencies of target test_trajectory_pure
+Consolidate compiler generated dependencies of target test_admittance_runtime_adapter
+Consolidate compiler generated dependencies of target test_configuration_pure
+[ 78%] Built target jtac_portable_core
+[ 82%] Built target test_trajectory_pure
+[ 87%] Built target test_configuration_pure
+[ 91%] Built target test_admittance_runtime_adapter
+Consolidate compiler generated dependencies of target test_jtac_core_pure
+Consolidate compiler generated dependencies of target test_goal_management_pure
+[100%] Built target test_jtac_core_pure
+[ 97%] Built target test_goal_management_pure
+Internal ctest changing into directory: /home/swh/lanyue/jtac/.artifacts/step09fix2_portable/build
+Test project /home/swh/lanyue/jtac/.artifacts/step09fix2_portable/build
+      Start  1: admittance_core
+ 1/11 Test  #1: admittance_core ..................   Passed    0.01 sec
+      Start  2: admittance_equivalence
+ 2/11 Test  #2: admittance_equivalence ...........   Passed    0.01 sec
+      Start  3: admittance_runtime
+ 3/11 Test  #3: admittance_runtime ...............   Passed    0.00 sec
+      Start  4: stop_generator
+ 4/11 Test  #4: stop_generator ...................   Passed    0.00 sec
+      Start  5: execution_state_machine
+ 5/11 Test  #5: execution_state_machine ..........   Passed    0.01 sec
+      Start  6: execution_common
+ 6/11 Test  #6: execution_common .................   Passed    0.00 sec
+      Start  7: trajectory_pure
+ 7/11 Test  #7: trajectory_pure ..................   Passed    0.26 sec
+      Start  8: configuration_pure
+ 8/11 Test  #8: configuration_pure ...............   Passed    0.01 sec
+      Start  9: goal_management_pure
+ 9/11 Test  #9: goal_management_pure .............   Passed    0.08 sec
+      Start 10: jtac_core_pure
+10/11 Test #10: jtac_core_pure ...................   Passed    0.07 sec
+      Start 11: admittance_runtime_adapter
+11/11 Test #11: admittance_runtime_adapter .......   Passed    0.00 sec
+
+100% tests passed, 0 tests failed out of 11
+
+Total Test time (real) =   0.48 sec
+Isolation audit passed: 147 generated dependency files; source has no symlinks.

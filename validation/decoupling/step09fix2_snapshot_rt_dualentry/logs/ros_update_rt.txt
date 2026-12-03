@@ -1,0 +1,1 @@
+[ros-rt] full_update n=200 mean_us=0.45955 p50_us=0.479 p99_us=0.566 max_us=4.085 overruns=0

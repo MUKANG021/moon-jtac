@@ -184,18 +184,9 @@ protected:
   void deliver_goal_results();
   /// 停用/清理前的核心结案：活动目标记为停止未确认，结果槽位保留。
   void abort_active_goal();
-  /// final=true 的快照表示停止/故障/结束的最后一帧，不受发布限频影响。
-  /// admittance_candidate_valid 表示本周期确实生成了导纳候选，用于发布偏移；
-  /// candidate_committed 单独记录积分是否已提交。event_kind != None 时同时
-  /// 写入独立事件队列，终态/拒绝事件不会被周期采样覆盖或限频吞掉。
-  /// candidate_rejection 只用于“候选已算出但最终检查/写入拒绝”的事件。
-  void capture_feedback_snapshot(
-    size_t slot, const GoalContext & context, bool final = false,
-    bool admittance_candidate_valid = false,
-    bool admittance_candidate_committed = false,
-    const ExecutionTrace * trace = nullptr,
-    DiagnosticEventKind event_kind = DiagnosticEventKind::None,
-    const admittance_controller::FaultDetail * candidate_rejection = nullptr);
+  /// 核心已生成数值快照并负责入队/最终锁存；这里只补齐 ROS 附加信息
+  /// （配置字符串、帧名、完整 ROS update 耗时统计），不得再次发布。
+  void enrich_feedback_snapshot(GoalFeedbackSnapshot & snapshot);
   void publish_feedback();
   void publish_traces();
   /// 只释放运动期 ROS 资源：接口引用、命令/反馈缓冲与接管通道。

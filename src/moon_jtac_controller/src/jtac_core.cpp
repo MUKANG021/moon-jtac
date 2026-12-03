@@ -587,6 +587,7 @@ void JtacCore::reset_motion_runtime()
   ft_freshness_valid_ = false;
   ft_freshness_fresh_ = false;
   current_cycle_time_ns_ = 0;
+  current_cycle_index_ = 0;
   next_command_sequence_ = 1;
   written_command_sequence_ = 0;
   written_command_hash_ = 0;
@@ -1988,6 +1989,7 @@ CycleStatus JtacCore::update(
   ExecutionTrace local_trace;
   ExecutionTrace & trace = input.trace != nullptr ? *input.trace : local_trace;
   trace.cycle = clock.cycle_index;
+  current_cycle_index_ = clock.cycle_index;
 
   const CycleStatus begin_status =
     begin_cycle(clock.scheduled_now_ns, clock.dt_seconds, trace);
@@ -2567,16 +2569,15 @@ CycleStatus JtacCore::execute_write_attempts(
           stop_start_detail.reason, stop_start_detail, scratch.detail.reason);
       }
       // 候选已算出但未被接受：立即提交一条独立事件，保留候选、最后已写命令、
-      // 提交状态与拒绝原因。不能等最终快照，否则会被停止周期覆盖。
-      if (event_hook.candidate_rejected != nullptr)
+      // 提交状态与拒绝原因。不能等最终快照，否则会被停止周期覆盖。事件由
+      // 核心生成并入队；宿主回调只补充附加信息。
+      if (const auto * context = goal_ledger_.context(current_goal_slot_);
+        context != nullptr)
       {
-        if (const auto * context = goal_ledger_.context(current_goal_slot_);
-          context != nullptr)
-        {
-          event_hook.candidate_rejected(
-            event_hook.user, current_goal_slot_, *context,
-            rejected_candidate_valid, trace, scratch.detail);
-        }
+        publish_cycle_feedback(
+          current_goal_slot_, *context, false, rejected_candidate_valid, false,
+          trace, DiagnosticEventKind::CandidateRejected, &scratch.detail,
+          event_hook);
       }
     }
   }
@@ -2673,12 +2674,10 @@ CycleCompletion JtacCore::complete_cycle(
     size_t slot, const GoalContext & context, bool final,
     bool admittance_candidate_valid, bool admittance_candidate_committed,
     DiagnosticEventKind event_kind) {
-      if (result_hook.capture_feedback != nullptr)
-      {
-        result_hook.capture_feedback(
-          result_hook.user, slot, context, final, admittance_candidate_valid,
-          admittance_candidate_committed, trace, event_kind);
-      }
+      publish_cycle_feedback(
+        slot, context, final, admittance_candidate_valid,
+        admittance_candidate_committed, trace, event_kind, nullptr,
+        result_hook);
     };
 
   if (!scratch.write_ok)
@@ -2971,6 +2970,40 @@ CycleCompletion JtacCore::complete_cycle(
   }
   // Hold：只写保持命令；不提交轨迹、导纳或目标结果。
   return completion;
+}
+
+void JtacCore::publish_cycle_feedback(
+  size_t slot, const GoalContext & context, bool final,
+  bool admittance_candidate_valid, bool admittance_candidate_committed,
+  const ExecutionTrace & trace, DiagnosticEventKind event_kind,
+  const admittance_controller::FaultDetail * candidate_rejection,
+  CycleFeedbackHook hook)
+{
+  FeedbackSnapshotInput input;
+  input.slot = slot;
+  input.context = &context;
+  input.final = final;
+  input.admittance_candidate_valid = admittance_candidate_valid;
+  input.admittance_candidate_committed = admittance_candidate_committed;
+  input.trace = &trace;
+  input.event_kind = event_kind;
+  input.candidate_rejection = candidate_rejection;
+  input.cycle_sequence = current_cycle_index_;
+  input.written_command_sequence = written_command_sequence_;
+  input.written_command_hash = written_command_hash_;
+
+  GoalFeedbackSnapshot snapshot;
+  if (!fill_feedback_snapshot(snapshot, input))
+  {
+    return;
+  }
+  // 核心负责数值、身份、事件类型与锁存；宿主回调只补字符串/耗时等附加
+  // 信息或观察，不得再次发布。
+  if (hook.enrich_feedback != nullptr)
+  {
+    hook.enrich_feedback(hook.user, snapshot);
+  }
+  publish_feedback_snapshot(snapshot);
 }
 
 admittance_controller::StopReason JtacCore::start_snapshot_matches(

@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites tests="26" failures="0" disabled="0" errors="0" time="0.013" timestamp="2026-12-03T10:19:30" name="AllTests">
+  <testsuite name="AdmittanceCoreTest" tests="20" failures="0" disabled="0" errors="0" time="0.013" timestamp="2026-12-03T10:19:30">
+    <testcase name="initializes_state_to_zero" status="run" result="completed" time="0" timestamp="2026-12-03T10:19:30" classname="admittance_controller.AdmittanceCoreTest" />
+    <testcase name="mass_matrix_transformation_consistency" status="run" result="completed" time="0" timestamp="2026-12-03T10:19:30" classname="admittance_controller.AdmittanceCoreTest" />
+    <testcase name="updates_admittance_position_from_relative_transform" status="run" result="completed" time="0" timestamp="2026-12-03T10:19:30" classname="admittance_controller.AdmittanceCoreTest" />
+    <testcase name="damping_uses_previous_cartesian_velocity" status="run" result="completed" time="0" timestamp="2026-12-03T10:19:30" classname="admittance_controller.AdmittanceCoreTest" />
+    <testcase name="selected_axes_only_mask_external_force" status="run" result="completed" time="0" timestamp="2026-12-03T10:19:30" classname="admittance_controller.AdmittanceCoreTest" />
+    <testcase name="joint_damping_applied_every_cycle" status="run" result="completed" time="0" timestamp="2026-12-03T10:19:30" classname="admittance_controller.AdmittanceCoreTest" />
+    <testcase name="integrates_velocity_before_position" status="run" result="completed" time="0" timestamp="2026-12-03T10:19:30" classname="admittance_controller.AdmittanceCoreTest" />
+    <testcase name="mass_inverse_is_applied_per_component" status="run" result="completed" time="0" timestamp="2026-12-03T10:19:30" classname="admittance_controller.AdmittanceCoreTest" />
+    <testcase name="mass_affects_motion_in_rotated_frame" status="run" result="completed" time="0" timestamp="2026-12-03T10:19:30" classname="admittance_controller.AdmittanceCoreTest" />
+    <testcase name="returns_failure_codes_without_ros" status="run" result="completed" time="0" timestamp="2026-12-03T10:19:30" classname="admittance_controller.AdmittanceCoreTest" />
+    <testcase name="kinematics_failure_does_not_modify_existing_state" status="run" result="completed" time="0" timestamp="2026-12-03T10:19:30" classname="admittance_controller.AdmittanceCoreTest" />
+    <testcase name="failure_does_not_write_next_or_output" status="run" result="completed" time="0" timestamp="2026-12-03T10:19:30" classname="admittance_controller.AdmittanceCoreTest" />
+    <testcase name="three_mapping_failures_leave_formal_state_untouched" status="run" result="completed" time="0" timestamp="2026-12-03T10:19:30" classname="admittance_controller.AdmittanceCoreTest" />
+    <testcase name="valid_measurement_filter_commits_even_if_core_fails" status="run" result="completed" time="0" timestamp="2026-12-03T10:19:30" classname="admittance_controller.AdmittanceCoreTest" />
+    <testcase name="invalid_mapping_output_is_rejected_before_commit" status="run" result="completed" time="0" timestamp="2026-12-03T10:19:30" classname="admittance_controller.AdmittanceCoreTest" />
+    <testcase name="nonfinite_integration_returns_numerical_failure" status="run" result="completed" time="0" timestamp="2026-12-03T10:19:30" classname="admittance_controller.AdmittanceCoreTest" />
+    <testcase name="invalid_period_returns_invalid_input" status="run" result="completed" time="0" timestamp="2026-12-03T10:19:30" classname="admittance_controller.AdmittanceCoreTest" />
+    <testcase name="nonfinite_core_intermediate_returns_numerical_failure" status="run" result="completed" time="0" timestamp="2026-12-03T10:19:30" classname="admittance_controller.AdmittanceCoreTest" />
+    <testcase name="update_does_not_allocate" status="run" result="completed" time="0" timestamp="2026-12-03T10:19:30" classname="admittance_controller.AdmittanceCoreTest" />
+    <testcase name="update_latency_stays_within_cycle_budget" status="run" result="completed" time="0.013" timestamp="2026-12-03T10:19:30" classname="admittance_controller.AdmittanceCoreTest" />
+  </testsuite>
+  <testsuite name="WrenchProcessorTest" tests="6" failures="0" disabled="0" errors="0" time="0" timestamp="2026-12-03T10:19:30">
+    <testcase name="compensates_tool_gravity_force_only" status="run" result="completed" time="0" timestamp="2026-12-03T10:19:30" classname="admittance_controller.WrenchProcessorTest" />
+    <testcase name="gravity_compensation_precedes_filtering_with_cog_torque" status="run" result="completed" time="0" timestamp="2026-12-03T10:19:30" classname="admittance_controller.WrenchProcessorTest" />
+    <testcase name="filter_recursion_over_multiple_cycles" status="run" result="completed" time="0" timestamp="2026-12-03T10:19:30" classname="admittance_controller.WrenchProcessorTest" />
+    <testcase name="filter_memory_is_in_world_and_output_rotates_to_base" status="run" result="completed" time="0" timestamp="2026-12-03T10:19:30" classname="admittance_controller.WrenchProcessorTest" />
+    <testcase name="invalid_measurement_does_not_commit_filter_memory" status="run" result="completed" time="0" timestamp="2026-12-03T10:19:30" classname="admittance_controller.WrenchProcessorTest" />
+    <testcase name="nonfinite_output_does_not_commit_filter_memory" status="run" result="completed" time="0" timestamp="2026-12-03T10:19:30" classname="admittance_controller.WrenchProcessorTest" />
+  </testsuite>
+</testsuites>

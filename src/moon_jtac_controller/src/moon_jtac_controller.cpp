@@ -2380,35 +2380,16 @@ void MoonJtacController::deliver_goal_results_locked()
   }
 }
 
-void MoonJtacController::capture_feedback_snapshot(
-  size_t slot, const GoalContext & context, bool final,
-  bool admittance_candidate_valid, bool admittance_candidate_committed,
-  const ExecutionTrace * trace, DiagnosticEventKind event_kind,
-  const admittance_controller::FaultDetail * candidate_rejection)
+void MoonJtacController::enrich_feedback_snapshot(
+  GoalFeedbackSnapshot & snapshot)
 {
-  FeedbackSnapshotInput input;
-  input.slot = slot;
-  input.context = &context;
-  input.final = final;
-  input.admittance_candidate_valid = admittance_candidate_valid;
-  input.admittance_candidate_committed = admittance_candidate_committed;
-  input.trace = trace;
-  input.event_kind = event_kind;
-  input.candidate_rejection = candidate_rejection;
-  input.cycle_sequence = cycle_sequence_;
-  input.cycle_compute_ns = cycle_compute_ns_;
-  input.cycle_compute_max_ns = cycle_compute_max_ns_;
-  input.cycle_overrun_count = cycle_overrun_count_;
-  input.measured_cycle_count = measured_cycle_count_;
-  input.written_command_sequence = core_.written_command_sequence_;
-  input.written_command_hash = core_.written_command_hash_;
-
-  GoalFeedbackSnapshot snapshot;
-  if (!core_.fill_feedback_snapshot(snapshot, input))
-  {
-    return;
-  }
-  // 字符串仍由 ROS 层补齐；核心只负责数值采集、目标身份与提交标记。
+  // 核心已经填好控制数值、目标身份、事件类型与提交标记；这里只补宿主
+  // 才能提供的字符串和完整 ROS update 耗时统计，不再重复填充/发布。
+  snapshot.cycle_sequence = cycle_sequence_;
+  snapshot.cycle_compute_ns = cycle_compute_ns_;
+  snapshot.cycle_compute_max_ns = cycle_compute_max_ns_;
+  snapshot.cycle_overrun_count = cycle_overrun_count_;
+  snapshot.measured_cycle_count = measured_cycle_count_;
   if (core_.wrench_sample_fresh_)
   {
     copy_frame_name(snapshot.raw_wrench_frame, core_.raw_wrench_frame_);
@@ -2423,7 +2404,6 @@ void MoonJtacController::capture_feedback_snapshot(
   copy_frame_name(
     snapshot.configuration_source_digest, configuration_source_digest_);
   copy_frame_name(snapshot.configuration_code_version, configuration_code_version_);
-  core_.publish_feedback_snapshot(snapshot);
 }
 
 void MoonJtacController::publish_feedback()
@@ -3299,21 +3279,13 @@ controller_interface::return_type MoonJtacController::update(
     },
     this};
   input.event_hook = CycleEventHook{
-    [](void * user, size_t slot, const GoalContext & context,
-      bool candidate_valid, const ExecutionTrace & event_trace,
-      const admittance_controller::FaultDetail & rejection) {
-      static_cast<MoonJtacController *>(user)->capture_feedback_snapshot(
-        slot, context, false, candidate_valid, false, &event_trace,
-        DiagnosticEventKind::CandidateRejected, &rejection);
+    [](void * user, GoalFeedbackSnapshot & snapshot) {
+      static_cast<MoonJtacController *>(user)->enrich_feedback_snapshot(snapshot);
     },
     this};
   input.result_hook = CycleResultHook{
-    [](void * user, size_t slot, const GoalContext & context, bool final,
-      bool candidate_valid, bool candidate_committed,
-      const ExecutionTrace & event_trace, DiagnosticEventKind kind) {
-      static_cast<MoonJtacController *>(user)->capture_feedback_snapshot(
-        slot, context, final, candidate_valid, candidate_committed,
-        &event_trace, kind);
+    [](void * user, GoalFeedbackSnapshot & snapshot) {
+      static_cast<MoonJtacController *>(user)->enrich_feedback_snapshot(snapshot);
     },
     this};
 

@@ -624,17 +624,14 @@ struct SnapshotCaptureCounter
   bool candidate_committed = false;
   DiagnosticEventKind kind = DiagnosticEventKind::None;
 
-  static void thunk(
-    void * user, size_t /*slot*/, const GoalContext & /*context*/, bool is_final,
-    bool valid, bool committed, const ExecutionTrace & /*trace*/,
-    DiagnosticEventKind event_kind)
+  static void thunk(void * user, GoalFeedbackSnapshot & snapshot)
   {
     auto * self = static_cast<SnapshotCaptureCounter *>(user);
     ++self->calls;
-    self->final = is_final;
-    self->candidate_valid = valid;
-    self->candidate_committed = committed;
-    self->kind = event_kind;
+    self->final = snapshot.final;
+    self->candidate_valid = snapshot.admittance_candidate_valid;
+    self->candidate_committed = snapshot.admittance_candidate_committed;
+    self->kind = static_cast<DiagnosticEventKind>(snapshot.event_kind);
   }
 
   CycleResultHook hook()
@@ -3052,6 +3049,25 @@ double percentile_us(std::vector<double> values, double fraction)
     static_cast<size_t>(std::floor(fraction * static_cast<double>(values.size() - 1))));
   return values[index];
 }
+
+double mean_us(const std::vector<double> & values)
+{
+  if (values.empty())
+  {
+    return 0.0;
+  }
+  double total = 0.0;
+  for (const double value : values)
+  {
+    total += value;
+  }
+  return total / static_cast<double>(values.size());
+}
+
+double max_us(const std::vector<double> & values)
+{
+  return values.empty() ? 0.0 : *std::max_element(values.begin(), values.end());
+}
 }  // namespace
 
 TEST(JtacCoreFullLoopTest, cancel_goal_reaches_stopped_cancelled)
@@ -3188,6 +3204,221 @@ TEST(JtacCoreFullLoopTest, out_of_range_ft_sequence_rejects_candidate_and_stops)
   EXPECT_GT(result.sink_calls, 0);
 }
 
+TEST(JtacCoreFeedbackTest, default_update_emits_periodic_and_final_snapshots)
+{
+  // 不设置 event/result 回调：核心必须自行生成周期反馈、成功/取消/失败最终
+  // 快照并锁存，纯核心入口不能只完成账本结案。
+  const auto run_case = [](
+    const jtac_test::PureCoreGoalOptions & options, GoalOutcome expected_outcome,
+    StopReason expected_reason) {
+      jtac_test::PureCoreGoalRunner runner(options);
+      ASSERT_TRUE(runner.setup()) << runner.setup_error();
+      bool saw_periodic = false;
+      int cycles = 0;
+      while (
+        !runner.finished() && cycles < static_cast<int>(options.max_cycles))
+      {
+        ASSERT_EQ(runner.step(), CycleStatus::Ok);
+        const auto latest = runner.core().feedback_buffer_.read();
+        saw_periodic = saw_periodic || (latest.sequence != 0 && !latest.final);
+        ++cycles;
+      }
+      ASSERT_TRUE(runner.finished());
+      EXPECT_TRUE(saw_periodic);
+      const auto result = runner.result();
+      EXPECT_EQ(result.outcome, expected_outcome);
+      EXPECT_EQ(result.reason, expected_reason);
+
+      size_t final_slot = GoalLedger::kInvalidSlot;
+      for (size_t slot = 0; slot < GoalLedger::kSlotCount; ++slot)
+      {
+        if (
+          runner.core().final_feedback_sequences_[slot].load(
+            std::memory_order_acquire) != 0)
+        {
+          final_slot = slot;
+          break;
+        }
+      }
+      ASSERT_NE(final_slot, GoalLedger::kInvalidSlot);
+      const auto final_snapshot =
+        runner.core().final_feedback_slots_[final_slot];
+      EXPECT_TRUE(final_snapshot.final);
+      EXPECT_TRUE(final_snapshot.event);
+      EXPECT_EQ(
+        static_cast<DiagnosticEventKind>(final_snapshot.event_kind),
+        DiagnosticEventKind::Result);
+      EXPECT_EQ(
+        final_snapshot.sequence,
+        runner.core().final_feedback_sequences_[final_slot].load(
+          std::memory_order_acquire));
+      EXPECT_GT(final_snapshot.goal_id, 0u);
+      EXPECT_GT(final_snapshot.cycle_sequence, 0u);
+
+      bool found_final_event = false;
+      GoalFeedbackSnapshot event;
+      while (runner.core().diagnostic_events_.pop(event))
+      {
+        found_final_event =
+          found_final_event ||
+          (event.final && event.sequence == final_snapshot.sequence);
+      }
+      EXPECT_TRUE(found_final_event);
+    };
+
+  jtac_test::PureCoreGoalOptions success;
+  success.joint_count = 6;
+  success.enable_admittance = true;
+  success.duration = 1.0;
+  run_case(success, GoalOutcome::Succeeded, StopReason::None);
+
+  jtac_test::PureCoreGoalOptions cancel = success;
+  cancel.cancel_cycle = 10;
+  run_case(cancel, GoalOutcome::Cancelled, StopReason::Cancel);
+
+  jtac_test::PureCoreGoalOptions failure = success;
+  failure.fail_sampling_cycle = 15;
+  run_case(failure, GoalOutcome::Aborted, StopReason::NumericalFailure);
+}
+
+TEST(JtacCoreFeedbackTest, candidate_rejection_event_is_generated_without_hooks)
+{
+  jtac_test::PureCoreGoalOptions options;
+  options.joint_count = 6;
+  options.enable_admittance = true;
+  options.duration = 1.0;
+  options.fail_normal_write_cycle = 10;
+  jtac_test::PureCoreGoalRunner runner(options);
+  ASSERT_TRUE(runner.setup()) << runner.setup_error();
+  int cycles = 0;
+  while (!runner.finished() && cycles < static_cast<int>(options.max_cycles))
+  {
+    ASSERT_EQ(runner.step(), CycleStatus::Ok);
+    ++cycles;
+  }
+  ASSERT_TRUE(runner.finished());
+  const auto result = runner.result();
+  EXPECT_EQ(result.outcome, GoalOutcome::Aborted);
+  EXPECT_EQ(result.reason, StopReason::WriteFailure);
+
+  bool found_rejection = false;
+  GoalFeedbackSnapshot event;
+  while (runner.core().diagnostic_events_.pop(event))
+  {
+    if (static_cast<DiagnosticEventKind>(event.event_kind) !=
+      DiagnosticEventKind::CandidateRejected)
+    {
+      continue;
+    }
+    found_rejection = true;
+    EXPECT_TRUE(event.event);
+    EXPECT_FALSE(event.final);
+    EXPECT_TRUE(event.candidate_rejected);
+    EXPECT_EQ(
+      event.candidate_rejection.reason,
+      static_cast<int32_t>(StopReason::WriteFailure));
+    EXPECT_TRUE(event.admittance_candidate_valid);
+    EXPECT_FALSE(event.admittance_candidate_committed);
+    EXPECT_EQ(event.goal_id, 1u);
+  }
+  EXPECT_TRUE(found_rejection);
+
+  // 注入周期必须记录“正常候选被拒 → 同周期停止回退”的完整尝试序列。
+  const auto & records = runner.records();
+  const jtac_test::PureCoreCycleRecord * injection = nullptr;
+  for (const auto & record : records)
+  {
+    if (record.cycle == options.fail_normal_write_cycle + 1)
+    {
+      injection = &record;
+      break;
+    }
+  }
+  ASSERT_NE(injection, nullptr);
+  ASSERT_GE(injection->write_attempt_count, 2u);
+  EXPECT_TRUE(injection->write_attempts[0].require_normal_tracking);
+  EXPECT_FALSE(injection->write_attempts[0].accepted);
+  EXPECT_FALSE(injection->write_attempts[1].require_normal_tracking);
+  EXPECT_TRUE(injection->write_attempts[1].accepted);
+}
+
+TEST(JtacCoreFeedbackTest, final_snapshot_retained_until_result_reclaim)
+{
+  jtac_test::PureCoreGoalOptions options;
+  options.joint_count = 6;
+  options.enable_admittance = true;
+  options.duration = 0.5;
+  jtac_test::PureCoreGoalRunner runner(options);
+  ASSERT_TRUE(runner.setup()) << runner.setup_error();
+  int cycles = 0;
+  while (!runner.finished() && cycles < static_cast<int>(options.max_cycles))
+  {
+    ASSERT_EQ(runner.step(), CycleStatus::Ok);
+    ++cycles;
+  }
+  ASSERT_TRUE(runner.finished());
+
+  size_t old_slot = GoalLedger::kInvalidSlot;
+  for (size_t slot = 0; slot < GoalLedger::kSlotCount; ++slot)
+  {
+    if (
+      runner.core().final_feedback_sequences_[slot].load(
+        std::memory_order_acquire) != 0)
+    {
+      old_slot = slot;
+      break;
+    }
+  }
+  ASSERT_NE(old_slot, GoalLedger::kInvalidSlot);
+  const uint64_t old_sequence =
+    runner.core().final_feedback_sequences_[old_slot].load(
+    std::memory_order_acquire);
+  const uint64_t old_goal_id = runner.core().final_feedback_slots_[old_slot].goal_id;
+
+  // 旧结果尚未领取时启动新目标：旧槽位的最终快照不能被新目标覆盖。
+  ASSERT_TRUE(runner.start_next_goal()) << runner.setup_error();
+  cycles = 0;
+  while (!runner.finished() && cycles < static_cast<int>(options.max_cycles))
+  {
+    ASSERT_EQ(runner.step(), CycleStatus::Ok);
+    ++cycles;
+  }
+  ASSERT_TRUE(runner.finished());
+  EXPECT_EQ(
+    runner.core().final_feedback_sequences_[old_slot].load(
+      std::memory_order_acquire),
+    old_sequence);
+  EXPECT_EQ(runner.core().final_feedback_slots_[old_slot].goal_id, old_goal_id);
+
+  // 取走旧目标凭据但尚未确认回收时，快照继续保留。
+  std::vector<GoalLedger::ResultReceipt> taken;
+  GoalLedger::ResultReceipt receipt;
+  while (runner.core().goal_ledger_.take_ready(receipt))
+  {
+    taken.push_back(receipt);
+  }
+  GoalLedger::ResultReceipt old_receipt;
+  bool found_receipt = false;
+  for (const auto & candidate : taken)
+  {
+    if (candidate.slot == old_slot && candidate.goal_id == old_goal_id)
+    {
+      old_receipt = candidate;
+      found_receipt = true;
+    }
+    else
+    {
+      EXPECT_TRUE(runner.core().goal_ledger_.requeue(candidate));
+    }
+  }
+  ASSERT_TRUE(found_receipt);
+  EXPECT_EQ(
+    runner.core().final_feedback_sequences_[old_slot].load(
+      std::memory_order_acquire),
+    old_sequence);
+  EXPECT_TRUE(runner.core().goal_ledger_.acknowledge_result(old_receipt));
+}
+
 TEST(JtacCoreFullLoopTest, two_instances_interleave_without_shared_state)
 {
   jtac_test::PureCoreGoalOptions first;
@@ -3244,61 +3475,89 @@ TEST(JtacCoreFullLoopTest, realtime_paths_do_not_allocate_and_stay_within_budget
 {
   // 9.1 冻结了“零分配 + 报告 mean/p99/max/超周期”的口径，没有冻结数值上限。
   // 这里在测量前固定保守上限，不按结果调整：核心 p99 <= 2 ms、max <= 20 ms。
+  // 同条件基线：9.15 同一 Release 构建/输入下 core p99=1.971 µs、max=2.018 µs。
   constexpr double kP99LimitUs = 2000.0;
   constexpr double kMaxLimitUs = 20000.0;
+  constexpr double kBaselineP99Us = 1.971;
+  constexpr double kBaselineMaxUs = 2.018;
 
   struct PhaseMeasurement
   {
     size_t allocations = 0;
+    std::vector<double> all_us;
     std::vector<double> normal_us;
     std::vector<double> stopping_us;
     std::vector<double> fault_us;
+    size_t overruns = 0;
   };
   std::vector<PhaseMeasurement> measurements;
 
-  const auto measure = [](jtac_test::PureCoreGoalOptions options,
-                          jtac_test::PureCoreGoalRunner & runner) {
+  const auto measure = [](
+    const jtac_test::PureCoreGoalOptions & options,
+    jtac_test::PureCoreGoalRunner & runner, size_t extra_fault_cycles) {
       PhaseMeasurement measurement;
+      const double period_us = options.dt * 1e6;
       // 预热固定 20 个周期，不计数、不计时。
       for (int warmup = 0; warmup < 20 && !runner.finished(); ++warmup)
       {
-        options = options;
         if (runner.step(false) != CycleStatus::Ok)
         {
           break;
         }
       }
-      measurement.normal_us.reserve(options.max_cycles);
-      measurement.stopping_us.reserve(options.max_cycles);
-      measurement.fault_us.reserve(options.max_cycles);
+      const size_t capacity = options.max_cycles + extra_fault_cycles;
+      measurement.all_us.reserve(capacity);
+      measurement.normal_us.reserve(capacity);
+      measurement.stopping_us.reserve(capacity);
+      measurement.fault_us.reserve(capacity);
+      const auto record = [&](double elapsed_us) {
+          measurement.all_us.push_back(elapsed_us);
+          // 与报告口径一致：一次样本只归入一个阶段。
+          const auto state = runner.core().state_machine_.state();
+          if (state == admittance_controller::ExecutionState::Stopping)
+          {
+            measurement.stopping_us.push_back(elapsed_us);
+          }
+          else if (state == admittance_controller::ExecutionState::Fault)
+          {
+            measurement.fault_us.push_back(elapsed_us);
+          }
+          else
+          {
+            measurement.normal_us.push_back(elapsed_us);
+          }
+          if (elapsed_us > period_us)
+          {
+            ++measurement.overruns;
+          }
+        };
+      const auto timed_step = [&]() {
+          const auto start = std::chrono::steady_clock::now();
+          const auto status = runner.step(false);
+          const auto finish = std::chrono::steady_clock::now();
+          record(
+            std::chrono::duration<double, std::micro>(finish - start).count());
+          return status;
+        };
+
       const size_t before = g_core_allocations.load(std::memory_order_relaxed);
       g_count_core_allocations = true;
       int cycles = 0;
       while (!runner.finished() && cycles < static_cast<int>(options.max_cycles))
       {
-        const auto start = std::chrono::steady_clock::now();
-        const auto status = runner.step(false);
-        const auto finish = std::chrono::steady_clock::now();
-        const double elapsed_us =
-          std::chrono::duration<double, std::micro>(finish - start).count();
-        const auto state = runner.core().state_machine_.state();
-        if (state == admittance_controller::ExecutionState::Stopping)
-        {
-          measurement.stopping_us.push_back(elapsed_us);
-        }
-        else if (state == admittance_controller::ExecutionState::Fault)
-        {
-          measurement.fault_us.push_back(elapsed_us);
-        }
-        else
-        {
-          measurement.normal_us.push_back(elapsed_us);
-        }
-        if (status != CycleStatus::Ok)
+        if (timed_step() != CycleStatus::Ok)
         {
           break;
         }
         ++cycles;
+      }
+      // 已结案后继续执行故障保持：验证 Fault 周期的真实耗时，而不是空集合。
+      for (size_t fault_cycle = 0; fault_cycle < extra_fault_cycles; ++fault_cycle)
+      {
+        if (timed_step() != CycleStatus::Ok)
+        {
+          break;
+        }
       }
       g_count_core_allocations = false;
       measurement.allocations =
@@ -3312,52 +3571,116 @@ TEST(JtacCoreFullLoopTest, realtime_paths_do_not_allocate_and_stay_within_budget
   normal.duration = 1.0;
   jtac_test::PureCoreGoalRunner normal_runner(normal);
   ASSERT_TRUE(normal_runner.setup()) << normal_runner.setup_error();
-  measurements.push_back(measure(normal, normal_runner));
+  measurements.push_back(measure(normal, normal_runner, 0));
   EXPECT_TRUE(normal_runner.finished());
 
-  jtac_test::PureCoreGoalOptions fault;
-  fault.joint_count = 6;
-  fault.enable_admittance = true;
-  fault.fail_sampling_cycle = 25;
-  jtac_test::PureCoreGoalRunner fault_runner(fault);
-  ASSERT_TRUE(fault_runner.setup()) << fault_runner.setup_error();
-  measurements.push_back(measure(fault, fault_runner));
-  EXPECT_TRUE(fault_runner.finished());
+  jtac_test::PureCoreGoalOptions cancel;
+  cancel.joint_count = 6;
+  cancel.enable_admittance = true;
+  cancel.duration = 1.0;
+  cancel.cancel_cycle = 30;
+  jtac_test::PureCoreGoalRunner cancel_runner(cancel);
+  ASSERT_TRUE(cancel_runner.setup()) << cancel_runner.setup_error();
+  measurements.push_back(measure(cancel, cancel_runner, 0));
+  EXPECT_TRUE(cancel_runner.finished());
+
+  jtac_test::PureCoreGoalOptions sampling_failure;
+  sampling_failure.joint_count = 6;
+  sampling_failure.enable_admittance = true;
+  sampling_failure.fail_sampling_cycle = 25;
+  jtac_test::PureCoreGoalRunner sampling_failure_runner(sampling_failure);
+  ASSERT_TRUE(sampling_failure_runner.setup())
+    << sampling_failure_runner.setup_error();
+  measurements.push_back(measure(sampling_failure, sampling_failure_runner, 0));
+  EXPECT_TRUE(sampling_failure_runner.finished());
 
   // 恢复：在故障结果后启动新目标并继续测量。
-  ASSERT_TRUE(fault_runner.start_next_goal()) << fault_runner.setup_error();
-  measurements.push_back(measure(fault, fault_runner));
-  EXPECT_TRUE(fault_runner.finished());
+  ASSERT_TRUE(sampling_failure_runner.start_next_goal())
+    << sampling_failure_runner.setup_error();
+  measurements.push_back(measure(sampling_failure, sampling_failure_runner, 0));
+  EXPECT_TRUE(sampling_failure_runner.finished());
+
+  // 真实 Fault 保持：取消周期同时拒绝停止写入，进入 Fault 后继续执行保持命令。
+  jtac_test::PureCoreGoalOptions fault_hold;
+  fault_hold.joint_count = 6;
+  fault_hold.enable_admittance = true;
+  fault_hold.duration = 1.0;
+  fault_hold.cancel_cycle = 40;
+  fault_hold.fail_stop_write_cycle = 40;
+  jtac_test::PureCoreGoalRunner fault_hold_runner(fault_hold);
+  ASSERT_TRUE(fault_hold_runner.setup()) << fault_hold_runner.setup_error();
+  measurements.push_back(measure(fault_hold, fault_hold_runner, 30));
+  EXPECT_TRUE(fault_hold_runner.finished());
+  EXPECT_EQ(
+    fault_hold_runner.core().state_machine_.state(),
+    admittance_controller::ExecutionState::Fault);
 
   size_t allocations = 0;
+  size_t overruns = 0;
   std::vector<double> all_us;
+  std::vector<double> normal_us;
   std::vector<double> stopping_us;
   std::vector<double> fault_us;
   for (const auto & phase : measurements)
   {
     allocations += phase.allocations;
-    all_us.insert(all_us.end(), phase.normal_us.begin(), phase.normal_us.end());
+    overruns += phase.overruns;
+    all_us.insert(all_us.end(), phase.all_us.begin(), phase.all_us.end());
+    normal_us.insert(
+      normal_us.end(), phase.normal_us.begin(), phase.normal_us.end());
     stopping_us.insert(
       stopping_us.end(), phase.stopping_us.begin(), phase.stopping_us.end());
     fault_us.insert(fault_us.end(), phase.fault_us.begin(), phase.fault_us.end());
   }
-  const double p99_us = percentile_us(all_us, 0.99);
-  const double max_us = all_us.empty() ? 0.0 : *std::max_element(all_us.begin(), all_us.end());
-  const double stop_p99_us = percentile_us(stopping_us, 0.99);
-  const double fault_p99_us = percentile_us(fault_us, 0.99);
+
+  const auto report = [](const char * name, const std::vector<double> & values) {
+      std::cerr << " " << name << "_n=" << values.size()
+                << " " << name << "_mean_us=" << mean_us(values)
+                << " " << name << "_p99_us=" << percentile_us(values, 0.99)
+                << " " << name << "_max_us=" << max_us(values);
+    };
   std::cerr << "[rt] core allocations=" << allocations
             << " cycles=" << all_us.size()
-            << " p99_us=" << p99_us << " max_us=" << max_us
-            << " stop_p99_us=" << stop_p99_us
-            << " fault_p99_us=" << fault_p99_us << std::endl;
+            << " overruns=" << overruns
+            << " baseline_p99_us=" << kBaselineP99Us
+            << " baseline_max_us=" << kBaselineMaxUs;
+  report("all", all_us);
+  report("normal", normal_us);
+  report("stop", stopping_us);
+  report("fault", fault_us);
+  std::cerr << std::endl;
+  for (size_t index = 0; index < measurements.size(); ++index)
+  {
+    const auto & phase = measurements[index];
+    std::cerr << "[rt] phase" << index
+              << " n=" << phase.all_us.size()
+              << " allocations=" << phase.allocations
+              << " overruns=" << phase.overruns
+              << " mean_us=" << mean_us(phase.all_us)
+              << " p99_us=" << percentile_us(phase.all_us, 0.99)
+              << " max_us=" << max_us(phase.all_us) << std::endl;
+    EXPECT_EQ(phase.allocations, 0u);
+  }
+
   EXPECT_EQ(allocations, 0u);
+  EXPECT_GE(all_us.size(), 4u);
+  // 每一类阶段都必须有真实样本，不能用空集合当作通过。
+  EXPECT_GT(normal_us.size(), 0u);
+  EXPECT_GT(stopping_us.size(), 0u);
+  EXPECT_GT(fault_us.size(), 0u);
   // 地址检查等慢速构建只做分配与正确性验收，不适用 Release 的耗时门槛。
 #ifndef __SANITIZE_ADDRESS__
-  EXPECT_LE(p99_us, kP99LimitUs);
-  EXPECT_LE(max_us, kMaxLimitUs);
+  EXPECT_LE(percentile_us(all_us, 0.99), kP99LimitUs);
+  EXPECT_LE(max_us(all_us), kMaxLimitUs);
+  EXPECT_LE(percentile_us(stopping_us, 0.99), kP99LimitUs);
+  EXPECT_LE(percentile_us(fault_us, 0.99), kP99LimitUs);
+  EXPECT_LE(max_us(fault_us), kMaxLimitUs);
+  EXPECT_EQ(overruns, 0u);
 #else
   static_cast<void>(kP99LimitUs);
   static_cast<void>(kMaxLimitUs);
+  static_cast<void>(kBaselineP99Us);
+  static_cast<void>(kBaselineMaxUs);
 #endif
 }
 

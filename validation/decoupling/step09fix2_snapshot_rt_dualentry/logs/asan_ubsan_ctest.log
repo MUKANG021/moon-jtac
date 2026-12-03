@@ -1,0 +1,28 @@
+Internal ctest changing into directory: /home/swh/lanyue/jtac/.artifacts/step09fix2_asan
+Test project /home/swh/lanyue/jtac/.artifacts/step09fix2_asan
+      Start  1: admittance_core
+ 1/11 Test  #1: admittance_core ..................   Passed    3.64 sec
+      Start  2: admittance_equivalence
+ 2/11 Test  #2: admittance_equivalence ...........   Passed    1.23 sec
+      Start  3: admittance_runtime
+ 3/11 Test  #3: admittance_runtime ...............   Passed    1.63 sec
+      Start  4: stop_generator
+ 4/11 Test  #4: stop_generator ...................   Passed    0.02 sec
+      Start  5: execution_state_machine
+ 5/11 Test  #5: execution_state_machine ..........   Passed    0.02 sec
+      Start  6: execution_common
+ 6/11 Test  #6: execution_common .................   Passed    0.02 sec
+      Start  7: trajectory_pure
+ 7/11 Test  #7: trajectory_pure ..................   Passed    0.37 sec
+      Start  8: configuration_pure
+ 8/11 Test  #8: configuration_pure ...............   Passed    0.02 sec
+      Start  9: goal_management_pure
+ 9/11 Test  #9: goal_management_pure .............   Passed    0.09 sec
+      Start 10: jtac_core_pure
+10/11 Test #10: jtac_core_pure ...................   Passed    0.55 sec
+      Start 11: admittance_runtime_adapter
+11/11 Test #11: admittance_runtime_adapter .......   Passed    0.03 sec
+
+100% tests passed, 0 tests failed out of 11
+
+Total Test time (real) =   7.64 sec

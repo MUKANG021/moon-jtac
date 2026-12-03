@@ -1,0 +1,6 @@
+[rt] core allocations=0 cycles=358 overruns=0 baseline_p99_us=1.971 baseline_max_us=2.018 all_n=358 all_mean_us=1.26182 all_p99_us=4.234 all_max_us=11.254 normal_n=151 normal_mean_us=2.5616 normal_p99_us=4.345 normal_max_us=11.254 stop_n=176 stop_mean_us=0.322017 stop_p99_us=0.579 stop_max_us=1.237 fault_n=31 fault_mean_us=0.266226 fault_p99_us=0.443 fault_max_us=1.086
+[rt] phase0 n=106 allocations=0 overruns=0 mean_us=2.52552 p99_us=4.345 max_us=11.254
+[rt] phase1 n=57 allocations=0 overruns=0 mean_us=0.577667 p99_us=1.748 max_us=1.801
+[rt] phase2 n=87 allocations=0 overruns=0 mean_us=0.43869 p99_us=2.459 max_us=2.475
+[rt] phase3 n=57 allocations=0 overruns=0 mean_us=1.24842 p99_us=2.335 max_us=2.356
+[rt] phase4 n=51 allocations=0 overruns=0 mean_us=0.819059 p99_us=1.735 max_us=1.737

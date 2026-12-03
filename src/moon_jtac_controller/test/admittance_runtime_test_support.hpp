@@ -15,6 +15,8 @@
 #ifndef MOON_JTAC_CONTROLLER__TEST__ADMITTANCE_RUNTIME_TEST_SUPPORT_HPP_
 #define MOON_JTAC_CONTROLLER__TEST__ADMITTANCE_RUNTIME_TEST_SUPPORT_HPP_
 
+#include <algorithm>
+
 #include <Eigen/Core>
 
 #include "admittance_controller/admittance_runtime.hpp"
@@ -59,12 +61,14 @@ public:
     const admittance_controller::Vector6d & cartesian_deltas,
     Eigen::VectorXd & joint_deltas) override
   {
-    if (joint_positions.size() < 6)
+    if (joint_positions.size() == 0)
     {
       return false;
     }
+    // 测试宿主只做一致映射：较少的关节取六维向量的前几维，其余补零。
+    const Eigen::Index count = std::min<Eigen::Index>(6, joint_positions.size());
     joint_deltas.setZero(joint_positions.size());
-    joint_deltas.head<6>() = 0.5 * cartesian_deltas;
+    joint_deltas.head(count) = 0.5 * cartesian_deltas.head(count);
     return true;
   }
 
@@ -73,11 +77,15 @@ public:
     const Eigen::VectorXd & joint_deltas,
     admittance_controller::Vector6d & cartesian_deltas) override
   {
-    if (joint_positions.size() < 6 || joint_deltas.size() != joint_positions.size())
+    if (
+      joint_positions.size() == 0 ||
+      joint_deltas.size() != joint_positions.size())
     {
       return false;
     }
-    cartesian_deltas = 2.0 * joint_deltas.head<6>();
+    const Eigen::Index count = std::min<Eigen::Index>(6, joint_positions.size());
+    cartesian_deltas.setZero();
+    cartesian_deltas.head(count) = 2.0 * joint_deltas.head(count);
     return true;
   }
 
