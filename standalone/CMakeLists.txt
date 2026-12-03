@@ -99,4 +99,10 @@ if(BUILD_TESTING)
   target_link_libraries(test_admittance_runtime_adapter PRIVATE
     jtac_portable_trajectory GTest::gtest_main Threads::Threads)
   add_test(NAME admittance_runtime_adapter COMMAND test_admittance_runtime_adapter)
+  # 固定条件性能测量：不注册为 ctest，只在迁移前后用同一份测试夹具
+  # 构建并比较；输出见 validation/decoupling/step09fix2_snapshot_rt_dualentry。
+  add_executable(measure_core_cycle
+    "${moon_source}/test/measure_core_cycle.cpp")
+  target_link_libraries(measure_core_cycle PRIVATE
+    jtac_portable_core Eigen3::Eigen Threads::Threads)
 endif()

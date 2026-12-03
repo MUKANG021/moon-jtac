@@ -1265,3 +1265,8 @@ wrapper: take_ready → receipt → ROS result → acknowledge(receipt) → core
   不比较数值命令；无导纳场景和写失败回退场景仍逐命令比较。
 - 完整 ROS `update()` 耗时在带目标的正常轨迹上测量，并报告样本数、
   mean/p50/p99/max 与超周期数；保持空转不再作为整周期代表。
+- 迁移前后耗时对照使用测试侧 `measure_core_cycle`：固定场景、20 周期预热、
+  只包住 `step(false)` 的计时边界和相同的尝试记录开销；基线 worktree 复制
+  同一份测试夹具，只替换生产核心源码。报告按 normal/停止/Fault 与场景分别
+  给出样本数、分配、mean/p99/max、超周期，并记录提交与构建条件；历史数据
+  不得因统计集合不同而直接当作同条件基线。

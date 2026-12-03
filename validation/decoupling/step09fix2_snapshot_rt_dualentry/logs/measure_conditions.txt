@@ -1,0 +1,20 @@
+# 迁移前后同条件性能测量条件
+
+- 基线代码：`46104c1`（git worktree，分离头指针）。
+- 当前生产代码：`bd47603`；工作树只增加 `measure_core_cycle.cpp`、CMake
+  测量目标和去掉历史基线常量的测试/记录修改。
+- 测量源文件与测试夹具：两个版本使用同一份
+  `src/moon_jtac_controller/test/measure_core_cycle.cpp`、
+  `pure_core_goal_harness.hpp`、`admittance_runtime_test_support.hpp`；
+  基线 worktree 只替换生产核心源码，测试侧文件从当前工作树复制。
+- 构建：`cmake -S standalone -B build -DCMAKE_BUILD_TYPE=Release
+  -DBUILD_TESTING=ON`，GCC 11.4.0，x86_64，Linux 6.8.0-138-generic，
+  Intel Core Ultra 7 255HX。
+- 场景：normal、cancel、sampling_failure、recovery、fault_hold；均为 6
+  关节、真实 `AdmittanceRuntimeAdapter`。
+- 预热 20 周期；计时只包住 `PureCoreGoalRunner::step(false)`；两个版本都
+  启用写入尝试记录钩子。
+- 每版本独立运行 15 次，基线与当前交错执行；报告使用 15 次中位数，原始输出
+  为同目录 `measure_baseline_commit46104c1.txt` 与
+  `measure_current_bd47603.txt`（每个 `run=N` 段一次）。
+- 超周期判定：单周期耗时 > 10 ms。

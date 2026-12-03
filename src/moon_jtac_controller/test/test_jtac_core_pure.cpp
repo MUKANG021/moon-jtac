@@ -3475,11 +3475,10 @@ TEST(JtacCoreFullLoopTest, realtime_paths_do_not_allocate_and_stay_within_budget
 {
   // 9.1 冻结了“零分配 + 报告 mean/p99/max/超周期”的口径，没有冻结数值上限。
   // 这里在测量前固定保守上限，不按结果调整：核心 p99 <= 2 ms、max <= 20 ms。
-  // 同条件基线：9.15 同一 Release 构建/输入下 core p99=1.971 µs、max=2.018 µs。
+  // 迁移前后同条件对照使用独立的 measure_core_cycle（固定场景/预热/计时边界/
+  // 记录开销），不在本测试里混用历史数字。
   constexpr double kP99LimitUs = 2000.0;
   constexpr double kMaxLimitUs = 20000.0;
-  constexpr double kBaselineP99Us = 1.971;
-  constexpr double kBaselineMaxUs = 2.018;
 
   struct PhaseMeasurement
   {
@@ -3641,9 +3640,7 @@ TEST(JtacCoreFullLoopTest, realtime_paths_do_not_allocate_and_stay_within_budget
     };
   std::cerr << "[rt] core allocations=" << allocations
             << " cycles=" << all_us.size()
-            << " overruns=" << overruns
-            << " baseline_p99_us=" << kBaselineP99Us
-            << " baseline_max_us=" << kBaselineMaxUs;
+            << " overruns=" << overruns;
   report("all", all_us);
   report("normal", normal_us);
   report("stop", stopping_us);
@@ -3679,8 +3676,6 @@ TEST(JtacCoreFullLoopTest, realtime_paths_do_not_allocate_and_stay_within_budget
 #else
   static_cast<void>(kP99LimitUs);
   static_cast<void>(kMaxLimitUs);
-  static_cast<void>(kBaselineP99Us);
-  static_cast<void>(kBaselineMaxUs);
 #endif
 }
 

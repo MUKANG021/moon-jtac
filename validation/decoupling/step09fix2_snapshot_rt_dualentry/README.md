@@ -84,31 +84,93 @@ JTAC_JOBS=8 bash tools/verify_ros.sh .artifacts/step09fix2_ros
 | 观察流 | 22 场景、724 条一致 |
 | ASAN + UBSAN | 11/11 程序通过 |
 
-## 四、实时性明细
+## 四、实时性
+
+### 4.1 当前版本断言套件
 
 Release 普通构建，固定预热 20 周期；门槛在测量前固定：p99 ≤ 2 ms、
 max ≤ 20 ms、超周期按 10 ms 周期统计。地址/UB 构建只做分配与正确性验收。
 
 | 类别 | 样本数 | 分配 | mean µs | p99 µs | max µs | 超周期 |
 |---|---|---|---|---|---|---|
-| normal | 151 | 0 | 2.562 | 4.345 | 11.254 | 0 |
-| stopping | 176 | 0 | 0.322 | 0.579 | 1.237 | 0 |
-| fault（含 30 个保持周期） | 31 | 0 | 0.266 | 0.443 | 1.086 | 0 |
-| 全部 | 358 | 0 | 1.262 | 4.234 | 11.254 | 0 |
+| normal | 151 | 0 | 2.208 | 2.671 | 2.783 | 0 |
+| stopping | 176 | 0 | 0.420 | 0.805 | 3.372 | 0 |
+| fault（含 30 个保持周期） | 31 | 0 | 0.321 | 0.442 | 1.261 | 0 |
+| 全部 | 358 | 0 | 1.166 | 2.656 | 3.372 | 0 |
 
-同条件基线（9.15，Release/同机器/同输入脚本）：p99 1.971 µs、max 2.018 µs。
-本次样本集新增了每周期快照生成和尝试记录钩子；重复运行 max 约 4–11 µs，
-仍远低于固定门槛。每个测量阶段的分配与超周期均为 0，明细在
-`core_rt.txt`。
+该套件证明当前版本满足预算、受测路径零分配且无超周期；它**不是**迁移
+前后对照，历史 9.15 的 p99/max 也不再混入报告。
 
-完整 ROS update（带目标正常轨迹，n=200）：mean 0.460 µs、p50 0.479 µs、
-p99 0.566 µs、max 4.085 µs、超周期 0，见 `ros_update_rt.txt`。
+### 4.2 迁移前后同条件对照
+
+对照工具 `src/moon_jtac_controller/test/measure_core_cycle.cpp` 固定以下条件：
+
+- 场景：normal、cancel、sampling failure、recovery、fault hold（各 6 关节、
+  真实导纳运行层）；每类样本数固定。
+- 预热 20 周期；计时边界只包住 `PureCoreGoalRunner::step(false)`。
+- 测试记录开销相同：基线工作树复制同一份 `pure_core_goal_harness.hpp`、
+  `admittance_runtime_test_support.hpp` 和测量源文件；写入尝试记录钩子在
+  两个版本中都启用。基线只替换生产核心代码。
+- 基线提交 `46104c1`；当前生产代码 `bd47603`（工作树仅增加测量工具和
+  去掉历史基线常量）。
+- 构建：Release、GCC 11.4.0、x86_64、6.8.0-138-generic、Intel Ultra 7 255HX；
+  每版本 15 次交错运行取中位数。
+- 复现：
+
+  ```bash
+  cmake -S standalone -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
+  cmake --build build --target measure_core_cycle -j8
+  ./build/measure_core_cycle
+  ```
+
+  基线：在 `46104c1` 的临时 worktree 中复制同一份
+  `measure_core_cycle.cpp`、`pure_core_goal_harness.hpp`、
+  `admittance_runtime_test_support.hpp`，并添加相同的 CMake 目标；只替换
+  生产核心源码。
+
+按类别（15 次运行中位数）：
+
+| 类别 | 样本数 | 版本 | 分配 | mean µs | p99 µs | max µs | 超周期 |
+|---|---|---|---|---|---|---|---|
+| normal | 151 | 基线 `46104c1` | 0 | 1.580 | 2.171 | 3.801 | 0 |
+| normal | 151 | 当前 `bd47603` | 0 | 1.658 | 2.303 | 3.660 | 0 |
+| stopping | 176 | 基线 | 0 | 0.344 | 0.617 | 1.590 | 0 |
+| stopping | 176 | 当前 | 0 | 0.300 | 0.590 | 1.241 | 0 |
+| fault | 31 | 基线 | 0 | 0.255 | 0.450 | 0.877 | 0 |
+| fault | 31 | 当前 | 0 | 0.259 | 0.431 | 1.037 | 0 |
+| 全部 | 358 | 基线 | 0 | 0.876 | 2.166 | 3.801 | 0 |
+| 全部 | 358 | 当前 | 0 | 0.875 | 2.268 | 3.660 | 0 |
+
+按场景（15 次运行中位数，mean µs）：
+
+| 场景 | n | 基线 | 当前 |
+|---|---|---|---|
+| normal | 106 | 1.217 | 1.340 |
+| cancel | 57 | 0.550 | 0.551 |
+| sampling_failure | 87 | 0.419 | 0.409 |
+| recovery | 57 | 1.140 | 1.213 |
+| fault_hold | 51 | 0.741 | 0.789 |
+
+结论：每周期快照生成使 normal 类 mean 增加约 0.08 µs（+5%）、p99 增加
+约 0.13 µs；总体 mean 不变、p99 增加约 0.10 µs、max 中位数略降。stop/fault
+类变化在运行间噪声范围内。所有版本、所有类别分配与超周期均为 0，且远低于
+固定门槛（p99 ≤ 2 ms、max ≤ 20 ms）。该变化按既定预算接受，不要求耗时
+完全不增加。
+
+原始 15 次运行输出见 `logs/measure_baseline_commit46104c1.txt` 与
+`logs/measure_current_bd47603.txt`。
+
+### 4.3 完整 ROS update
+
+带目标正常轨迹，n=200：mean 0.514 µs、p50 0.519 µs、p99 2.580 µs、
+max 4.641 µs、超周期 0，见 `ros_update_rt.txt`。
 
 ## 五、双入口场景
 
 1. 无导纳取消：对齐偏移 ≤ 1 周期，剩余长度相同，逐命令和逐尝试一致。
 2. 真实导纳取消：两端生产 `AdmittanceRuntimeAdapter`，导纳 prepare/commit
-   次数 > 0；FT 力为零，结构逐周期一致。
+   次数 > 0；FT 力为零，结构逐周期一致。该用例验证结构与提交顺序，**不**
+   代表不同运动学宿主下非零力响应的数值等价。
 3. 正常写入失败回退：注入周期出现“正常候选拒绝 → 停止命令接受”两次尝试，
    两端命令内容与接受结果一致。
 4. 对照器变异自检：额外停止周期、缺失回退尝试、提交时点变化均被拒绝。
@@ -116,6 +178,8 @@ p99 0.566 µs、max 4.085 µs、超周期 0，见 `ros_update_rt.txt`。
 ## 六、产物
 
 - 原始日志：`logs/`（portable、replay、冻结基线、ROS、ASAN/UBSAN、
-  核心与 ROS 耗时报告）。
+  核心与 ROS 耗时报告、迁移前后 15 次测量输出及条件说明）。
+- 迁移前后测量工具：`src/moon_jtac_controller/test/measure_core_cycle.cpp`
+  （测试侧，非生产依赖）。
 - ROS gtest XML：`ros/`。
 - 依赖说明：`deps/fix_dependencies.txt`。
