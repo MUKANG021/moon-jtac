@@ -232,6 +232,38 @@ public:
   }
 };
 
+/// FT 序列号与宿主有限性标志可注入：验证转换前的范围检查。
+class FtSequenceCycleInputSource final : public TestCycleInputSource
+{
+public:
+  bool read_ft_metadata(FtMetadataView & view) override
+  {
+    TestCycleInputSource::read_ft_metadata(view);
+    view.sequence = sequence;
+    view.values_finite = values_finite;
+    return true;
+  }
+
+  double sequence = 7.0;
+  bool values_finite = true;
+};
+
+/// 原始六维力视图可注入：验证 raw_valid 与逐分量有限性检查。
+class InjectWrenchCycleInputSource final : public TestCycleInputSource
+{
+public:
+  bool read_wrench(WrenchView & view) override
+  {
+    TestCycleInputSource::read_wrench(view);
+    view.raw = raw;
+    view.raw_valid = raw_valid;
+    return true;
+  }
+
+  std::array<double, 6> raw{10.0, 0.0, 0.0, 0.0, 0.0, 0.0};
+  bool raw_valid = true;
+};
+
 JtacConfiguration make_configuration(
   bool enable_admittance = false, bool configured_stop = false,
   size_t joint_count = 2, bool inject_admittance = true)
@@ -303,6 +335,46 @@ JointFeedbackSample make_sample(
     sample.freshness = FreshnessEvidence::Hardware;
   }
   return sample;
+}
+
+/// 真实导纳运行层 + 计数包装：候选准备前的输入校验测试共用。
+struct RealAdmittanceCore
+{
+  RealAdmittanceCore()
+  : adapter(
+      jtac_test::make_admittance_parameters(), kinematics, "ft", "ft", "base")
+  {
+    auto counting =
+      std::make_unique<jtac_test::CountingAdmittanceInput>(adapter);
+    counter = counting.get();
+    core.set_admittance_input(std::move(counting));
+  }
+
+  jtac_test::SimpleKinematics kinematics;
+  AdmittanceRuntimeAdapter adapter;
+  jtac_test::CountingAdmittanceInput * counter = nullptr;
+  JtacCore core;
+};
+
+bool configure_running_admittance_core(RealAdmittanceCore & rig)
+{
+  if (!rig.core.configure(make_configuration(true, false, 6, true)).ok())
+  {
+    return false;
+  }
+  if (!rig.core.activate(make_sample(
+        {0.0, 0.0, 0.0, 0.0, 0.0, 0.0},
+        {0.0, 0.0, 0.0, 0.0, 0.0, 0.0})).ok())
+  {
+    return false;
+  }
+  rig.core.reference_positions_.assign(6, 0.0);
+  rig.core.reference_velocities_.assign(6, 0.0);
+  rig.core.reference_accelerations_.assign(6, 0.0);
+  rig.core.reference_acceleration_source_ =
+    ReferenceAccelerationSource::Polynomial;
+  rig.core.reference_acceleration_valid_ = true;
+  return true;
 }
 
 GoalContext make_context(
@@ -1819,6 +1891,93 @@ TEST(JtacCoreAdmittanceTest, normal_candidate_uses_real_runtime_adapter)
   EXPECT_GT(max_correction, 0.0);
 }
 
+TEST(JtacCoreAdmittanceTest, ft_sequence_is_validated_before_uint64_conversion)
+{
+  RealAdmittanceCore rig;
+  ASSERT_TRUE(configure_running_admittance_core(rig));
+  FtSequenceCycleInputSource input_source;
+  const std::vector<double> commands_before = rig.core.command_positions_;
+
+  const auto expect_rejected = [&](double sequence, bool values_finite) {
+      input_source.sequence = sequence;
+      input_source.values_finite = values_finite;
+      ExecutionTrace trace;
+      admittance_controller::FaultDetail detail;
+      EXPECT_FALSE(
+        rig.core.prepare_normal_candidate(0.01, input_source, trace, detail));
+      EXPECT_EQ(detail.reason, StopReason::FtInputInvalid);
+      EXPECT_EQ(trace.reason, static_cast<int32_t>(StopReason::FtInputInvalid));
+      EXPECT_FALSE(trace.admittance_candidate_prepared);
+      EXPECT_FALSE(rig.core.admittance_candidate_prepared_);
+      // 拒绝发生在转换与导纳准备之前：滤波/积分候选没有推进。
+      EXPECT_EQ(rig.counter->prepares, 0);
+      EXPECT_EQ(rig.counter->commits, 0);
+      EXPECT_EQ(rig.core.command_positions_, commands_before);
+    };
+
+  // 有限但超出 uint64 可表示范围。
+  expect_rejected(1e30, true);
+  // 宿主保留陈旧的 values_finite=true：仍按实际数值拒绝。
+  expect_rejected(std::numeric_limits<double>::infinity(), true);
+  expect_rejected(-std::numeric_limits<double>::infinity(), true);
+  expect_rejected(std::numeric_limits<double>::quiet_NaN(), true);
+  // 恰好 2^64：double(UINT64_MAX) 也舍入到该值，必须拒绝。
+  expect_rejected(18446744073709551616.0, true);
+
+  // 最大可安全表示的 double（2^64 - 2048）可转换并进入正常候选路径。
+  input_source.sequence = std::nextafter(18446744073709551616.0, 0.0);
+  input_source.values_finite = true;
+  ExecutionTrace trace;
+  admittance_controller::FaultDetail detail;
+  ASSERT_TRUE(
+    rig.core.prepare_normal_candidate(0.01, input_source, trace, detail));
+  EXPECT_EQ(rig.core.ft_sequence_number_, UINT64_C(18446744073709549568));
+  EXPECT_EQ(rig.counter->prepares, 1);
+}
+
+TEST(JtacCoreAdmittanceTest, raw_wrench_validity_is_enforced_before_admittance)
+{
+  RealAdmittanceCore rig;
+  ASSERT_TRUE(configure_running_admittance_core(rig));
+  InjectWrenchCycleInputSource input_source;
+  admittance_controller::FaultDetail detail;
+  ExecutionTrace trace;
+
+  // 读取成功、六维值有限，但宿主声明 raw_valid=false。
+  input_source.raw_valid = false;
+  EXPECT_FALSE(
+    rig.core.prepare_normal_candidate(0.01, input_source, trace, detail));
+  EXPECT_EQ(detail.reason, StopReason::InvalidInput);
+  EXPECT_EQ(detail.status, admittance_controller::CheckStatus::InputError);
+  EXPECT_EQ(detail.component, -1);
+  EXPECT_EQ(trace.reason, static_cast<int32_t>(StopReason::InvalidInput));
+  EXPECT_FALSE(trace.admittance_candidate_prepared);
+  EXPECT_EQ(rig.counter->prepares, 0);
+  EXPECT_EQ(rig.counter->commits, 0);
+
+  // 宿主声称有效但分量非有限：同样在导纳准备之前拒绝并记录分量。
+  input_source.raw_valid = true;
+  input_source.raw[2] = std::numeric_limits<double>::infinity();
+  trace = ExecutionTrace{};
+  detail = admittance_controller::FaultDetail{};
+  EXPECT_FALSE(
+    rig.core.prepare_normal_candidate(0.01, input_source, trace, detail));
+  EXPECT_EQ(detail.reason, StopReason::InvalidInput);
+  EXPECT_EQ(detail.component, 2);
+  EXPECT_TRUE(std::isinf(detail.value));
+  EXPECT_FALSE(trace.admittance_candidate_prepared);
+  EXPECT_EQ(rig.counter->prepares, 0);
+
+  // 有效视图仍按原路径准备候选。
+  input_source.raw = {10.0, 0.0, 0.0, 0.0, 0.0, 0.0};
+  trace = ExecutionTrace{};
+  detail = admittance_controller::FaultDetail{};
+  ASSERT_TRUE(
+    rig.core.prepare_normal_candidate(0.01, input_source, trace, detail));
+  EXPECT_TRUE(trace.admittance_candidate_prepared);
+  EXPECT_EQ(rig.counter->prepares, 1);
+}
+
 TEST(JtacCoreAdmittanceTest, endpoint_candidate_holds_tau_and_uses_admittance)
 {
   jtac_test::SimpleKinematics kinematics;
@@ -2958,6 +3117,75 @@ TEST(JtacCoreFullLoopTest, fault_then_recovery_reaches_success)
   EXPECT_EQ(
     runner.core().state_machine_.state(),
     admittance_controller::ExecutionState::Hold);
+}
+
+TEST(JtacCoreFullLoopTest, invalid_raw_wrench_rejects_candidate_and_stops)
+{
+  jtac_test::PureCoreGoalOptions options;
+  options.joint_count = 6;
+  options.enable_admittance = true;
+  // 读取成功、六维值有限，但宿主声明该原始力视图无效。
+  options.wrench_raw_valid = false;
+  jtac_test::PureCoreGoalRunner runner(options);
+  ASSERT_TRUE(runner.setup()) << runner.setup_error();
+
+  ASSERT_EQ(runner.step(), CycleStatus::Ok);
+  ASSERT_FALSE(runner.records().empty());
+  const auto & first = runner.records().front();
+  // 候选被拒绝后按既有规则在同一周期写入停止命令，而不是正常候选。
+  EXPECT_EQ(first.source, static_cast<uint8_t>(OutputSource::Stopping));
+  EXPECT_TRUE(first.write_attempted);
+  EXPECT_FALSE(first.committed);
+  EXPECT_EQ(first.trace_reason, static_cast<int>(StopReason::InvalidInput));
+
+  int cycles = 1;
+  while (!runner.finished() && cycles < static_cast<int>(options.max_cycles))
+  {
+    ASSERT_EQ(runner.step(), CycleStatus::Ok);
+    ++cycles;
+  }
+  ASSERT_TRUE(runner.finished());
+  const auto result = runner.result();
+  EXPECT_EQ(result.outcome, GoalOutcome::Aborted);
+  EXPECT_EQ(result.reason, StopReason::InvalidInput);
+  // 导纳准备与提交都没有发生：无效力数据未进入滤波/积分。
+  EXPECT_EQ(result.admittance_prepares, 0);
+  EXPECT_EQ(result.admittance_commits, 0);
+  EXPECT_GT(result.sink_calls, 0);
+}
+
+TEST(JtacCoreFullLoopTest, out_of_range_ft_sequence_rejects_candidate_and_stops)
+{
+  jtac_test::PureCoreGoalOptions options;
+  options.joint_count = 6;
+  options.enable_admittance = true;
+  // 有限但超出 uint64 可表示范围；宿主仍声明 values_finite=true。
+  options.ft_sequence = 1e30;
+  options.ft_values_finite = true;
+  jtac_test::PureCoreGoalRunner runner(options);
+  ASSERT_TRUE(runner.setup()) << runner.setup_error();
+
+  ASSERT_EQ(runner.step(), CycleStatus::Ok);
+  ASSERT_FALSE(runner.records().empty());
+  const auto & first = runner.records().front();
+  EXPECT_EQ(first.source, static_cast<uint8_t>(OutputSource::Stopping));
+  EXPECT_TRUE(first.write_attempted);
+  EXPECT_FALSE(first.committed);
+  EXPECT_EQ(first.trace_reason, static_cast<int>(StopReason::FtInputInvalid));
+
+  int cycles = 1;
+  while (!runner.finished() && cycles < static_cast<int>(options.max_cycles))
+  {
+    ASSERT_EQ(runner.step(), CycleStatus::Ok);
+    ++cycles;
+  }
+  ASSERT_TRUE(runner.finished());
+  const auto result = runner.result();
+  EXPECT_EQ(result.outcome, GoalOutcome::Aborted);
+  EXPECT_EQ(result.reason, StopReason::FtInputInvalid);
+  EXPECT_EQ(result.admittance_prepares, 0);
+  EXPECT_EQ(result.admittance_commits, 0);
+  EXPECT_GT(result.sink_calls, 0);
 }
 
 TEST(JtacCoreFullLoopTest, two_instances_interleave_without_shared_state)

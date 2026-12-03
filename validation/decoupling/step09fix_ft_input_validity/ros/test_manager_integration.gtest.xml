@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites tests="1" failures="0" disabled="0" errors="0" time="0.19" timestamp="2026-12-03T09:37:04" name="AllTests">
+  <testsuite name="TestManagerIntegration" tests="1" failures="0" disabled="0" errors="0" time="0.19" timestamp="2026-12-03T09:37:04">
+    <testcase name="stop_continues_across_control_updates" status="run" result="completed" time="0.19" timestamp="2026-12-03T09:37:04" classname="admittance_controller.TestManagerIntegration" />
+  </testsuite>
+</testsuites>

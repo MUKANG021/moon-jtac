@@ -51,6 +51,12 @@ struct PureCoreGoalOptions
   size_t cancel_cycle = std::numeric_limits<size_t>::max();
   /// 在第 N 个周期注入采样失败；SIZE_MAX 表示不注入。
   size_t fail_sampling_cycle = std::numeric_limits<size_t>::max();
+  /// 宿主 FT 视图：读取成功但 raw_valid=false 时六维值仍有限，用于验证
+  /// 核心不能只依赖读取成功或数值有限性。
+  bool wrench_raw_valid = true;
+  /// 宿主 FT 元数据标志与实际序列号，用于注入有限但超范围/非有限的序列号。
+  bool ft_values_finite = true;
+  double ft_sequence = 1.0;
   size_t max_cycles = 600;
 };
 
@@ -181,17 +187,17 @@ public:
     view.sequence_present = true;
     view.valid = 1.0;
     view.age_seconds = 0.0;
-    view.sequence = 1.0;
-    view.values_finite = true;
+    view.sequence = sequence;
+    view.values_finite = values_finite;
     return true;
   }
   bool read_wrench(moon_jtac_controller::WrenchView & view) override
   {
     view = moon_jtac_controller::WrenchView{};
     view.raw = {10.0, 0.0, 0.0, 0.0, 0.0, 0.0};
-    view.raw_valid = true;
+    view.raw_valid = raw_valid;
     view.compensated = view.raw;
-    view.compensated_valid = true;
+    view.compensated_valid = raw_valid;
     return true;
   }
   bool read_transform(
@@ -199,6 +205,10 @@ public:
   {
     return false;
   }
+
+  double sequence = 1.0;
+  bool values_finite = true;
+  bool raw_valid = true;
 };
 
 inline moon_jtac_controller::JtacConfiguration make_harness_configuration(
@@ -316,6 +326,9 @@ public:
 
   bool setup()
   {
+    input_source_.sequence = options_.ft_sequence;
+    input_source_.values_finite = options_.ft_values_finite;
+    input_source_.raw_valid = options_.wrench_raw_valid;
     std::string configuration_error;
     const auto configuration = make_harness_configuration(
       options_.joint_count, options_.enable_admittance, true,

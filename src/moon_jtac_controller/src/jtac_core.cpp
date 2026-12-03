@@ -168,6 +168,22 @@ void assign_stop_generator_failure(
       break;
   }
 }
+
+bool ft_sequence_representable(double sequence, uint64_t & sequence_number)
+{
+  // 转换前检查实际有限性和可表示范围，不能只信任宿主的 values_finite 标志。
+  // 上界必须是严格小于 2^64：double(UINT64_MAX) 会舍入成 2^64，把它当作
+  // 含等号的上界仍会让 static_cast<uint64_t>(2^64) 触发未定义行为。
+  constexpr double kExclusiveUpper = 18446744073709551616.0;  // 2^64
+  if (
+    !std::isfinite(sequence) || sequence < 0.0 ||
+    sequence >= kExclusiveUpper)
+  {
+    return false;
+  }
+  sequence_number = static_cast<uint64_t>(sequence);
+  return true;
+}
 }  // namespace
 
 void JtacCore::set_admittance_input(std::unique_ptr<AdmittanceInput> input)
@@ -1205,9 +1221,20 @@ bool JtacCore::prepare_normal_candidate(
       FreshnessEvidence::Hardware : FreshnessEvidence::Unknown;
     sample.has_sequence =
       metadata.sequence_present && metadata.values_finite;
-    if (sample.has_sequence && metadata.sequence >= 0.0)
+    if (sample.has_sequence)
     {
-      sample.sequence_number = static_cast<uint64_t>(metadata.sequence);
+      uint64_t sequence_number = 0;
+      if (ft_sequence_representable(metadata.sequence, sequence_number))
+      {
+        sample.sequence_number = sequence_number;
+      }
+      else
+      {
+        // 非有限值或超出 uint64 范围：不能先做转换。按“数值不可用”交给
+        // ingest_ft_freshness 的既有拒绝分支，诊断与数值非有限时一致。
+        sample.has_sequence = false;
+        sample.values_finite = false;
+      }
     }
     if (!ingest_ft_freshness(sample, detail))
     {
@@ -1243,6 +1270,37 @@ bool JtacCore::prepare_normal_candidate(
     {
       detail.reason = admittance_controller::StopReason::InvalidInput;
       detail.status = admittance_controller::CheckStatus::InputError;
+      admittance_input_->discard_candidate();
+      return false;
+    }
+    // 读取成功不能证明数据可用：raw_valid 是宿主的独立有效性证据，六个
+    // 分量也必须实际有限。有限但 raw_valid=false 的视图可能是无效、陈旧或
+    // 占位数据，不能进入导纳计算。空 ft_sensor_name() 表示测试注入实现没有
+    // 硬件 FT，不读取六维力，这是保留的明确例外。
+    size_t invalid_component = 0;
+    bool wrench_valid = wrench.raw_valid;
+    for (size_t i = 0; wrench_valid && i < wrench.raw.size(); ++i)
+    {
+      if (!std::isfinite(wrench.raw[i]))
+      {
+        invalid_component = i;
+        wrench_valid = false;
+      }
+    }
+    if (!wrench_valid)
+    {
+      detail.reason = admittance_controller::StopReason::InvalidInput;
+      detail.status = admittance_controller::CheckStatus::InputError;
+      if (wrench.raw_valid)
+      {
+        detail.component = static_cast<int>(invalid_component);
+        detail.value = wrench.raw[invalid_component];
+      }
+      trace.check_joint = -1;
+      trace.check_component = detail.component;
+      trace.check_value = detail.value;
+      trace.check_limit = detail.limit;
+      trace.reason = static_cast<int32_t>(detail.reason);
       admittance_input_->discard_candidate();
       return false;
     }

@@ -1221,3 +1221,18 @@ wrapper: take_ready → receipt → ROS result → acknowledge(receipt) → core
   - 9.1 冻结了“零分配 + 报告 p50/p99/max/超周期”的口径，没有冻结数值延迟
     上限；本步在测量前固定保守上限（Release：核心 p99 ≤ 2 ms、max ≤ 20 ms；
     完整 ROS update p99 ≤ 5 ms、max ≤ 20 ms）并记录实际分布。
+
+### 13.19 FT 输入有效性与序列号范围（第十步前修复）
+
+- 原始六维力只在**读取成功、`raw_valid=true`、六个分量实际有限**同时满足
+  时进入导纳准备。读取成功不能替代宿主的 `raw_valid` 证据；有限值也不能
+  替代有效性。非有限分量记录 `component/value`，与 `raw_valid=false` 一样
+  按 `InvalidInput`/`InputError` 拒绝候选，不调用导纳 `prepare`/`commit`。
+  空 `ft_sensor_name()` 的测试注入实现不读取硬件六维力，保留原有例外。
+- FT 序列号先检查**实际有限性**并确认 `0 <= sequence < 2^64`，通过后才执行
+  `static_cast<uint64_t>`。不能信任宿主保留的 `values_finite` 标志，也不能
+  用 `double(UINT64_MAX)` 作为含等号上界：它舍入成 2^64，转换该值属于未定义
+  行为。超出可表示范围或非有限的值不转换，按 `FtInputInvalid`/`NotReady`
+  拒绝；最大可表示的 `2^64 - 2048` 仍可正常转换。
+- 两项校验都位于候选准备阶段，拒绝时轨迹时间与导纳积分不推进；调用方按
+  既有规则在同一周期写入停止命令并按停止闭环结案。

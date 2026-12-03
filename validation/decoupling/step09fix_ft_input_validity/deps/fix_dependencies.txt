@@ -1,0 +1,11 @@
+# 第十步前 FT 输入校验修复的依赖说明
+
+- 未新增生产依赖、CMake 目标或第三方库。
+- 新增测试复用 `jtac_test::CountingAdmittanceInput`、真实
+  `AdmittanceRuntimeAdapter` 与纯核心完整目标夹具，不引入 ROS 头文件或
+  节点。
+- 纯核心侧测试只通过 `CycleInputSource` 注入 FT 元数据/六维力视图，
+  不访问 ROS 传感器接口。
+- 地址/UB 检查使用独立 Debug 构建，仅做正确性验收，不与 Release 性能
+  数字混用。
+- 冻结基线 `baseline_20261202_1114/` 未覆盖、未修改。
