@@ -1,9 +1,11 @@
-<library path="admittance_controller">
+<library path="jtac_legacy_admittance_ros">
   <class name="admittance_controller/AdmittanceController"
          type="admittance_controller::AdmittanceController"
          base_class_type="controller_interface::ChainableControllerInterface">
     <description>
-      AdmittanceController ros2_control controller.
+      Legacy serial admittance controller, kept as an optional compatibility
+      target. Plugin name and C++ type are unchanged; the implementation is
+      loaded from libjtac_legacy_admittance_ros.so.
     </description>
   </class>
 </library>

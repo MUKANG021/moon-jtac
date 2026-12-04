@@ -6,12 +6,13 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "(GNU|Clang)")
 endif()
 
 set(THIS_PACKAGE_INCLUDE_DEPENDS
-  admittance_controller
+  angles
   control_msgs
   controller_interface
   generate_parameter_library
   geometry_msgs
   hardware_interface
+  kinematics_interface
   lifecycle_msgs
   pluginlib
   rclcpp
@@ -20,11 +21,22 @@ set(THIS_PACKAGE_INCLUDE_DEPENDS
   realtime_tools
   std_msgs
   std_srvs
+  tf2
   tf2_eigen
+  tf2_geometry_msgs
+  tf2_kdl
+  tf2_ros
+  TinyXML2
   trajectory_msgs
 )
 
+# 默认保留旧串联控制器，作为统一包内的可选兼容目标。关闭后 JTAC 仍必须
+# 可构建运行；共享的 ROS/KDL 适配和参数生成不属于该条件。
+option(JTAC_BUILD_LEGACY_PLUGIN
+  "Build the legacy serial admittance controller compatibility target" ON)
+
 find_package(ament_cmake REQUIRED)
+find_package(backward_ros REQUIRED)
 find_package(Eigen3 3.3 REQUIRED NO_MODULE)
 foreach(Dependency IN ITEMS ${THIS_PACKAGE_INCLUDE_DEPENDS})
   find_package(${Dependency} REQUIRED)
@@ -69,6 +81,65 @@ generate_parameter_library(moon_jtac_controller_parameters
   src/moon_jtac_controller_parameters.yaml
 )
 
+# 旧串联模式与 JTAC 导纳输入共用的参数生成库。YAML 顶层键保持
+# admittance_controller，因此参数前缀和 C++ namespace 不变；生成头位于
+# moon_jtac_controller/，旧 include 路径由转发头保留。
+generate_parameter_library(jtac_legacy_admittance_parameters
+  src/jtac_legacy_admittance_parameters.yaml
+)
+
+# 纯导纳数值核心：只依赖 Eigen，供纯测试、JTAC 和 legacy 目标共用。
+add_library(moon_jtac_admittance STATIC
+  src/admittance_core.cpp
+  src/wrench_processor.cpp
+)
+target_compile_features(moon_jtac_admittance PUBLIC cxx_std_17)
+set_target_properties(moon_jtac_admittance PROPERTIES POSITION_INDEPENDENT_CODE ON)
+target_include_directories(moon_jtac_admittance PUBLIC
+  $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/include>
+  $<INSTALL_INTERFACE:include/moon_jtac_controller>
+)
+target_link_libraries(moon_jtac_admittance PUBLIC Eigen3::Eigen)
+
+# 纯执行/停止模块：状态机、命令历史、制动、运动学契约与导纳运行时。
+add_library(moon_jtac_execution STATIC
+  src/stop_generator.cpp
+  src/execution_state_machine.cpp
+  src/command_history.cpp
+  src/kinematics_contract.cpp
+  src/admittance_runtime.cpp
+  src/brake_feasibility.cpp
+)
+target_compile_features(moon_jtac_execution PUBLIC cxx_std_17)
+set_target_properties(moon_jtac_execution PROPERTIES POSITION_INDEPENDENT_CODE ON)
+target_include_directories(moon_jtac_execution PUBLIC
+  $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/include>
+  $<INSTALL_INTERFACE:include/moon_jtac_controller>
+)
+target_link_libraries(moon_jtac_execution PUBLIC
+  moon_jtac_admittance
+  Eigen3::Eigen
+)
+
+# ROS/KDL 适配器：AdmittanceRule 与 JTAC 的导纳输入共享，不能只在可选
+# legacy 目标中存在。仅该源文件依赖 ROS/KDL；纯头仍保持 ROS-free。
+add_library(moon_jtac_admittance_ros STATIC
+  src/legacy/ros_kdl_kinematics_model.cpp
+)
+target_compile_features(moon_jtac_admittance_ros PUBLIC cxx_std_17)
+set_target_properties(moon_jtac_admittance_ros PROPERTIES POSITION_INDEPENDENT_CODE ON)
+target_include_directories(moon_jtac_admittance_ros PUBLIC
+  $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/include>
+  $<INSTALL_INTERFACE:include/moon_jtac_controller>
+)
+target_link_libraries(moon_jtac_admittance_ros PUBLIC
+  moon_jtac_admittance
+  moon_jtac_execution
+  Eigen3::Eigen
+)
+ament_target_dependencies(moon_jtac_admittance_ros PUBLIC
+  kinematics_interface pluginlib rclcpp)
+
 # 无 ROS 的轨迹子模块：校验、容差快照和采样只依赖标准库与纯执行故障类型。
 # 纯测试只链接本目标，不链接 joint_trajectory_controller 或 ROS 消息。
 add_library(moon_jtac_trajectory STATIC
@@ -84,7 +155,7 @@ target_include_directories(moon_jtac_trajectory PUBLIC
   $<INSTALL_INTERFACE:include/moon_jtac_controller>
 )
 target_link_libraries(moon_jtac_trajectory PUBLIC
-  admittance_controller::admittance_execution
+  moon_jtac_execution
   Eigen3::Eigen
 )
 
@@ -104,7 +175,7 @@ target_include_directories(moon_jtac_core_types PUBLIC
   $<INSTALL_INTERFACE:include/moon_jtac_controller>
 )
 target_link_libraries(moon_jtac_core_types PUBLIC
-  admittance_controller::admittance_execution
+  moon_jtac_execution
   Eigen3::Eigen
 )
 
@@ -146,20 +217,48 @@ target_link_libraries(moon_jtac_controller PUBLIC
   moon_jtac_trajectory
   moon_jtac_core_types
   moon_jtac_core
-  admittance_controller::admittance_execution
-  # 复用现有 AdmittanceRule 的运动学、力滤波与导纳公式。
-  admittance_controller::admittance_controller
+  moon_jtac_execution
+  moon_jtac_admittance_ros
+  jtac_legacy_admittance_parameters
 )
 ament_target_dependencies(moon_jtac_controller PUBLIC ${THIS_PACKAGE_INCLUDE_DEPENDS})
 
 pluginlib_export_plugin_description_file(
   controller_interface moon_jtac_controller.xml)
 
+# 可选 legacy 兼容插件。关闭后 JTAC 目标、共享参数生成库和 ROS/KDL 适配器
+# 仍保留；只有旧串联控制器库、其 XML 和旧模式测试消失。
+if(JTAC_BUILD_LEGACY_PLUGIN)
+  add_library(jtac_legacy_admittance_ros SHARED
+    src/legacy/admittance_controller.cpp
+  )
+  target_compile_features(jtac_legacy_admittance_ros PUBLIC cxx_std_17)
+  target_include_directories(jtac_legacy_admittance_ros PUBLIC
+    $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/include>
+    $<INSTALL_INTERFACE:include/moon_jtac_controller>
+  )
+  target_link_libraries(jtac_legacy_admittance_ros PUBLIC
+    moon_jtac_admittance
+    moon_jtac_execution
+    moon_jtac_admittance_ros
+    jtac_legacy_admittance_parameters
+    Eigen3::Eigen
+  )
+  ament_target_dependencies(jtac_legacy_admittance_ros PUBLIC
+    ${THIS_PACKAGE_INCLUDE_DEPENDS})
+  target_compile_definitions(jtac_legacy_admittance_ros PRIVATE
+    "ADMITTANCE_CONTROLLER_BUILDING_DLL")
+  pluginlib_export_plugin_description_file(
+    controller_interface jtac_legacy_admittance.xml)
+endif()
+
 if(BUILD_TESTING)
   find_package(ament_cmake_gmock REQUIRED)
   find_package(joint_trajectory_controller REQUIRED)
   find_package(controller_manager REQUIRED)
   find_package(controller_manager_msgs REQUIRED)
+  find_package(kinematics_interface_kdl REQUIRED)
+  find_package(ros2_control_test_assets REQUIRED)
   add_definitions(-DTEST_FILES_DIRECTORY="${CMAKE_CURRENT_SOURCE_DIR}/test")
 
   # 集成测试专用硬件：一阶位置/速度跟随，速度来自真实位置差分；
@@ -265,8 +364,6 @@ if(BUILD_TESTING)
   )
   target_link_libraries(test_moon_jtac_configuration_adapter
     moon_jtac_controller)
-  ament_target_dependencies(test_moon_jtac_configuration_adapter
-    admittance_controller)
 
   # ROS 侧对照：保留 JTC 插值参考、结果映射、外部变换缓冲，
   # 并验证 ROS Goal → 纯请求的转换不改变验证/容差结果。
@@ -310,13 +407,146 @@ if(BUILD_TESTING)
   if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
     target_compile_options(test_moon_jtac_controller PRIVATE -Wno-mismatched-new-delete)
   endif()
+
+  # ---------- 迁移过来的纯导纳/执行测试 ----------
+  ament_add_gmock(test_admittance_core
+    test/test_admittance_core.cpp)
+  target_link_libraries(test_admittance_core
+    moon_jtac_admittance
+    Eigen3::Eigen)
+
+  ament_add_gmock(test_admittance_equivalence
+    test/test_admittance_equivalence.cpp)
+  target_link_libraries(test_admittance_equivalence
+    moon_jtac_admittance
+    Eigen3::Eigen)
+
+  ament_add_gmock(test_admittance_runtime
+    test/test_admittance_runtime.cpp)
+  target_link_libraries(test_admittance_runtime
+    moon_jtac_execution
+    Eigen3::Eigen)
+
+  ament_add_gmock(test_stop_generator
+    test/test_stop_generator.cpp)
+  target_link_libraries(test_stop_generator moon_jtac_execution)
+  if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+    target_compile_options(test_stop_generator PRIVATE -Wno-mismatched-new-delete)
+  endif()
+
+  ament_add_gmock(test_execution_state_machine
+    test/test_execution_state_machine.cpp)
+  target_link_libraries(test_execution_state_machine moon_jtac_execution)
+
+  ament_add_gmock(test_execution_common
+    test/test_execution_common.cpp)
+  target_link_libraries(test_execution_common moon_jtac_execution)
+
+  # 共享 ROS/KDL 适配器测试：不依赖可选 legacy 插件库。
+  ament_add_gmock(test_kinematics_adapter
+    test/test_kinematics_adapter.cpp)
+  target_link_libraries(test_kinematics_adapter
+    moon_jtac_admittance_ros
+    Eigen3::Eigen)
+  ament_target_dependencies(test_kinematics_adapter rclcpp)
+
+  ament_add_gmock(test_kinematics_contract
+    test/test_kinematics_contract.cpp)
+  target_link_libraries(test_kinematics_contract
+    moon_jtac_admittance_ros
+    moon_jtac_execution
+    Eigen3::Eigen)
+  ament_target_dependencies(test_kinematics_contract rclcpp)
+
+  ament_add_gmock(test_admittance_runtime_ros
+    test/test_admittance_runtime_ros.cpp)
+  target_link_libraries(test_admittance_runtime_ros
+    moon_jtac_admittance_ros
+    moon_jtac_execution
+    Eigen3::Eigen)
+  ament_target_dependencies(test_admittance_runtime_ros rclcpp)
+
+  # ---------- 可选 legacy 串联控制器测试 ----------
+  if(JTAC_BUILD_LEGACY_PLUGIN)
+    add_rostest_with_parameters_gmock(test_load_admittance_controller
+      test/test_load_admittance_controller.cpp
+      ${CMAKE_CURRENT_SOURCE_DIR}/test/test_params.yaml
+    )
+    ament_target_dependencies(test_load_admittance_controller
+      controller_manager
+      hardware_interface
+      ros2_control_test_assets
+    )
+
+    # 集成测试用标准 FTS 接口名插件（semantic_components 期望 force.x/torque.x）。
+    add_library(test_standard_fts_sensor SHARED test/test_standard_fts_sensor.cpp)
+    ament_target_dependencies(test_standard_fts_sensor hardware_interface pluginlib)
+    pluginlib_export_plugin_description_file(
+      hardware_interface test/test_standard_fts_sensor.xml)
+    install(
+      TARGETS test_standard_fts_sensor
+      LIBRARY DESTINATION lib
+      ARCHIVE DESTINATION lib
+      RUNTIME DESTINATION bin
+    )
+
+    add_rostest_with_parameters_gmock(
+      test_legacy_admittance_manager_integration
+      test/test_legacy_admittance_manager_integration.cpp
+      ${CMAKE_CURRENT_SOURCE_DIR}/test/test_legacy_admittance_manager_integration_params.yaml
+    )
+    ament_target_dependencies(test_legacy_admittance_manager_integration
+      controller_manager
+      controller_manager_msgs
+      control_msgs
+      hardware_interface
+      rclcpp
+      ros2_control_test_assets
+      std_msgs
+      std_srvs
+      trajectory_msgs
+    )
+    set_tests_properties(
+      test_legacy_admittance_manager_integration PROPERTIES TIMEOUT 120)
+
+    add_rostest_with_parameters_gmock(test_admittance_controller
+      test/test_admittance_controller.cpp
+      ${CMAKE_CURRENT_SOURCE_DIR}/test/test_params.yaml
+    )
+    target_link_libraries(test_admittance_controller jtac_legacy_admittance_ros)
+    ament_target_dependencies(test_admittance_controller
+      control_msgs
+      controller_interface
+      hardware_interface
+      ros2_control_test_assets
+    )
+    set_tests_properties(test_admittance_controller PROPERTIES TIMEOUT 180)
+    if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+      target_compile_options(
+        test_admittance_controller PRIVATE -Wno-mismatched-new-delete)
+    endif()
+  endif()
 endif()
 
 install(
   DIRECTORY include/
   DESTINATION include/moon_jtac_controller
 )
-install(TARGETS moon_jtac_controller moon_jtac_trajectory moon_jtac_core_types moon_jtac_core moon_jtac_controller_parameters
+set(MOON_JTAC_EXPORT_TARGETS
+  moon_jtac_controller
+  moon_jtac_trajectory
+  moon_jtac_core_types
+  moon_jtac_core
+  moon_jtac_admittance
+  moon_jtac_execution
+  moon_jtac_admittance_ros
+  moon_jtac_controller_parameters
+  jtac_legacy_admittance_parameters
+)
+if(JTAC_BUILD_LEGACY_PLUGIN)
+  list(APPEND MOON_JTAC_EXPORT_TARGETS jtac_legacy_admittance_ros)
+endif()
+install(TARGETS ${MOON_JTAC_EXPORT_TARGETS}
   EXPORT export_moon_jtac_controller
   RUNTIME DESTINATION bin
   ARCHIVE DESTINATION lib

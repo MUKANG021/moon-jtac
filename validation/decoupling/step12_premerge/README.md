@@ -1,7 +1,8 @@
 # 第 12 步合并前：legacy 插件冲突与旧包逐项处置
 
-- 状态：**两项合并前检查已关闭**。第 12 步的合包实现尚未开始；本记录只
-  确定冲突处理方案、验收方法和旧包文件处置表。
+- 状态：**两项合并前检查已关闭**；第 12 步合包已按本记录实施，结果见
+  [step12_merge](../step12_merge/)。本记录保留当时的冲突分析、验收方法和
+  旧包文件处置表。
 - 提交：`2e65d468098a39c481ad6dda1c8cfd0ab714fce9`
   （`codex/jtac-core-decoupling`）。
 
@@ -157,11 +158,12 @@ python3 tools/check_legacy_disposition.py \
 
 ## 三、边界
 
-- 本记录不宣称已完成合包；`jtac_legacy_admittance_ros` 目标尚不存在，探针
-  的合包预期值将在第 12 步实现后执行。
-- 原 `admittance_controller` 包在第 12 步删除前仍是当前 ROS 构建的一部分。
+- 本记录写成时合包尚未实施；当时 `jtac_legacy_admittance_ros` 目标不存在。
+  合包和该目标已在第 12 步实施，探针的合包预期值在
+  [step12_merge](../step12_merge/) 中执行并通过。
+- 原 `admittance_controller` 包当时仍是 ROS 构建的一部分；第 12 步已删除。
 - 探针和检查脚本只用于 ROS 验收，不进入纯安装导出。
-- `--require-targets` 只有在第 12 步创建迁移路径后才会通过。
+- `--require-targets` 在迁移路径创建后已通过（见 `step12_merge`）。
 
 ## 四、产物
 

@@ -97,6 +97,10 @@ def main() -> int:
                 errors.append(
                     f"line {index} {path}: target does not exist: {target}")
 
+    if not args.tracked_list and not (root / args.source_root).exists():
+        frozen = args.table.parent / "legacy_tracked_files.txt"
+        if frozen.exists():
+            args.tracked_list = frozen
     if args.tracked_list:
         tracked = sorted(
             line.strip()

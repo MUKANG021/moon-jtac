@@ -1,0 +1,492 @@
+Starting >>> moon_jtac_controller
+-- The CXX compiler identification is GNU 11.4.0
+-- Detecting CXX compiler ABI info
+-- Detecting CXX compiler ABI info - done
+-- Check for working CXX compiler: /usr/bin/c++ - skipped
+-- Detecting CXX compile features
+-- Detecting CXX compile features - done
+-- Found ament_cmake: 1.3.15 (/opt/ros/humble/share/ament_cmake/cmake)
+-- Found Python3: /usr/bin/python3 (found version "3.10.12") found components: Interpreter 
+-- Found angles: 1.15.0 (/opt/ros/humble/share/angles/cmake)
+-- Found control_msgs: 4.9.0 (/opt/ros/humble/share/control_msgs/cmake)
+-- Found rosidl_generator_c: 3.1.10 (/opt/ros/humble/share/rosidl_generator_c/cmake)
+-- Found rosidl_adapter: 3.1.10 (/opt/ros/humble/share/rosidl_adapter/cmake)
+-- Found rosidl_generator_cpp: 3.1.10 (/opt/ros/humble/share/rosidl_generator_cpp/cmake)
+-- Using all available rosidl_typesupport_c: rosidl_typesupport_fastrtps_c;rosidl_typesupport_introspection_c
+-- Using all available rosidl_typesupport_cpp: rosidl_typesupport_fastrtps_cpp;rosidl_typesupport_introspection_cpp
+-- Found controller_interface: 2.54.4 (/opt/ros/humble/share/controller_interface/cmake)
+-- Found rmw_implementation_cmake: 6.1.4 (/opt/ros/humble/share/rmw_implementation_cmake/cmake)
+-- Found rmw_fastrtps_cpp: 6.2.11 (/opt/ros/humble/share/rmw_fastrtps_cpp/cmake)
+-- Found TinyXML2 via Config file: TinyXML2_DIR-NOTFOUND
+-- Found OpenSSL: /usr/lib/x86_64-linux-gnu/libcrypto.so (found version "3.0.2")  
+-- Found TinyXML2 via Config file: TinyXML2_DIR-NOTFOUND
+-- Found FastRTPS: /opt/ros/humble/include  
+-- Found TinyXML2 via Config file: TinyXML2_DIR-NOTFOUND
+-- Found TinyXML2 via Config file: TinyXML2_DIR-NOTFOUND
+-- Using RMW implementation 'rmw_fastrtps_cpp' as default
+-- Looking for C++ include pthread.h
+-- Looking for C++ include pthread.h - found
+-- Performing Test CMAKE_HAVE_LIBC_PTHREAD
+-- Performing Test CMAKE_HAVE_LIBC_PTHREAD - Success
+-- Found Threads: TRUE  
+-- Found generate_parameter_library: 0.7.7 (/opt/ros/humble/share/generate_parameter_library/cmake)
+-- Found tcb_span: 1.3.2 (/opt/ros/humble/share/tcb_span/cmake)
+-- Found parameter_traits: 0.7.7 (/opt/ros/humble/share/parameter_traits/cmake)
+-- Found kinematics_interface: 0.4.3 (/opt/ros/humble/share/kinematics_interface/cmake)
+-- Found rclcpp_action: 16.0.23 (/opt/ros/humble/share/rclcpp_action/cmake)
+-- Found realtime_tools: 2.15.1 (/opt/ros/humble/share/realtime_tools/cmake)
+-- Found std_srvs: 4.9.2 (/opt/ros/humble/share/std_srvs/cmake)
+-- Found tf2: 0.25.24 (/opt/ros/humble/share/tf2/cmake)
+-- Found tf2_eigen: 0.25.24 (/opt/ros/humble/share/tf2_eigen/cmake)
+-- Found tf2_geometry_msgs: 0.25.24 (/opt/ros/humble/share/tf2_geometry_msgs/cmake)
+-- Found eigen3_cmake_module: 0.1.1 (/opt/ros/humble/share/eigen3_cmake_module/cmake)
+-- Found Eigen3: TRUE (found version "3.4.0") 
+-- Ensuring Eigen3 include directory is part of orocos-kdl CMake target
+-- Found tf2_kdl: 0.25.24 (/opt/ros/humble/share/tf2_kdl/cmake)
+-- Found TinyXML2 via Config file: TinyXML2_DIR-NOTFOUND
+-- moon_jtac_controller code version: cbed5bca8367[-codex/jtac-core-decoupling]+dirty
+-- Found ament_cmake_gmock: 1.3.15 (/opt/ros/humble/share/ament_cmake_gmock/cmake)
+-- Found joint_trajectory_controller: 2.54.1 (/opt/ros/humble/share/joint_trajectory_controller/cmake)
+-- Found controller_manager: 2.54.4 (/opt/ros/humble/share/controller_manager/cmake)
+-- Found kinematics_interface_kdl: 0.4.3 (/opt/ros/humble/share/kinematics_interface_kdl/cmake)
+-- Found ros2_control_test_assets: 2.54.4 (/opt/ros/humble/share/ros2_control_test_assets/cmake)
+-- Found gmock sources under '/opt/ros/humble/src/gmock_vendor': C++ tests using 'Google Mock' will be built
+-- The C compiler identification is GNU 11.4.0
+-- Detecting C compiler ABI info
+-- Detecting C compiler ABI info - done
+-- Check for working C compiler: /usr/bin/cc - skipped
+-- Detecting C compile features
+-- Detecting C compile features - done
+-- Found ament_cmake_gtest: 1.3.15 (/opt/ros/humble/share/ament_cmake_gtest/cmake)
+-- Found gtest sources under '/opt/ros/humble/src/gtest_vendor': C++ tests using 'Google Test' will be built
+-- Found gmock sources under '/opt/ros/humble/src/gmock_vendor': C++ tests using 'Google Mock' will be built
+-- Found ament_cmake_gtest: 1.3.15 (/opt/ros/humble/share/ament_cmake_gtest/cmake)
+-- Found gtest sources under '/opt/ros/humble/src/gtest_vendor': C++ tests using 'Google Test' will be built
+-- Found gmock sources under '/opt/ros/humble/src/gmock_vendor': C++ tests using 'Google Mock' will be built
+-- Found ament_cmake_gtest: 1.3.15 (/opt/ros/humble/share/ament_cmake_gtest/cmake)
+-- Found gtest sources under '/opt/ros/humble/src/gtest_vendor': C++ tests using 'Google Test' will be built
+-- Configuring done
+-- Generating done
+-- Build files have been written to: /work/build_legacy_off/moon_jtac_controller
+[  1%] Running `/opt/ros/humble/bin/generate_parameter_library_cpp /work/build_legacy_off/moon_jtac_controller/include/moon_jtac_controller/jtac_legacy_admittance_parameters.hpp /src/src/moon_jtac_controller/src/jtac_legacy_admittance_parameters.yaml `
+[  3%] Running `/opt/ros/humble/bin/generate_parameter_library_cpp /work/build_legacy_off/moon_jtac_controller/include/moon_jtac_controller/moon_jtac_controller_parameters.hpp /src/src/moon_jtac_controller/src/moon_jtac_controller_parameters.yaml `
+[  3%] Building CXX object CMakeFiles/jtac_test_hardware_state.dir/test/jtac_test_hardware_state.cpp.o
+[  4%] Building CXX object gmock/CMakeFiles/gmock.dir/opt/ros/humble/src/gtest_vendor/src/gtest-all.cc.o
+[  5%] Building CXX object CMakeFiles/moon_jtac_admittance.dir/src/wrench_processor.cpp.o
+[  6%] Building CXX object CMakeFiles/moon_jtac_admittance.dir/src/admittance_core.cpp.o
+[  8%] Building CXX object gmock/CMakeFiles/gmock.dir/src/gmock-all.cc.o
+[  9%] Building CXX object gmock/CMakeFiles/gmock_main.dir/src/gmock_main.cc.o
+[ 10%] Linking CXX shared library libjtac_test_hardware_state.so
+[ 10%] Built target jtac_test_hardware_state
+[ 11%] Building CXX object CMakeFiles/jtac_test_hardware.dir/test/jtac_sim_hardware.cpp.o
+[ 12%] Linking CXX static library libgmock_main.a
+[ 12%] Built target gmock_main
+[ 13%] Creating deprecated header file /work/build_legacy_off/moon_jtac_controller/include/moon_jtac_controller_parameters.hpp
+[ 13%] Built target moon_jtac_controller_parameters
+[ 14%] Creating deprecated header file /work/build_legacy_off/moon_jtac_controller/include/jtac_legacy_admittance_parameters.hpp
+[ 14%] Built target jtac_legacy_admittance_parameters
+[ 16%] Linking CXX shared library libjtac_test_hardware.so
+[ 16%] Built target jtac_test_hardware
+[ 17%] Linking CXX static library libmoon_jtac_admittance.a
+[ 17%] Built target moon_jtac_admittance
+[ 18%] Building CXX object CMakeFiles/moon_jtac_execution.dir/src/stop_generator.cpp.o
+[ 19%] Building CXX object CMakeFiles/moon_jtac_execution.dir/src/execution_state_machine.cpp.o
+[ 20%] Building CXX object CMakeFiles/moon_jtac_execution.dir/src/kinematics_contract.cpp.o
+[ 21%] Building CXX object CMakeFiles/moon_jtac_execution.dir/src/admittance_runtime.cpp.o
+[ 22%] Building CXX object CMakeFiles/moon_jtac_execution.dir/src/command_history.cpp.o
+[ 24%] Building CXX object CMakeFiles/moon_jtac_execution.dir/src/brake_feasibility.cpp.o
+[ 25%] Linking CXX static library libmoon_jtac_execution.a
+[ 25%] Built target moon_jtac_execution
+[ 28%] Building CXX object CMakeFiles/moon_jtac_core_types.dir/src/configuration_record.cpp.o
+[ 28%] Building CXX object CMakeFiles/moon_jtac_core_types.dir/src/cycle_clock.cpp.o
+[ 29%] Building CXX object CMakeFiles/moon_jtac_core_types.dir/src/goal_ledger.cpp.o
+[ 31%] Building CXX object CMakeFiles/moon_jtac_core_types.dir/src/jtac_configuration.cpp.o
+[ 32%] Building CXX object CMakeFiles/moon_jtac_core_types.dir/src/parameter_snapshot.cpp.o
+[ 33%] Building CXX object CMakeFiles/moon_jtac_trajectory.dir/src/trajectory_sampler.cpp.o
+[ 28%] Building CXX object CMakeFiles/moon_jtac_admittance_ros.dir/src/legacy/ros_kdl_kinematics_model.cpp.o
+[ 35%] Building CXX object CMakeFiles/moon_jtac_trajectory.dir/src/trajectory_validator.cpp.o
+[ 36%] Building CXX object CMakeFiles/moon_jtac_trajectory.dir/src/goal_management.cpp.o
+[ 36%] Building CXX object CMakeFiles/moon_jtac_core_types.dir/src/feedback_snapshot.cpp.o
+[ 37%] Building CXX object CMakeFiles/moon_jtac_trajectory.dir/src/trajectory_tolerances.cpp.o
+[ 39%] Linking CXX static library libgmock.a
+[ 39%] Built target gmock
+[ 41%] Building CXX object CMakeFiles/test_admittance_equivalence.dir/test/test_admittance_equivalence.cpp.o
+[ 41%] Building CXX object CMakeFiles/test_admittance_core.dir/test/test_admittance_core.cpp.o
+[ 42%] Building CXX object CMakeFiles/test_admittance_runtime.dir/test/test_admittance_runtime.cpp.o
+[ 43%] Building CXX object CMakeFiles/test_jtac_manager_integration.dir/test/test_manager_integration.cpp.o
+[ 44%] Building CXX object CMakeFiles/test_jtac_admittance_integration.dir/test/test_manager_integration_admittance.cpp.o
+[ 45%] Building CXX object CMakeFiles/test_execution_common.dir/test/test_execution_common.cpp.o
+[ 47%] Building CXX object CMakeFiles/test_stop_generator.dir/test/test_stop_generator.cpp.o
+[ 48%] Building CXX object CMakeFiles/test_execution_state_machine.dir/test/test_execution_state_machine.cpp.o
+[ 49%] Linking CXX static library libmoon_jtac_trajectory.a
+[ 49%] Built target moon_jtac_trajectory
+[ 50%] Linking CXX static library libmoon_jtac_core_types.a
+[ 50%] Built target moon_jtac_core_types
+[ 54%] Building CXX object CMakeFiles/test_moon_jtac_trajectory_pure.dir/test/test_trajectory_pure.cpp.o
+[ 54%] Building CXX object CMakeFiles/moon_jtac_core.dir/src/admittance_runtime_adapter.cpp.o
+[ 54%] Building CXX object CMakeFiles/moon_jtac_core.dir/src/jtac_core.cpp.o
+[ 55%] Building CXX object CMakeFiles/test_moon_jtac_configuration_pure.dir/test/test_configuration_pure.cpp.o
+[ 56%] Building CXX object CMakeFiles/test_moon_jtac_goal_pure.dir/test/test_goal_management_pure.cpp.o
+[ 57%] Linking CXX executable test_execution_state_machine
+[ 57%] Built target test_execution_state_machine
+/src/src/moon_jtac_controller/src/jtac_core.cpp: In member function ‘moon_jtac_controller::CoreOperationResult moon_jtac_controller::JtacCore::configure(const moon_jtac_controller::JtacConfiguration&)’:
+/src/src/moon_jtac_controller/src/jtac_core.cpp:250:16: warning: unused variable ‘joint_count’ [-Wunused-variable]
+  250 |   const size_t joint_count = configuration.joints.size();
+      |                ^~~~~~~~~~~
+[ 58%] Linking CXX executable test_execution_common
+[ 58%] Built target test_execution_common
+[ 59%] Linking CXX executable test_stop_generator
+[ 59%] Built target test_stop_generator
+[ 60%] Linking CXX static library libmoon_jtac_core.a
+[ 60%] Built target moon_jtac_core
+[ 62%] Building CXX object CMakeFiles/test_moon_jtac_admittance_runtime_adapter.dir/test/test_admittance_runtime_adapter.cpp.o
+[ 63%] Building CXX object CMakeFiles/test_moon_jtac_core_pure.dir/test/test_jtac_core_pure.cpp.o
+[ 64%] Linking CXX static library libmoon_jtac_admittance_ros.a
+[ 64%] Built target moon_jtac_admittance_ros
+[ 71%] Building CXX object CMakeFiles/moon_jtac_controller.dir/src/admittance_input.cpp.o
+[ 71%] Building CXX object CMakeFiles/test_admittance_runtime_ros.dir/test/test_admittance_runtime_ros.cpp.o
+[ 71%] Building CXX object CMakeFiles/test_kinematics_adapter.dir/test/test_kinematics_adapter.cpp.o
+[ 71%] Building CXX object CMakeFiles/moon_jtac_controller.dir/src/external_transform_buffer.cpp.o
+[ 71%] Building CXX object CMakeFiles/test_kinematics_contract.dir/test/test_kinematics_contract.cpp.o
+[ 71%] Building CXX object CMakeFiles/moon_jtac_controller.dir/src/moon_jtac_controller.cpp.o
+[ 72%] Building CXX object CMakeFiles/moon_jtac_controller.dir/src/configuration_adapter_ros.cpp.o
+[ 73%] Building CXX object CMakeFiles/moon_jtac_controller.dir/src/ros_conversions.cpp.o
+[ 74%] Building CXX object CMakeFiles/moon_jtac_controller.dir/src/result_mapping.cpp.o
+[ 75%] Linking CXX executable test_moon_jtac_goal_pure
+[ 75%] Built target test_moon_jtac_goal_pure
+In file included from /src/src/moon_jtac_controller/test/test_jtac_core_pure.cpp:33:
+/src/src/moon_jtac_controller/test/pure_core_goal_harness.hpp: In member function ‘moon_jtac_controller::CycleStatus jtac_test::PureCoreGoalRunner::step(bool)’:
+/src/src/moon_jtac_controller/test/pure_core_goal_harness.hpp:452:20: warning: conversion from ‘uint64_t’ {aka ‘long unsigned int’} to ‘double’ may change value [-Wconversion]
+  452 |       std::llround(cycle_index_ * options_.dt * 1e9));
+      |                    ^~~~~~~~~~~~
+[ 77%] Linking CXX executable test_admittance_core
+[ 77%] Built target test_admittance_core
+[ 78%] Linking CXX executable test_moon_jtac_configuration_pure
+[ 79%] Linking CXX executable test_admittance_runtime
+[ 79%] Built target test_admittance_runtime
+[ 79%] Built target test_moon_jtac_configuration_pure
+[ 80%] Linking CXX executable test_admittance_equivalence
+[ 81%] Linking CXX executable test_moon_jtac_admittance_runtime_adapter
+[ 81%] Built target test_admittance_equivalence
+[ 81%] Built target test_moon_jtac_admittance_runtime_adapter
+[ 82%] Linking CXX executable test_moon_jtac_trajectory_pure
+[ 82%] Built target test_moon_jtac_trajectory_pure
+/src/src/moon_jtac_controller/src/moon_jtac_controller.cpp:96:6: warning: ‘bool moon_jtac_controller::{anonymous}::all_finite(const std::vector<double>&)’ defined but not used [-Wunused-function]
+   96 | bool all_finite(const std::vector<double> & values)
+      |      ^~~~~~~~~~
+[ 83%] Linking CXX executable test_admittance_runtime_ros
+In function ‘void operator delete(void*, std::size_t)’,
+    inlined from ‘void __gnu_cxx::new_allocator<_Tp>::deallocate(_Tp*, __gnu_cxx::new_allocator<_Tp>::size_type) [with _Tp = double]’ at /usr/include/c++/11/ext/new_allocator.h:145:19,
+    inlined from ‘static void std::allocator_traits<std::allocator<_Tp1> >::deallocate(std::allocator_traits<std::allocator<_Tp1> >::allocator_type&, std::allocator_traits<std::allocator<_Tp1> >::pointer, std::allocator_traits<std::allocator<_Tp1> >::size_type) [with _Tp = double]’ at /usr/include/c++/11/bits/alloc_traits.h:496:23,
+    inlined from ‘void std::_Vector_base<_Tp, _Alloc>::_M_deallocate(std::_Vector_base<_Tp, _Alloc>::pointer, std::size_t) [with _Tp = double; _Alloc = std::allocator<double>]’ at /usr/include/c++/11/bits/stl_vector.h:354:19,
+    inlined from ‘std::_Vector_base<_Tp, _Alloc>::~_Vector_base() [with _Tp = double; _Alloc = std::allocator<double>]’ at /usr/include/c++/11/bits/stl_vector.h:335:15,
+    inlined from ‘std::vector<_Tp, _Alloc>::~vector() [with _Tp = double; _Alloc = std::allocator<double>]’ at /usr/include/c++/11/bits/stl_vector.h:683:7,
+    inlined from ‘bool moon_jtac_controller::{anonymous}::configure_running_admittance_core(moon_jtac_controller::{anonymous}::RealAdmittanceCore&)’ at /src/src/moon_jtac_controller/test/test_jtac_core_pure.cpp:365:37:
+/src/src/moon_jtac_controller/test/test_jtac_core_pure.cpp:65:12: warning: ‘void free(void*)’ called on pointer returned from a mismatched allocation function [-Wmismatched-new-delete]
+   65 |   std::free(pointer);
+      |   ~~~~~~~~~^~~~~~~~~
+In file included from /usr/include/x86_64-linux-gnu/c++/11/bits/c++allocator.h:33,
+                 from /usr/include/c++/11/bits/allocator.h:46,
+                 from /usr/include/c++/11/memory:64,
+                 from /opt/ros/humble/src/gtest_vendor/include/gtest/gtest.h:57,
+                 from /src/src/moon_jtac_controller/test/test_jtac_core_pure.cpp:18:
+/usr/include/c++/11/ext/new_allocator.h: In function ‘bool moon_jtac_controller::{anonymous}::configure_running_admittance_core(moon_jtac_controller::{anonymous}::RealAdmittanceCore&)’:
+/usr/include/c++/11/ext/new_allocator.h:127:48: note: returned from ‘void* operator new(std::size_t)’
+  127 |         return static_cast<_Tp*>(::operator new(__n * sizeof(_Tp)));
+      |                                  ~~~~~~~~~~~~~~^~~~~~~~~~~~~~~~~~~
+[ 83%] Built target test_admittance_runtime_ros
+[ 85%] Linking CXX executable test_kinematics_adapter
+[ 85%] Built target test_kinematics_adapter
+[ 86%] Linking CXX executable test_kinematics_contract
+[ 86%] Built target test_kinematics_contract
+[ 87%] Linking CXX executable test_jtac_manager_integration
+In function ‘void operator delete(void*, std::size_t)’,
+    inlined from ‘typename std::_MakeUniq<_Tp>::__single_object std::make_unique(_Args&& ...) [with _Tp = moon_jtac_controller::AdmittanceRuntimeAdapter; _Args = {admittance_controller::AdmittanceRuntimeParameters, jtac_test::SimpleKinematics&, const char (&)[3], const char (&)[3], const char (&)[5]}]’ at /usr/include/c++/11/bits/unique_ptr.h:962:30,
+    inlined from ‘virtual void moon_jtac_controller::{anonymous}::JtacCoreAdmittanceTest_normal_candidate_uses_real_runtime_adapter_Test::TestBody()’ at /src/src/moon_jtac_controller/test/test_jtac_core_pure.cpp:1859:71:
+/src/src/moon_jtac_controller/test/test_jtac_core_pure.cpp:65:12: warning: ‘void free(void*)’ called on pointer returned from a mismatched allocation function [-Wmismatched-new-delete]
+   65 |   std::free(pointer);
+      |   ~~~~~~~~~^~~~~~~~~
+In file included from /usr/include/c++/11/memory:76,
+                 from /opt/ros/humble/src/gtest_vendor/include/gtest/gtest.h:57,
+                 from /src/src/moon_jtac_controller/test/test_jtac_core_pure.cpp:18:
+/usr/include/c++/11/bits/unique_ptr.h: In member function ‘virtual void moon_jtac_controller::{anonymous}::JtacCoreAdmittanceTest_normal_candidate_uses_real_runtime_adapter_Test::TestBody()’:
+/usr/include/c++/11/bits/unique_ptr.h:962:30: note: returned from ‘void* operator new(std::size_t)’
+  962 |     { return unique_ptr<_Tp>(new _Tp(std::forward<_Args>(__args)...)); }
+      |                              ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+[ 87%] Built target test_jtac_manager_integration
+[ 88%] Linking CXX executable test_jtac_admittance_integration
+[ 88%] Built target test_jtac_admittance_integration
+In function ‘void operator delete(void*, std::size_t)’,
+    inlined from ‘typename std::_MakeUniq<_Tp>::__single_object std::make_unique(_Args&& ...) [with _Tp = jtac_test::SimpleKinematics; _Args = {}]’ at /usr/include/c++/11/bits/unique_ptr.h:962:30,
+    inlined from ‘bool jtac_test::PureCoreGoalRunner::setup()’ at /src/src/moon_jtac_controller/test/pure_core_goal_harness.hpp:365:55:
+/src/src/moon_jtac_controller/test/test_jtac_core_pure.cpp:65:12: warning: ‘void free(void*)’ called on pointer returned from a mismatched allocation function [-Wmismatched-new-delete]
+   65 |   std::free(pointer);
+      |   ~~~~~~~~~^~~~~~~~~
+In file included from /usr/include/c++/11/memory:76,
+                 from /opt/ros/humble/src/gtest_vendor/include/gtest/gtest.h:57,
+                 from /src/src/moon_jtac_controller/test/test_jtac_core_pure.cpp:18:
+/usr/include/c++/11/bits/unique_ptr.h: In member function ‘bool jtac_test::PureCoreGoalRunner::setup()’:
+/usr/include/c++/11/bits/unique_ptr.h:962:30: note: returned from ‘void* operator new(std::size_t)’
+  962 |     { return unique_ptr<_Tp>(new _Tp(std::forward<_Args>(__args)...)); }
+      |                              ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+In function ‘void operator delete(void*, std::size_t)’,
+    inlined from ‘typename std::_MakeUniq<_Tp>::__single_object std::make_unique(_Args&& ...) [with _Tp = moon_jtac_controller::AdmittanceRuntimeAdapter; _Args = {admittance_controller::AdmittanceRuntimeParameters&, jtac_test::SimpleKinematics&, const char (&)[8]}]’ at /usr/include/c++/11/bits/unique_ptr.h:962:30,
+    inlined from ‘bool jtac_test::PureCoreGoalRunner::setup()’ at /src/src/moon_jtac_controller/test/pure_core_goal_harness.hpp:369:82:
+/src/src/moon_jtac_controller/test/test_jtac_core_pure.cpp:65:12: warning: ‘void free(void*)’ called on pointer returned from a mismatched allocation function [-Wmismatched-new-delete]
+   65 |   std::free(pointer);
+      |   ~~~~~~~~~^~~~~~~~~
+In file included from /usr/include/c++/11/memory:76,
+                 from /opt/ros/humble/src/gtest_vendor/include/gtest/gtest.h:57,
+                 from /src/src/moon_jtac_controller/test/test_jtac_core_pure.cpp:18:
+/usr/include/c++/11/bits/unique_ptr.h: In member function ‘bool jtac_test::PureCoreGoalRunner::setup()’:
+/usr/include/c++/11/bits/unique_ptr.h:962:30: note: returned from ‘void* operator new(std::size_t)’
+  962 |     { return unique_ptr<_Tp>(new _Tp(std::forward<_Args>(__args)...)); }
+      |                              ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+In function ‘void operator delete(void*, std::size_t)’,
+    inlined from ‘typename std::_MakeUniq<_Tp>::__single_object std::make_unique(_Args&& ...) [with _Tp = moon_jtac_controller::AdmittanceRuntimeAdapter; _Args = {admittance_controller::AdmittanceRuntimeParameters, jtac_test::SimpleKinematics&, const char (&)[3], const char (&)[3], const char (&)[5]}]’ at /usr/include/c++/11/bits/unique_ptr.h:962:30,
+    inlined from ‘virtual void moon_jtac_controller::{anonymous}::JtacCoreAdmittanceTest_endpoint_candidate_holds_tau_and_uses_admittance_Test::TestBody()’ at /src/src/moon_jtac_controller/test/test_jtac_core_pure.cpp:1982:71:
+/src/src/moon_jtac_controller/test/test_jtac_core_pure.cpp:65:12: warning: ‘void free(void*)’ called on pointer returned from a mismatched allocation function [-Wmismatched-new-delete]
+   65 |   std::free(pointer);
+      |   ~~~~~~~~~^~~~~~~~~
+In file included from /usr/include/c++/11/memory:76,
+                 from /opt/ros/humble/src/gtest_vendor/include/gtest/gtest.h:57,
+                 from /src/src/moon_jtac_controller/test/test_jtac_core_pure.cpp:18:
+/usr/include/c++/11/bits/unique_ptr.h: In member function ‘virtual void moon_jtac_controller::{anonymous}::JtacCoreAdmittanceTest_endpoint_candidate_holds_tau_and_uses_admittance_Test::TestBody()’:
+/usr/include/c++/11/bits/unique_ptr.h:962:30: note: returned from ‘void* operator new(std::size_t)’
+  962 |     { return unique_ptr<_Tp>(new _Tp(std::forward<_Args>(__args)...)); }
+      |                              ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+[ 89%] Linking CXX executable test_moon_jtac_core_pure
+[ 89%] Built target test_moon_jtac_core_pure
+[ 90%] Linking CXX shared library libmoon_jtac_controller.so
+[ 90%] Built target moon_jtac_controller
+[ 91%] Building CXX object CMakeFiles/test_moon_jtac_configuration_adapter.dir/test/test_configuration_adapter.cpp.o
+[ 93%] Building CXX object CMakeFiles/test_moon_jtac_trajectory_ros.dir/test/test_trajectory_ros.cpp.o
+[ 94%] Building CXX object CMakeFiles/test_ros_conversions.dir/test/test_ros_conversions.cpp.o
+[ 95%] Building CXX object CMakeFiles/test_moon_jtac_controller.dir/test/test_moon_jtac_controller.cpp.o
+/src/src/moon_jtac_controller/test/test_configuration_adapter.cpp: In function ‘moon_jtac_controller::Params {anonymous}::make_jtac_params()’:
+/src/src/moon_jtac_controller/test/test_configuration_adapter.cpp:40:39: warning: converting to ‘rclcpp::Time’ from initializer list would use explicit constructor ‘rclcpp::Time::Time(int64_t, rcl_clock_type_t)’
+   40 |   moon_jtac_controller::Params params{};
+      |                                       ^
+/src/src/moon_jtac_controller/test/test_configuration_adapter.cpp:40:39: note: in C++11 and above a default constructor can be explicit
+/src/src/moon_jtac_controller/test/test_configuration_adapter.cpp: In function ‘admittance_controller::Params {anonymous}::make_admittance_params()’:
+/src/src/moon_jtac_controller/test/test_configuration_adapter.cpp:85:40: warning: converting to ‘rclcpp::Time’ from initializer list would use explicit constructor ‘rclcpp::Time::Time(int64_t, rcl_clock_type_t)’
+   85 |   admittance_controller::Params params{};
+      |                                        ^
+/src/src/moon_jtac_controller/test/test_configuration_adapter.cpp:85:40: note: in C++11 and above a default constructor can be explicit
+[ 96%] Linking CXX executable test_ros_conversions
+In file included from /src/src/moon_jtac_controller/test/test_moon_jtac_controller.cpp:41:
+/src/src/moon_jtac_controller/test/pure_core_goal_harness.hpp: In member function ‘moon_jtac_controller::CycleStatus jtac_test::PureCoreGoalRunner::step(bool)’:
+/src/src/moon_jtac_controller/test/pure_core_goal_harness.hpp:452:20: warning: conversion from ‘uint64_t’ {aka ‘long unsigned int’} to ‘double’ may change value [-Wconversion]
+  452 |       std::llround(cycle_index_ * options_.dt * 1e9));
+      |                    ^~~~~~~~~~~~
+[ 96%] Built target test_ros_conversions
+/src/src/moon_jtac_controller/test/test_trajectory_ros.cpp:89:19: warning: ‘moon_jtac_controller::TrajectoryRequest {anonymous}::pure_request_from_message(const JointTrajectory&)’ defined but not used [-Wunused-function]
+   89 | TrajectoryRequest pure_request_from_message(
+      |                   ^~~~~~~~~~~~~~~~~~~~~~~~~
+[ 97%] Linking CXX executable test_moon_jtac_configuration_adapter
+[ 97%] Built target test_moon_jtac_configuration_adapter
+[ 98%] Linking CXX executable test_moon_jtac_trajectory_ros
+[ 98%] Built target test_moon_jtac_trajectory_ros
+[100%] Linking CXX executable test_moon_jtac_controller
+[100%] Built target test_moon_jtac_controller
+-- Install configuration: "Release"
+-- Installing: /work/install_legacy_off/moon_jtac_controller/include/moon_jtac_controller
+-- Installing: /work/install_legacy_off/moon_jtac_controller/include/moon_jtac_controller/moon_jtac_controller_parameters.hpp
+-- Installing: /work/install_legacy_off/moon_jtac_controller/include/moon_jtac_controller/jtac_legacy_admittance_parameters.hpp
+-- Up-to-date: /work/install_legacy_off/moon_jtac_controller/include/moon_jtac_controller
+-- Up-to-date: /work/install_legacy_off/moon_jtac_controller/include/moon_jtac_controller/moon_jtac_controller_parameters.hpp
+-- Up-to-date: /work/install_legacy_off/moon_jtac_controller/include/moon_jtac_controller/jtac_legacy_admittance_parameters.hpp
+-- Installing: /work/install_legacy_off/moon_jtac_controller/share/moon_jtac_controller/moon_jtac_controller.xml
+-- Installing: /work/install_legacy_off/moon_jtac_controller/share/moon_jtac_controller/test/jtac_sim_hardware.xml
+-- Installing: /work/install_legacy_off/moon_jtac_controller/lib/libjtac_test_hardware.so
+-- Set runtime path of "/work/install_legacy_off/moon_jtac_controller/lib/libjtac_test_hardware.so" to ""
+-- Installing: /work/install_legacy_off/moon_jtac_controller/lib/libjtac_test_hardware_state.so
+-- Up-to-date: /work/install_legacy_off/moon_jtac_controller/include/moon_jtac_controller
+-- Installing: /work/install_legacy_off/moon_jtac_controller/include/moon_jtac_controller/moon_jtac_controller
+-- Installing: /work/install_legacy_off/moon_jtac_controller/include/moon_jtac_controller/moon_jtac_controller/configuration_record.hpp
+-- Installing: /work/install_legacy_off/moon_jtac_controller/include/moon_jtac_controller/moon_jtac_controller/external_transform_buffer.hpp
+-- Installing: /work/install_legacy_off/moon_jtac_controller/include/moon_jtac_controller/moon_jtac_controller/admittance_input.hpp
+-- Installing: /work/install_legacy_off/moon_jtac_controller/include/moon_jtac_controller/moon_jtac_controller/prepared_trajectory.hpp
+-- Installing: /work/install_legacy_off/moon_jtac_controller/include/moon_jtac_controller/moon_jtac_controller/goal_context.hpp
+-- Installing: /work/install_legacy_off/moon_jtac_controller/include/moon_jtac_controller/moon_jtac_controller/trajectory_sampler.hpp
+-- Installing: /work/install_legacy_off/moon_jtac_controller/include/moon_jtac_controller/moon_jtac_controller/admittance_input_ros.hpp
+-- Installing: /work/install_legacy_off/moon_jtac_controller/include/moon_jtac_controller/moon_jtac_controller/triple_buffer.hpp
+-- Installing: /work/install_legacy_off/moon_jtac_controller/include/moon_jtac_controller/moon_jtac_controller/goal_ledger.hpp
+-- Installing: /work/install_legacy_off/moon_jtac_controller/include/moon_jtac_controller/moon_jtac_controller/moon_jtac_controller.hpp
+-- Installing: /work/install_legacy_off/moon_jtac_controller/include/moon_jtac_controller/moon_jtac_controller/trajectory_polynomial.hpp
+-- Installing: /work/install_legacy_off/moon_jtac_controller/include/moon_jtac_controller/moon_jtac_controller/command_sink.hpp
+-- Installing: /work/install_legacy_off/moon_jtac_controller/include/moon_jtac_controller/moon_jtac_controller/goal_management.hpp
+-- Installing: /work/install_legacy_off/moon_jtac_controller/include/moon_jtac_controller/moon_jtac_controller/trajectory_tolerances.hpp
+-- Installing: /work/install_legacy_off/moon_jtac_controller/include/moon_jtac_controller/moon_jtac_controller/jtac_core.hpp
+-- Installing: /work/install_legacy_off/moon_jtac_controller/include/moon_jtac_controller/moon_jtac_controller/execution_trace.hpp
+-- Installing: /work/install_legacy_off/moon_jtac_controller/include/moon_jtac_controller/moon_jtac_controller/ros_conversions.hpp
+-- Installing: /work/install_legacy_off/moon_jtac_controller/include/moon_jtac_controller/moon_jtac_controller/types
+-- Installing: /work/install_legacy_off/moon_jtac_controller/include/moon_jtac_controller/moon_jtac_controller/types/cycle_clock.hpp
+-- Installing: /work/install_legacy_off/moon_jtac_controller/include/moon_jtac_controller/moon_jtac_controller/types/trajectory_request.hpp
+-- Installing: /work/install_legacy_off/moon_jtac_controller/include/moon_jtac_controller/moon_jtac_controller/types/cycle_interface.hpp
+-- Installing: /work/install_legacy_off/moon_jtac_controller/include/moon_jtac_controller/moon_jtac_controller/types/jtac_configuration.hpp
+-- Installing: /work/install_legacy_off/moon_jtac_controller/include/moon_jtac_controller/moon_jtac_controller/feedback_snapshot.hpp
+-- Installing: /work/install_legacy_off/moon_jtac_controller/include/moon_jtac_controller/moon_jtac_controller/trajectory_validator.hpp
+-- Installing: /work/install_legacy_off/moon_jtac_controller/include/moon_jtac_controller/moon_jtac_controller/configuration_adapter_ros.hpp
+-- Installing: /work/install_legacy_off/moon_jtac_controller/include/moon_jtac_controller/moon_jtac_controller/result_mapping.hpp
+-- Installing: /work/install_legacy_off/moon_jtac_controller/include/moon_jtac_controller/moon_jtac_controller/parameter_snapshot.hpp
+-- Installing: /work/install_legacy_off/moon_jtac_controller/include/moon_jtac_controller/moon_jtac_controller/admittance_runtime_adapter.hpp
+-- Installing: /work/install_legacy_off/moon_jtac_controller/include/moon_jtac_controller/admittance_controller
+-- Installing: /work/install_legacy_off/moon_jtac_controller/include/moon_jtac_controller/admittance_controller/visibility_control.h
+-- Installing: /work/install_legacy_off/moon_jtac_controller/include/moon_jtac_controller/admittance_controller/kinematics_adapter.hpp
+-- Installing: /work/install_legacy_off/moon_jtac_controller/include/moon_jtac_controller/admittance_controller/execution_common.hpp
+-- Installing: /work/install_legacy_off/moon_jtac_controller/include/moon_jtac_controller/admittance_controller/admittance_core.hpp
+-- Installing: /work/install_legacy_off/moon_jtac_controller/include/moon_jtac_controller/admittance_controller/fault_types.hpp
+-- Installing: /work/install_legacy_off/moon_jtac_controller/include/moon_jtac_controller/admittance_controller/joint_command_types.hpp
+-- Installing: /work/install_legacy_off/moon_jtac_controller/include/moon_jtac_controller/admittance_controller/stop_generator.hpp
+-- Installing: /work/install_legacy_off/moon_jtac_controller/include/moon_jtac_controller/admittance_controller/ros_kdl_kinematics_model.hpp
+-- Installing: /work/install_legacy_off/moon_jtac_controller/include/moon_jtac_controller/admittance_controller/admittance_rule_impl.hpp
+-- Installing: /work/install_legacy_off/moon_jtac_controller/include/moon_jtac_controller/admittance_controller/command_history_ros.hpp
+-- Installing: /work/install_legacy_off/moon_jtac_controller/include/moon_jtac_controller/admittance_controller/kinematics_contract.hpp
+-- Installing: /work/install_legacy_off/moon_jtac_controller/include/moon_jtac_controller/admittance_controller/command_history.hpp
+-- Installing: /work/install_legacy_off/moon_jtac_controller/include/moon_jtac_controller/admittance_controller/admittance_controller.hpp
+-- Installing: /work/install_legacy_off/moon_jtac_controller/include/moon_jtac_controller/admittance_controller/admittance_limit_rule.hpp
+-- Installing: /work/install_legacy_off/moon_jtac_controller/include/moon_jtac_controller/admittance_controller/brake_feasibility.hpp
+-- Installing: /work/install_legacy_off/moon_jtac_controller/include/moon_jtac_controller/admittance_controller/admittance_controller_parameters.hpp
+-- Installing: /work/install_legacy_off/moon_jtac_controller/include/moon_jtac_controller/admittance_controller/execution_state_machine.hpp
+-- Installing: /work/install_legacy_off/moon_jtac_controller/include/moon_jtac_controller/admittance_controller/wrench_processor.hpp
+-- Installing: /work/install_legacy_off/moon_jtac_controller/include/moon_jtac_controller/admittance_controller/admittance_rule.hpp
+-- Installing: /work/install_legacy_off/moon_jtac_controller/include/moon_jtac_controller/admittance_controller/admittance_runtime.hpp
+-- Installing: /work/install_legacy_off/moon_jtac_controller/lib/libmoon_jtac_controller.so
+-- Set runtime path of "/work/install_legacy_off/moon_jtac_controller/lib/libmoon_jtac_controller.so" to ""
+-- Installing: /work/install_legacy_off/moon_jtac_controller/lib/libmoon_jtac_trajectory.a
+-- Installing: /work/install_legacy_off/moon_jtac_controller/lib/libmoon_jtac_core_types.a
+-- Installing: /work/install_legacy_off/moon_jtac_controller/lib/libmoon_jtac_core.a
+-- Installing: /work/install_legacy_off/moon_jtac_controller/lib/libmoon_jtac_admittance.a
+-- Installing: /work/install_legacy_off/moon_jtac_controller/lib/libmoon_jtac_execution.a
+-- Installing: /work/install_legacy_off/moon_jtac_controller/lib/libmoon_jtac_admittance_ros.a
+-- Installing: /work/install_legacy_off/moon_jtac_controller/share/moon_jtac_controller/environment/library_path.sh
+-- Installing: /work/install_legacy_off/moon_jtac_controller/share/moon_jtac_controller/environment/library_path.dsv
+-- Installing: /work/install_legacy_off/moon_jtac_controller/share/ament_index/resource_index/package_run_dependencies/moon_jtac_controller
+-- Installing: /work/install_legacy_off/moon_jtac_controller/share/ament_index/resource_index/parent_prefix_path/moon_jtac_controller
+-- Installing: /work/install_legacy_off/moon_jtac_controller/share/moon_jtac_controller/environment/ament_prefix_path.sh
+-- Installing: /work/install_legacy_off/moon_jtac_controller/share/moon_jtac_controller/environment/ament_prefix_path.dsv
+-- Installing: /work/install_legacy_off/moon_jtac_controller/share/moon_jtac_controller/environment/path.sh
+-- Installing: /work/install_legacy_off/moon_jtac_controller/share/moon_jtac_controller/environment/path.dsv
+-- Installing: /work/install_legacy_off/moon_jtac_controller/share/moon_jtac_controller/local_setup.bash
+-- Installing: /work/install_legacy_off/moon_jtac_controller/share/moon_jtac_controller/local_setup.sh
+-- Installing: /work/install_legacy_off/moon_jtac_controller/share/moon_jtac_controller/local_setup.zsh
+-- Installing: /work/install_legacy_off/moon_jtac_controller/share/moon_jtac_controller/local_setup.dsv
+-- Installing: /work/install_legacy_off/moon_jtac_controller/share/moon_jtac_controller/package.dsv
+-- Installing: /work/install_legacy_off/moon_jtac_controller/share/ament_index/resource_index/packages/moon_jtac_controller
+-- Installing: /work/install_legacy_off/moon_jtac_controller/share/ament_index/resource_index/controller_interface__pluginlib__plugin/moon_jtac_controller
+-- Installing: /work/install_legacy_off/moon_jtac_controller/share/ament_index/resource_index/hardware_interface__pluginlib__plugin/moon_jtac_controller
+-- Installing: /work/install_legacy_off/moon_jtac_controller/share/moon_jtac_controller/cmake/export_moon_jtac_controllerExport.cmake
+-- Installing: /work/install_legacy_off/moon_jtac_controller/share/moon_jtac_controller/cmake/export_moon_jtac_controllerExport-release.cmake
+-- Installing: /work/install_legacy_off/moon_jtac_controller/share/moon_jtac_controller/cmake/ament_cmake_export_dependencies-extras.cmake
+-- Installing: /work/install_legacy_off/moon_jtac_controller/share/moon_jtac_controller/cmake/ament_cmake_export_targets-extras.cmake
+-- Installing: /work/install_legacy_off/moon_jtac_controller/share/moon_jtac_controller/cmake/moon_jtac_controllerConfig.cmake
+-- Installing: /work/install_legacy_off/moon_jtac_controller/share/moon_jtac_controller/cmake/moon_jtac_controllerConfig-version.cmake
+-- Installing: /work/install_legacy_off/moon_jtac_controller/share/moon_jtac_controller/package.xml
+--- stderr: moon_jtac_controller
+/src/src/moon_jtac_controller/src/jtac_core.cpp: In member function ‘moon_jtac_controller::CoreOperationResult moon_jtac_controller::JtacCore::configure(const moon_jtac_controller::JtacConfiguration&)’:
+/src/src/moon_jtac_controller/src/jtac_core.cpp:250:16: warning: unused variable ‘joint_count’ [-Wunused-variable]
+  250 |   const size_t joint_count = configuration.joints.size();
+      |                ^~~~~~~~~~~
+In file included from /src/src/moon_jtac_controller/test/test_jtac_core_pure.cpp:33:
+/src/src/moon_jtac_controller/test/pure_core_goal_harness.hpp: In member function ‘moon_jtac_controller::CycleStatus jtac_test::PureCoreGoalRunner::step(bool)’:
+/src/src/moon_jtac_controller/test/pure_core_goal_harness.hpp:452:20: warning: conversion from ‘uint64_t’ {aka ‘long unsigned int’} to ‘double’ may change value [-Wconversion]
+  452 |       std::llround(cycle_index_ * options_.dt * 1e9));
+      |                    ^~~~~~~~~~~~
+/src/src/moon_jtac_controller/src/moon_jtac_controller.cpp:96:6: warning: ‘bool moon_jtac_controller::{anonymous}::all_finite(const std::vector<double>&)’ defined but not used [-Wunused-function]
+   96 | bool all_finite(const std::vector<double> & values)
+      |      ^~~~~~~~~~
+In function ‘void operator delete(void*, std::size_t)’,
+    inlined from ‘void __gnu_cxx::new_allocator<_Tp>::deallocate(_Tp*, __gnu_cxx::new_allocator<_Tp>::size_type) [with _Tp = double]’ at /usr/include/c++/11/ext/new_allocator.h:145:19,
+    inlined from ‘static void std::allocator_traits<std::allocator<_Tp1> >::deallocate(std::allocator_traits<std::allocator<_Tp1> >::allocator_type&, std::allocator_traits<std::allocator<_Tp1> >::pointer, std::allocator_traits<std::allocator<_Tp1> >::size_type) [with _Tp = double]’ at /usr/include/c++/11/bits/alloc_traits.h:496:23,
+    inlined from ‘void std::_Vector_base<_Tp, _Alloc>::_M_deallocate(std::_Vector_base<_Tp, _Alloc>::pointer, std::size_t) [with _Tp = double; _Alloc = std::allocator<double>]’ at /usr/include/c++/11/bits/stl_vector.h:354:19,
+    inlined from ‘std::_Vector_base<_Tp, _Alloc>::~_Vector_base() [with _Tp = double; _Alloc = std::allocator<double>]’ at /usr/include/c++/11/bits/stl_vector.h:335:15,
+    inlined from ‘std::vector<_Tp, _Alloc>::~vector() [with _Tp = double; _Alloc = std::allocator<double>]’ at /usr/include/c++/11/bits/stl_vector.h:683:7,
+    inlined from ‘bool moon_jtac_controller::{anonymous}::configure_running_admittance_core(moon_jtac_controller::{anonymous}::RealAdmittanceCore&)’ at /src/src/moon_jtac_controller/test/test_jtac_core_pure.cpp:365:37:
+/src/src/moon_jtac_controller/test/test_jtac_core_pure.cpp:65:12: warning: ‘void free(void*)’ called on pointer returned from a mismatched allocation function [-Wmismatched-new-delete]
+   65 |   std::free(pointer);
+      |   ~~~~~~~~~^~~~~~~~~
+In file included from /usr/include/x86_64-linux-gnu/c++/11/bits/c++allocator.h:33,
+                 from /usr/include/c++/11/bits/allocator.h:46,
+                 from /usr/include/c++/11/memory:64,
+                 from /opt/ros/humble/src/gtest_vendor/include/gtest/gtest.h:57,
+                 from /src/src/moon_jtac_controller/test/test_jtac_core_pure.cpp:18:
+/usr/include/c++/11/ext/new_allocator.h: In function ‘bool moon_jtac_controller::{anonymous}::configure_running_admittance_core(moon_jtac_controller::{anonymous}::RealAdmittanceCore&)’:
+/usr/include/c++/11/ext/new_allocator.h:127:48: note: returned from ‘void* operator new(std::size_t)’
+  127 |         return static_cast<_Tp*>(::operator new(__n * sizeof(_Tp)));
+      |                                  ~~~~~~~~~~~~~~^~~~~~~~~~~~~~~~~~~
+In function ‘void operator delete(void*, std::size_t)’,
+    inlined from ‘typename std::_MakeUniq<_Tp>::__single_object std::make_unique(_Args&& ...) [with _Tp = moon_jtac_controller::AdmittanceRuntimeAdapter; _Args = {admittance_controller::AdmittanceRuntimeParameters, jtac_test::SimpleKinematics&, const char (&)[3], const char (&)[3], const char (&)[5]}]’ at /usr/include/c++/11/bits/unique_ptr.h:962:30,
+    inlined from ‘virtual void moon_jtac_controller::{anonymous}::JtacCoreAdmittanceTest_normal_candidate_uses_real_runtime_adapter_Test::TestBody()’ at /src/src/moon_jtac_controller/test/test_jtac_core_pure.cpp:1859:71:
+/src/src/moon_jtac_controller/test/test_jtac_core_pure.cpp:65:12: warning: ‘void free(void*)’ called on pointer returned from a mismatched allocation function [-Wmismatched-new-delete]
+   65 |   std::free(pointer);
+      |   ~~~~~~~~~^~~~~~~~~
+In file included from /usr/include/c++/11/memory:76,
+                 from /opt/ros/humble/src/gtest_vendor/include/gtest/gtest.h:57,
+                 from /src/src/moon_jtac_controller/test/test_jtac_core_pure.cpp:18:
+/usr/include/c++/11/bits/unique_ptr.h: In member function ‘virtual void moon_jtac_controller::{anonymous}::JtacCoreAdmittanceTest_normal_candidate_uses_real_runtime_adapter_Test::TestBody()’:
+/usr/include/c++/11/bits/unique_ptr.h:962:30: note: returned from ‘void* operator new(std::size_t)’
+  962 |     { return unique_ptr<_Tp>(new _Tp(std::forward<_Args>(__args)...)); }
+      |                              ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+In function ‘void operator delete(void*, std::size_t)’,
+    inlined from ‘typename std::_MakeUniq<_Tp>::__single_object std::make_unique(_Args&& ...) [with _Tp = jtac_test::SimpleKinematics; _Args = {}]’ at /usr/include/c++/11/bits/unique_ptr.h:962:30,
+    inlined from ‘bool jtac_test::PureCoreGoalRunner::setup()’ at /src/src/moon_jtac_controller/test/pure_core_goal_harness.hpp:365:55:
+/src/src/moon_jtac_controller/test/test_jtac_core_pure.cpp:65:12: warning: ‘void free(void*)’ called on pointer returned from a mismatched allocation function [-Wmismatched-new-delete]
+   65 |   std::free(pointer);
+      |   ~~~~~~~~~^~~~~~~~~
+In file included from /usr/include/c++/11/memory:76,
+                 from /opt/ros/humble/src/gtest_vendor/include/gtest/gtest.h:57,
+                 from /src/src/moon_jtac_controller/test/test_jtac_core_pure.cpp:18:
+/usr/include/c++/11/bits/unique_ptr.h: In member function ‘bool jtac_test::PureCoreGoalRunner::setup()’:
+/usr/include/c++/11/bits/unique_ptr.h:962:30: note: returned from ‘void* operator new(std::size_t)’
+  962 |     { return unique_ptr<_Tp>(new _Tp(std::forward<_Args>(__args)...)); }
+      |                              ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+In function ‘void operator delete(void*, std::size_t)’,
+    inlined from ‘typename std::_MakeUniq<_Tp>::__single_object std::make_unique(_Args&& ...) [with _Tp = moon_jtac_controller::AdmittanceRuntimeAdapter; _Args = {admittance_controller::AdmittanceRuntimeParameters&, jtac_test::SimpleKinematics&, const char (&)[8]}]’ at /usr/include/c++/11/bits/unique_ptr.h:962:30,
+    inlined from ‘bool jtac_test::PureCoreGoalRunner::setup()’ at /src/src/moon_jtac_controller/test/pure_core_goal_harness.hpp:369:82:
+/src/src/moon_jtac_controller/test/test_jtac_core_pure.cpp:65:12: warning: ‘void free(void*)’ called on pointer returned from a mismatched allocation function [-Wmismatched-new-delete]
+   65 |   std::free(pointer);
+      |   ~~~~~~~~~^~~~~~~~~
+In file included from /usr/include/c++/11/memory:76,
+                 from /opt/ros/humble/src/gtest_vendor/include/gtest/gtest.h:57,
+                 from /src/src/moon_jtac_controller/test/test_jtac_core_pure.cpp:18:
+/usr/include/c++/11/bits/unique_ptr.h: In member function ‘bool jtac_test::PureCoreGoalRunner::setup()’:
+/usr/include/c++/11/bits/unique_ptr.h:962:30: note: returned from ‘void* operator new(std::size_t)’
+  962 |     { return unique_ptr<_Tp>(new _Tp(std::forward<_Args>(__args)...)); }
+      |                              ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+In function ‘void operator delete(void*, std::size_t)’,
+    inlined from ‘typename std::_MakeUniq<_Tp>::__single_object std::make_unique(_Args&& ...) [with _Tp = moon_jtac_controller::AdmittanceRuntimeAdapter; _Args = {admittance_controller::AdmittanceRuntimeParameters, jtac_test::SimpleKinematics&, const char (&)[3], const char (&)[3], const char (&)[5]}]’ at /usr/include/c++/11/bits/unique_ptr.h:962:30,
+    inlined from ‘virtual void moon_jtac_controller::{anonymous}::JtacCoreAdmittanceTest_endpoint_candidate_holds_tau_and_uses_admittance_Test::TestBody()’ at /src/src/moon_jtac_controller/test/test_jtac_core_pure.cpp:1982:71:
+/src/src/moon_jtac_controller/test/test_jtac_core_pure.cpp:65:12: warning: ‘void free(void*)’ called on pointer returned from a mismatched allocation function [-Wmismatched-new-delete]
+   65 |   std::free(pointer);
+      |   ~~~~~~~~~^~~~~~~~~
+In file included from /usr/include/c++/11/memory:76,
+                 from /opt/ros/humble/src/gtest_vendor/include/gtest/gtest.h:57,
+                 from /src/src/moon_jtac_controller/test/test_jtac_core_pure.cpp:18:
+/usr/include/c++/11/bits/unique_ptr.h: In member function ‘virtual void moon_jtac_controller::{anonymous}::JtacCoreAdmittanceTest_endpoint_candidate_holds_tau_and_uses_admittance_Test::TestBody()’:
+/usr/include/c++/11/bits/unique_ptr.h:962:30: note: returned from ‘void* operator new(std::size_t)’
+  962 |     { return unique_ptr<_Tp>(new _Tp(std::forward<_Args>(__args)...)); }
+      |                              ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+/src/src/moon_jtac_controller/test/test_configuration_adapter.cpp: In function ‘moon_jtac_controller::Params {anonymous}::make_jtac_params()’:
+/src/src/moon_jtac_controller/test/test_configuration_adapter.cpp:40:39: warning: converting to ‘rclcpp::Time’ from initializer list would use explicit constructor ‘rclcpp::Time::Time(int64_t, rcl_clock_type_t)’
+   40 |   moon_jtac_controller::Params params{};
+      |                                       ^
+/src/src/moon_jtac_controller/test/test_configuration_adapter.cpp:40:39: note: in C++11 and above a default constructor can be explicit
+/src/src/moon_jtac_controller/test/test_configuration_adapter.cpp: In function ‘admittance_controller::Params {anonymous}::make_admittance_params()’:
+/src/src/moon_jtac_controller/test/test_configuration_adapter.cpp:85:40: warning: converting to ‘rclcpp::Time’ from initializer list would use explicit constructor ‘rclcpp::Time::Time(int64_t, rcl_clock_type_t)’
+   85 |   admittance_controller::Params params{};
+      |                                        ^
+/src/src/moon_jtac_controller/test/test_configuration_adapter.cpp:85:40: note: in C++11 and above a default constructor can be explicit
+In file included from /src/src/moon_jtac_controller/test/test_moon_jtac_controller.cpp:41:
+/src/src/moon_jtac_controller/test/pure_core_goal_harness.hpp: In member function ‘moon_jtac_controller::CycleStatus jtac_test::PureCoreGoalRunner::step(bool)’:
+/src/src/moon_jtac_controller/test/pure_core_goal_harness.hpp:452:20: warning: conversion from ‘uint64_t’ {aka ‘long unsigned int’} to ‘double’ may change value [-Wconversion]
+  452 |       std::llround(cycle_index_ * options_.dt * 1e9));
+      |                    ^~~~~~~~~~~~
+/src/src/moon_jtac_controller/test/test_trajectory_ros.cpp:89:19: warning: ‘moon_jtac_controller::TrajectoryRequest {anonymous}::pure_request_from_message(const JointTrajectory&)’ defined but not used [-Wunused-function]
+   89 | TrajectoryRequest pure_request_from_message(
+      |                   ^~~~~~~~~~~~~~~~~~~~~~~~~
+---
+Finished <<< moon_jtac_controller [47.1s]
+
+Summary: 1 package finished [47.1s]
+  1 package had stderr output: moon_jtac_controller

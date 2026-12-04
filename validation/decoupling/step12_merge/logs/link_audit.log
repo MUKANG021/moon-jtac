@@ -1,0 +1,9 @@
+=== ldd: old underlay legacy lib? ===
+none in core plugin
+none in legacy plugin
+=== pure implementation symbol present in both plugins ===
+libmoon_jtac_controller.so: 1
+libjtac_legacy_admittance_ros.so: 1
+=== old provider absent ===
+admittance_controller absent
+moon prefix /work/verify_ros_final_on/install/moon_jtac_controller

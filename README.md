@@ -2,21 +2,23 @@
 
 这个仓库包含 JTAC 当前必需的控制器、导纳/执行模块及其测试。源码是独立副本，不使用原 `robot_hardware` 的工作树、软链接、安装目录或 Git 对象库。
 
-**当前阶段：仓库独立，完整无 ROS 核心与安装导出已可用；ROS 插件仍是现有 colcon 入口，统一根包合并按第 12 步推进。** 完整控制器可在 ROS 2 Humble 下独立构建和验收；纯 `JtacCore` 可在普通 CMake 中构建、测试、安装并由独立消费者 `find_package(MoonJtac)` 使用。完整 JTAC 无 ROS 接入按 [执行清单](src/moon_jtac_controller/docs/jtac_ros_decoupling_execution_checklist.md) 继续推进；第 1 步冻结的核心接口、数据所有权和线程边界见 [核心契约](docs/core_contract.md)。
+**当前阶段：旧 `admittance_controller` 包已原子并入 `moon_jtac_controller`，legacy 串联插件作为统一包内的可选目标保留。** 完整控制器可在 ROS 2 Humble 下独立构建和验收；纯 `JtacCore` 可在普通 CMake 中构建、测试、安装并由独立消费者 `find_package(MoonJtac)` 使用。完整 JTAC 无 ROS 接入按 [执行清单](src/moon_jtac_controller/docs/jtac_ros_decoupling_execution_checklist.md) 继续推进；第 1 步冻结的核心接口、数据所有权和线程边界见 [核心契约](docs/core_contract.md)。
 
 ## 仓库内容
 
 ```text
-src/moon_jtac_controller/    JTAC 插件、轨迹、目标管理、停止流程与集成测试
-src/admittance_controller/  当前必需的导纳及公共执行实现、兼容插件与测试
-standalone/                现有纯模块的无 ROS 构建入口，共用 src 中源码
-tools/                     清洁环境构建/测试及来源依赖检查
+src/moon_jtac_controller/   统一包：JTAC、纯导纳/执行、可选 legacy 插件与全部测试
+standalone/                统一包纯模块的无 ROS 构建入口，共用 src 中源码
+tools/                     清洁环境构建/测试、插件来源和迁移处置检查
 docs/                      迁入来源、开发边界和依赖说明
 validation/                本仓库实际验收记录
 .artifacts/                自动生成的构建、安装和测试日志，Git 忽略
 ```
 
-保留两个包是当前可构建基线。随后先解除依赖，再按清单整合为单个 `moon_jtac_controller` 包，避免在建立新仓库时同时改变控制行为。
+`moon_jtac_controller` 是唯一的 ROS 包；旧导纳包的文件已按
+[迁移处置表](validation/decoupling/step12_premerge/legacy_file_disposition.tsv)
+迁入。默认构建 legacy 兼容插件 `jtac_legacy_admittance_ros`，可通过
+`-DJTAC_BUILD_LEGACY_PLUGIN=OFF` 关闭；关闭后 JTAC 与共享导纳/KDL 适配仍可构建运行。
 
 ## ROS 下独立构建和验收
 
@@ -26,10 +28,24 @@ validation/                本仓库实际验收记录
 bash tools/verify_ros.sh
 ```
 
-脚本清除继承的工作区环境，只加载 `/opt/ros/humble`，从本仓库构建两个包，然后加载本次安装运行测试。默认使用本机通信与 ROS 域 203；可选择空闲域：
+脚本清除继承的工作区环境，只加载 `/opt/ros/humble`，构建 `moon_jtac_controller`，然后加载本次安装运行测试。它还会要求系统不再可发现旧 `admittance_controller` 包，避免同名 legacy 插件解析到系统实现。默认使用本机通信与 ROS 域 203；可选择空闲域：
 
 ```bash
 ROS_DOMAIN_ID=204 JTAC_JOBS=2 bash tools/verify_ros.sh
+JTAC_VERIFY_LEGACY=OFF bash tools/verify_ros.sh /tmp/jtac-ros-legacy-off
+```
+
+插件来源验收（legacy 开启）：
+
+```bash
+source /opt/ros/humble/setup.bash
+source .artifacts/ros/install/local_setup.bash
+tools/check_plugin_origin.sh \
+  --class admittance_controller/AdmittanceController \
+  --expect-package moon_jtac_controller \
+  --expect-library libjtac_legacy_admittance_ros.so \
+  --expect-manifest /share/moon_jtac_controller/jtac_legacy_admittance.xml \
+  --forbid-package admittance_controller
 ```
 
 日志及构建产物在 `.artifacts/ros/`。首次验收或清洁重验可指定尚不存在的新目录：
@@ -51,7 +67,7 @@ bash tools/verify_portable.sh
 该入口构建纯导纳、力处理、执行/停止、轨迹、目标账本和完整 `JtacCore`，并从 `src/` 编译唯一一份源码，不复制算法。入口提供：
 
 - `JTAC_BUILD_TESTS` / `JTAC_BUILD_EXAMPLES`（默认 ON）；
-- `JTAC_BUILD_ROS=OFF` 与 `JTAC_BUILD_LEGACY_PLUGIN=OFF`；在统一根包合并（第 12 步）前，显式打开会报错，ROS 构建仍用 `tools/verify_ros.sh`，不会在本入口悄悄查找 ament/ROS；
+- `JTAC_BUILD_ROS` 与 `JTAC_BUILD_LEGACY_PLUGIN` 在本纯入口必须保持 OFF；显式打开会报错，ROS/legacy 构建使用 `tools/verify_ros.sh` 或 colcon，不会在本入口悄悄查找 ament/ROS；
 - 安装导出 `MoonJtac::admittance`、`MoonJtac::execution`、`MoonJtac::trajectory`、`MoonJtac::core` 和 `MoonJtacConfig.cmake`（仅依赖 Eigen）；
 - 纯安装前缀只包含声明与定义都在纯库中的接口；`result_mapping.hpp` 的实现在依赖 `control_msgs` 的 ROS 源中，仅由 ROS 包安装提供；
 - 非 ROS 完整示例 `pure_jtac_demo`（正常、非零速度取消、故障停止、结果轮询）和安装消费者工程。

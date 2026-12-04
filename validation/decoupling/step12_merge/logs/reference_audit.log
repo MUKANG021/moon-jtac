@@ -1,0 +1,12 @@
+=== remaining tracked files under old package path ===
+(empty above means deleted)
+=== source tree ===
+src/moon_jtac_controller
+=== build/package references to old package ===
+none
+=== legacy header include paths still used (expected) ===
+55
+=== plugin XML library path ===
+1:<library path="jtac_legacy_admittance_ros">
+=== parameter YAML namespace ===
+admittance_controller:

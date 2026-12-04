@@ -1349,3 +1349,34 @@ wrapper: take_ready → receipt → ROS result → acknowledge(receipt) → core
   控制文件在 `validation/decoupling/step12_premerge/legacy_file_disposition.tsv`
   中恰好出现一次，并标注迁入、废弃或历史保留及新目标/兼容要求/验收关联。
 - 决定、工具和证据记录见 `validation/decoupling/step12_premerge/`。
+
+## 17. 第 12 步：原子合包与 legacy 插件迁移
+
+- `moon_jtac_controller` 是唯一 ROS 包；`src/admittance_controller` 已删除。
+  全部旧包受控文件按 `validation/decoupling/step12_premerge/legacy_file_disposition.tsv`
+  迁入、废弃或历史保留，冻结清单用于删除后复核。
+- 纯导纳/执行源码仍单源位于 `src/moon_jtac_controller`：`moon_jtac_admittance`
+  （`admittance_core.cpp`、`wrench_processor.cpp`）与 `moon_jtac_execution`
+  （停止、状态机、命令历史、运动学契约、导纳运行时、制动）。JTAC 的
+  `moon_jtac_trajectory`、`moon_jtac_core_types`、`moon_jtac_core` 链接这些
+  纯目标；`standalone/` 用同一份源码装配 `MoonJtac::*`。
+- 共享 ROS/KDL 适配 `moon_jtac_admittance_ros`（`RosKdlKinematicsModel`）始终
+  构建；JTAC 的导纳输入和 legacy 插件共用它，不依赖可选 legacy 库。
+- 可选 `JTAC_BUILD_LEGACY_PLUGIN`（默认 ON）构建
+  `jtac_legacy_admittance_ros`，插件 XML 的 library path 指向该库，class
+  name、C++ type、base class 和参数前缀 `admittance_controller` 不变。关闭时
+  不构建/安装 legacy 库、XML 和旧模式测试，JTAC 仍完整构建运行。
+- 参数生成使用两个目标：`moon_jtac_controller_parameters` 与
+  `jtac_legacy_admittance_parameters`。后者生成头位于
+  `moon_jtac_controller/jtac_legacy_admittance_parameters.hpp`，旧 include
+  路径 `admittance_controller/admittance_controller_parameters.hpp` 由转发头
+  保留；C++ namespace 仍为 `admittance_controller`。
+- 包名 `admittance_controller` 不再由本仓库提供。外部
+  `find_package(admittance_controller)`、`admittance_controller::...` target
+  或 `get_package_share_directory("admittance_controller")` 必须改为统一包
+  导出/资源路径；C++ namespace 和插件 ID 无需改名。部署环境不得安装系统
+  `ros-humble-admittance-controller`，否则同名插件声明会冲突。
+- 验收记录见 `validation/decoupling/step12_merge/`：ROS 容器无系统旧插件，
+  legacy ON 608 tests、OFF 429 tests；插件来源检查确认加载
+  `libjtac_legacy_admittance_ros.so`；纯构建、安装消费者和最小生产库在
+  无 ROS 容器中重跑通过。

@@ -7,37 +7,37 @@ include(CMakePackageConfigHelpers)
 
 find_package(Eigen3 3.3 REQUIRED NO_MODULE)
 
-# 独立纯入口。ROS 构建仍由 colcon 使用 src/ 下的包；统一根入口在
-# 第 12 步合并后接管。这里显式拒绝会在后台拉入 ROS 的组合。
+# 独立纯入口。ROS 构建由 src/moon_jtac_controller 的 colcon 包完成；
+# 本入口只装配同一份纯源码。这里显式拒绝会在后台拉入 ROS 的组合。
 option(JTAC_BUILD_TESTS "Build pure unit tests" ON)
 option(JTAC_BUILD_EXAMPLES "Build non-ROS examples" ON)
-option(JTAC_BUILD_ROS "Build the ROS plugin through this entry (step 12)" OFF)
+option(JTAC_BUILD_ROS "Build the ROS plugin through this entry" OFF)
 option(JTAC_BUILD_LEGACY_PLUGIN "Build the legacy admittance plugin" OFF)
 if(JTAC_BUILD_LEGACY_PLUGIN)
   message(FATAL_ERROR
-    "JTAC_BUILD_LEGACY_PLUGIN=ON requires ROS; use colcon until the merged "
-    "package entry lands in step 12.")
+    "JTAC_BUILD_LEGACY_PLUGIN=ON requires ROS; use colcon/verify_ros.sh and "
+    "the ROS package option of the same name. This pure entry never "
+    "searches for ament/ROS.")
 endif()
 if(JTAC_BUILD_ROS)
   message(FATAL_ERROR
-    "JTAC_BUILD_ROS=ON is reserved for the merged package entry (step 12). "
-    "Use colcon/verify_ros.sh for the current ROS build; this pure entry "
-    "never searches for ament/ROS.")
+    "JTAC_BUILD_ROS=ON is not supported by the pure entry; use "
+    "colcon/verify_ros.sh for the ROS build. This entry never searches for "
+    "ament/ROS.")
 endif()
 
-set(admittance_source "${CMAKE_CURRENT_SOURCE_DIR}/../src/admittance_controller")
 set(moon_source "${CMAKE_CURRENT_SOURCE_DIR}/../src/moon_jtac_controller")
 
 add_library(jtac_portable_admittance STATIC
-  "${admittance_source}/src/admittance_core.cpp"
-  "${admittance_source}/src/wrench_processor.cpp")
+  "${moon_source}/src/admittance_core.cpp"
+  "${moon_source}/src/wrench_processor.cpp")
 add_library(jtac_portable_execution STATIC
-  "${admittance_source}/src/stop_generator.cpp"
-  "${admittance_source}/src/execution_state_machine.cpp"
-  "${admittance_source}/src/command_history.cpp"
-  "${admittance_source}/src/kinematics_contract.cpp"
-  "${admittance_source}/src/admittance_runtime.cpp"
-  "${admittance_source}/src/brake_feasibility.cpp")
+  "${moon_source}/src/stop_generator.cpp"
+  "${moon_source}/src/execution_state_machine.cpp"
+  "${moon_source}/src/command_history.cpp"
+  "${moon_source}/src/kinematics_contract.cpp"
+  "${moon_source}/src/admittance_runtime.cpp"
+  "${moon_source}/src/brake_feasibility.cpp")
 
 set_target_properties(jtac_portable_admittance PROPERTIES
   EXPORT_NAME admittance
@@ -48,10 +48,10 @@ set_target_properties(jtac_portable_execution PROPERTIES
 target_compile_features(jtac_portable_admittance PUBLIC cxx_std_17)
 target_compile_features(jtac_portable_execution PUBLIC cxx_std_17)
 target_include_directories(jtac_portable_admittance PUBLIC
-  "$<BUILD_INTERFACE:${admittance_source}/include>"
+  "$<BUILD_INTERFACE:${moon_source}/include>"
   "$<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>")
 target_include_directories(jtac_portable_execution PUBLIC
-  "$<BUILD_INTERFACE:${admittance_source}/include>"
+  "$<BUILD_INTERFACE:${moon_source}/include>"
   "$<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>")
 target_link_libraries(jtac_portable_admittance PUBLIC Eigen3::Eigen)
 target_link_libraries(jtac_portable_execution PUBLIC
@@ -76,7 +76,6 @@ set_target_properties(jtac_portable_trajectory PROPERTIES
   POSITION_INDEPENDENT_CODE ON)
 target_compile_features(jtac_portable_trajectory PUBLIC cxx_std_17)
 target_include_directories(jtac_portable_trajectory PUBLIC
-  "$<BUILD_INTERFACE:${admittance_source}/include>"
   "$<BUILD_INTERFACE:${moon_source}/include>"
   "$<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>")
 target_link_libraries(jtac_portable_trajectory PUBLIC jtac_portable_execution)
@@ -89,7 +88,6 @@ set_target_properties(jtac_portable_core PROPERTIES
   POSITION_INDEPENDENT_CODE ON)
 target_compile_features(jtac_portable_core PUBLIC cxx_std_17)
 target_include_directories(jtac_portable_core PUBLIC
-  "$<BUILD_INTERFACE:${admittance_source}/include>"
   "$<BUILD_INTERFACE:${moon_source}/include>"
   "$<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>")
 target_link_libraries(jtac_portable_core PUBLIC
@@ -101,13 +99,12 @@ add_library(MoonJtac::execution ALIAS jtac_portable_execution)
 add_library(MoonJtac::trajectory ALIAS jtac_portable_trajectory)
 add_library(MoonJtac::core ALIAS jtac_portable_core)
 
-# 纯类型头编译边界：不链接旧包，也不暴露任何 ROS 头路径。
+# 纯类型头编译边界：只使用统一包纯头，不暴露任何 ROS 头路径。
 # 若纯头意外包含 ROS，本目标在普通 CMake 构建中直接失败。
 add_library(jtac_pure_types_compile_check OBJECT
   pure_types_compile_check.cpp)
 target_compile_features(jtac_pure_types_compile_check PUBLIC cxx_std_17)
 target_include_directories(jtac_pure_types_compile_check PRIVATE
-  "${admittance_source}/include"
   "${moon_source}/include")
 target_link_libraries(jtac_pure_types_compile_check PRIVATE Eigen3::Eigen)
 
@@ -123,7 +120,7 @@ if(JTAC_BUILD_TESTS)
   find_package(GTest REQUIRED)
   find_package(Threads REQUIRED)
   foreach(name IN ITEMS admittance_core admittance_equivalence admittance_runtime stop_generator execution_state_machine execution_common)
-    add_executable(test_${name} "${admittance_source}/test/test_${name}.cpp")
+    add_executable(test_${name} "${moon_source}/test/test_${name}.cpp")
     target_link_libraries(test_${name} PRIVATE
       jtac_portable_admittance jtac_portable_execution GTest::gtest_main Threads::Threads)
     add_test(NAME ${name} COMMAND test_${name})
@@ -211,7 +208,7 @@ foreach(header IN LISTS MOON_PURE_TYPE_HEADERS)
     DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/moon_jtac_controller/types")
 endforeach()
 foreach(header IN LISTS ADMITTANCE_PURE_HEADERS)
-  install(FILES "${admittance_source}/include/admittance_controller/${header}"
+  install(FILES "${moon_source}/include/admittance_controller/${header}"
     DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/admittance_controller")
 endforeach()
 

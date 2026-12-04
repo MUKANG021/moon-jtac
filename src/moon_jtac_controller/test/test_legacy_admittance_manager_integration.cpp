@@ -114,7 +114,8 @@ TEST(TestManagerIntegration, stop_continues_across_control_updates)
     "test_integration_manager", "", options);
   cm.set_parameter(
     {kControllerName + ".params_file",
-     std::string(TEST_FILES_DIRECTORY) + "/test_manager_integration_params.yaml"});
+     std::string(TEST_FILES_DIRECTORY) +
+     "/test_legacy_admittance_manager_integration_params.yaml"});
   cm.set_parameter(
     {kControllerName + ".type", "admittance_controller/AdmittanceController"});
 
