@@ -39,6 +39,8 @@ add_library(jtac_portable_trajectory STATIC
   ${JTAC_CORE_TYPES_SOURCES}
   ${JTAC_RUNTIME_ADAPTER_SOURCES}
 )
+target_compile_definitions(jtac_portable_trajectory PRIVATE
+  MOON_JTAC_CODE_VERSION="${MOON_JTAC_CODE_VERSION}")
 set_target_properties(jtac_portable_trajectory PROPERTIES
   EXPORT_NAME trajectory
   POSITION_INDEPENDENT_CODE ON)

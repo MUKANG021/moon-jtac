@@ -156,7 +156,7 @@ add_library(moon_jtac_controller SHARED
   src/ros/result_mapping.cpp
 )
 target_compile_features(moon_jtac_controller PUBLIC cxx_std_17)
-target_compile_definitions(moon_jtac_controller PRIVATE
+target_compile_definitions(moon_jtac_core_types PRIVATE
   MOON_JTAC_CODE_VERSION="${MOON_JTAC_CODE_VERSION}")
 target_include_directories(moon_jtac_controller PUBLIC
   $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/include>
