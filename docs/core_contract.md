@@ -1312,6 +1312,12 @@ wrapper: take_ready → receipt → ROS result → acknowledge(receipt) → core
   `MoonJtacConfig.cmake` 只依赖 Eigen3，不依赖 ament、ROS 或 GTest。
 - 只安装纯头；ROS 适配头不进入独立安装前缀。安装树/导出文件不得包含源码
   绝对路径或 ROS 依赖。
+- 纯前缀公开的声明必须能在四个安装静态库中链接到定义。`result_mapping.hpp`
+  声明 `map_action_result()`，其实现在依赖 `control_msgs` 的 ROS 源中且只编入
+  ROS 插件，因此**不进入纯安装前缀**，继续由 ROS 包安装和提供。若以后需要
+  非 ROS 宿主使用该映射，必须拆出不依赖 ROS 的实现并纳入纯库与消费者测试；
+  `tools/check_installed_api.py` 对安装头做声明/定义一致性审计，验收脚本还会
+  注入一个只有声明没有定义的头确认审计会失败。
 - `standalone/examples/pure_jtac_demo` 完成配置、假运动学、目标提交、周期
   输入、命令出口、非零速度取消、故障停止和结果领取/确认。
 - `standalone/examples/installed_consumer` 只通过

@@ -162,7 +162,9 @@ if(JTAC_BUILD_TESTS)
 endif()
 
 # 只安装纯头。ROS 适配头（参数生成、rclcpp、realtime_tools、tf2）不进入
-# 独立安装前缀；纯头自身不得依赖它们才能编译。
+# 独立安装前缀；纯头自身不得依赖它们才能编译。result_mapping.hpp 的声明
+# 由依赖 control_msgs 的 ROS 源实现，只编入 ROS 插件，因此留在 ROS 包，
+# 不进入纯安装前缀——否则纯消费者能包含但无法链接。
 set(MOON_PURE_HEADERS
   admittance_input.hpp
   admittance_runtime_adapter.hpp
@@ -176,7 +178,6 @@ set(MOON_PURE_HEADERS
   jtac_core.hpp
   parameter_snapshot.hpp
   prepared_trajectory.hpp
-  result_mapping.hpp
   trajectory_polynomial.hpp
   trajectory_sampler.hpp
   trajectory_tolerances.hpp

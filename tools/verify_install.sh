@@ -19,6 +19,37 @@ cmake --build "$out/build" -j "${JTAC_JOBS:-2}"
 ctest --test-dir "$out/build" --output-on-failure
 cmake --install "$out/build"
 
+# 纯安装前缀只允许出现“声明 + 定义都在纯库中”的接口。ROS 适配头
+# （实现依赖 control_msgs/rclcpp）不得随纯头安装。
+for header in admittance_input_ros.hpp configuration_adapter_ros.hpp \
+  external_transform_buffer.hpp moon_jtac_controller.hpp result_mapping.hpp \
+  ros_conversions.hpp; do
+  if [[ -e "$out/prefix/include/moon_jtac_controller/$header" ]]; then
+    echo "ROS-only header installed in pure prefix: $header" >&2
+    exit 1
+  fi
+done
+api_archives=(
+  "$out/prefix/lib/libjtac_portable_admittance.a"
+  "$out/prefix/lib/libjtac_portable_execution.a"
+  "$out/prefix/lib/libjtac_portable_trajectory.a"
+  "$out/prefix/lib/libjtac_portable_core.a"
+)
+python3 "$root/tools/check_installed_api.py" "$out/prefix" "${api_archives[@]}"
+
+# 审计自检：注入只有声明、没有实现的头时必须失败，避免审计永远通过。
+probe="$out/api_audit_probe"
+rm -rf "$probe"
+cp -a "$out/prefix" "$probe"
+printf '#pragma once\nnamespace audit_probe\n{\nint declared_without_definition();\n}\n' \
+  > "$probe/include/moon_jtac_controller/audit_probe.hpp"
+if python3 "$root/tools/check_installed_api.py" "$probe" "${api_archives[@]}" \
+  >/dev/null 2>&1; then
+  echo "installed-API audit did not detect a declaration without definition" >&2
+  exit 1
+fi
+rm -rf "$probe"
+
 # 移动安装目录后再消费，证明安装内容不依赖原前缀。
 rm -rf "$out/relocated" "$out/consumer_src" "$out/consumer_build"
 cp -a "$out/prefix" "$out/relocated"

@@ -1,0 +1,3 @@
+declared but not defined in installed libraries: moon_jtac_controller/result_mapping.hpp:67: map_action_result
+checked 44 free-function declarations in 34 installed headers against 4 archives
+audit_exit=1

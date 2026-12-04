@@ -53,6 +53,7 @@ bash tools/verify_portable.sh
 - `JTAC_BUILD_TESTS` / `JTAC_BUILD_EXAMPLES`（默认 ON）；
 - `JTAC_BUILD_ROS=OFF` 与 `JTAC_BUILD_LEGACY_PLUGIN=OFF`；在统一根包合并（第 12 步）前，显式打开会报错，ROS 构建仍用 `tools/verify_ros.sh`，不会在本入口悄悄查找 ament/ROS；
 - 安装导出 `MoonJtac::admittance`、`MoonJtac::execution`、`MoonJtac::trajectory`、`MoonJtac::core` 和 `MoonJtacConfig.cmake`（仅依赖 Eigen）；
+- 纯安装前缀只包含声明与定义都在纯库中的接口；`result_mapping.hpp` 的实现在依赖 `control_msgs` 的 ROS 源中，仅由 ROS 包安装提供；
 - 非 ROS 完整示例 `pure_jtac_demo`（正常、非零速度取消、故障停止、结果轮询）和安装消费者工程。
 
 安装/移动安装目录/独立消费者验收：
