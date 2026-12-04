@@ -80,3 +80,7 @@ bash tools/verify_replay.sh .artifacts/ros-on/build \
 当前录制 22 个场景，含原始 19 场景及后续边界场景；比较确定性 `det` 字段。构建版本、会话 ID 和耗时等元数据独立记录。
 
 ROS 消费者查找 `moon_jtac_controller`，使用 ament 导出的 `moon_jtac_controller::...` 目标。旧 `find_package(admittance_controller)`、旧导出目标及旧包 share 查找应迁至统一包。独立纯消费者使用 `MoonJtac` 配置，两种构建产物分别安装。
+
+## 可追溯的源码交付
+
+`python3 tools/export_release_source.py <新的输出目录> --ref <提交号>` 从指定 Git 提交导出源码树、压缩包及逐文件哈希清单。输出不包含未跟踪文件或构建产物，包内 `SOURCE_VERSION` 记录完整提交号；普通 CMake 与 ROS 构建均读取它，并在安装目录 `share/MoonJtac/` 或 `share/moon_jtac_controller/` 中保留版本文件。源码包无需 `.git` 即可标识实际来源。开发工作树继续使用原 Git 版本识别方式。

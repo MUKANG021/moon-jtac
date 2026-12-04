@@ -39,40 +39,7 @@ foreach(Dependency IN ITEMS ${THIS_PACKAGE_INCLUDE_DEPENDS})
   find_package(${Dependency} REQUIRED)
 endforeach()
 
-# 记录构建时代码版本；配置记录日志中的 code_version 必须可追溯到构建产物，
-# 不能在运行期读取工作区（那时源码可能已经被修改）。
-set(MOON_JTAC_CODE_VERSION "unknown")
-find_package(Git QUIET)
-if(Git_FOUND)
-  execute_process(
-    COMMAND ${GIT_EXECUTABLE} rev-parse --short=12 HEAD
-    WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}
-    OUTPUT_VARIABLE MOON_JTAC_GIT_COMMIT
-    ERROR_QUIET
-    OUTPUT_STRIP_TRAILING_WHITESPACE)
-  execute_process(
-    COMMAND ${GIT_EXECUTABLE} rev-parse --abbrev-ref HEAD
-    WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}
-    OUTPUT_VARIABLE MOON_JTAC_GIT_BRANCH
-    ERROR_QUIET
-    OUTPUT_STRIP_TRAILING_WHITESPACE)
-  execute_process(
-    COMMAND ${GIT_EXECUTABLE} status --porcelain --untracked-files=no -- .
-    WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}
-    OUTPUT_VARIABLE MOON_JTAC_GIT_STATUS
-    ERROR_QUIET
-    OUTPUT_STRIP_TRAILING_WHITESPACE)
-  if(MOON_JTAC_GIT_COMMIT)
-    set(MOON_JTAC_CODE_VERSION "${MOON_JTAC_GIT_COMMIT}")
-    if(MOON_JTAC_GIT_BRANCH)
-      string(APPEND MOON_JTAC_CODE_VERSION "[-${MOON_JTAC_GIT_BRANCH}]")
-    endif()
-    if(MOON_JTAC_GIT_STATUS)
-      string(APPEND MOON_JTAC_CODE_VERSION "+dirty")
-    endif()
-  endif()
-endif()
-message(STATUS "moon_jtac_controller code version: ${MOON_JTAC_CODE_VERSION}")
+include("${moon_source}/cmake/SourceVersion.cmake")
 
 generate_parameter_library(moon_jtac_controller_parameters
   config/moon_jtac_controller_parameters.yaml
@@ -264,4 +231,6 @@ install(TARGETS ${MOON_JTAC_EXPORT_TARGETS}
 
 ament_export_targets(export_moon_jtac_controller HAS_LIBRARY_TARGET)
 ament_export_dependencies(${THIS_PACKAGE_INCLUDE_DEPENDS} Eigen3)
+install(FILES "${CMAKE_CURRENT_BINARY_DIR}/JTAC_SOURCE_VERSION"
+  DESTINATION share/${PROJECT_NAME} RENAME SOURCE_VERSION)
 ament_package()

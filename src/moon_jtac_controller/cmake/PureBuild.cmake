@@ -1,6 +1,7 @@
 include(CTest)
 include(GNUInstallDirs)
 include(CMakePackageConfigHelpers)
+include("${moon_source}/cmake/SourceVersion.cmake")
 find_package(Eigen3 3.3 REQUIRED NO_MODULE)
 option(JTAC_BUILD_TESTS "Build pure unit tests" ON)
 option(JTAC_BUILD_EXAMPLES "Build non-ROS examples" ON)
@@ -208,3 +209,6 @@ install(FILES
   "${CMAKE_CURRENT_BINARY_DIR}/MoonJtacConfig.cmake"
   "${CMAKE_CURRENT_BINARY_DIR}/MoonJtacConfigVersion.cmake"
   DESTINATION "${CMAKE_INSTALL_LIBDIR}/cmake/MoonJtac")
+
+install(FILES "${CMAKE_CURRENT_BINARY_DIR}/JTAC_SOURCE_VERSION"
+  DESTINATION "${CMAKE_INSTALL_DATADIR}/MoonJtac" RENAME SOURCE_VERSION)
