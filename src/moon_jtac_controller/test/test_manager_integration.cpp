@@ -38,6 +38,7 @@
 #include "rclcpp/utilities.hpp"
 #include "rclcpp_action/rclcpp_action.hpp"
 #include "std_msgs/msg/string.hpp"
+#include "std_srvs/srv/trigger.hpp"
 
 namespace
 {
@@ -413,6 +414,59 @@ TEST_F(JtacManagerIntegrationTest, execute_cancel_stop_confirm_then_next_traject
   ASSERT_TRUE(third_result.has_value());
   EXPECT_EQ(third_result->code, rclcpp_action::ResultCode::SUCCEEDED);
   EXPECT_NEAR(jtac_test_hardware::simulated_position(0), third_start1 + 0.3, 0.05);
+}
+
+TEST_F(JtacManagerIntegrationTest, stop_service_delivers_terminal_before_unload)
+{
+  bool stopped = false;
+  auto exit_subscription = driver_node_->create_subscription<std_msgs::msg::String>(
+    "/jtac_integration/exit_status", rclcpp::QoS(1).reliable().transient_local(),
+    [&stopped](const std_msgs::msg::String::SharedPtr message) {
+      stopped = message->data.find("\"phase\":\"stopped\"") != std::string::npos;
+    });
+  auto stop_client = driver_node_->create_client<std_srvs::srv::Trigger>(
+    "/jtac_integration/request_stop_and_exit");
+  ASSERT_TRUE(stop_client->wait_for_service(std::chrono::seconds(2)));
+  auto goal = send_goal(
+    jtac_test_hardware::simulated_position(0),
+    jtac_test_hardware::simulated_position(1), 0.8, 0.6);
+  ASSERT_NE(goal, nullptr);
+  ASSERT_GT(max_velocity_over(60), 0.01);
+  // 请求宿主停止，刻意不发送 Action Cancel。
+  auto response = stop_client->async_send_request(
+    std::make_shared<std_srvs::srv::Trigger::Request>());
+  for (int cycle = 0; cycle < 500 &&
+    response.wait_for(std::chrono::milliseconds(0)) != std::future_status::ready; ++cycle)
+  {
+    step();
+  }
+  ASSERT_EQ(response.wait_for(std::chrono::milliseconds(0)), std::future_status::ready);
+  ASSERT_TRUE(response.get()->success);
+  auto result = wait_result(goal, 500);
+  ASSERT_TRUE(result.has_value());
+  EXPECT_EQ(result->code, rclcpp_action::ResultCode::ABORTED);
+  EXPECT_EQ(result->result->error_code, -1014);  // PROJECT_DEACTIVATED
+  EXPECT_NE(result->result->error_string.find("stop confirmed"), std::string::npos);
+  for (int cycle = 0; cycle < 500 && !stopped; ++cycle)
+  {
+    step();
+  }
+  ASSERT_TRUE(stopped);
+  EXPECT_LT(std::abs(jtac_test_hardware::simulated_velocity(0)), 0.02);
+  ASSERT_TRUE(switch_controller(false));
+  // 管理器卸载等待 RT 控制器列表切换，测试仍需推进 read/update/write。
+  std::atomic<bool> unloaded{false};
+  auto unload_result = controller_interface::return_type::ERROR;
+  std::thread unloader([&]() {
+    unload_result = manager_->unload_controller(kControllerName);
+    unloaded.store(true, std::memory_order_release);
+  });
+  while (!unloaded.load(std::memory_order_acquire))
+  {
+    step();
+  }
+  unloader.join();
+  EXPECT_EQ(unload_result, controller_interface::return_type::OK);
 }
 
 TEST_F(JtacManagerIntegrationTest, fault_latches_then_lifecycle_recovery_runs_next_trajectory)

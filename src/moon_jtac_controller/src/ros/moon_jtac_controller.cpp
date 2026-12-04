@@ -937,11 +937,16 @@ void MoonJtacController::update_exit_state_locked()
       exit_detail_ =
         "controller entered Fault while stopping; stop is not confirmed";
     }
+    else if (core_.goal_ledger_.has_pending_results())
+    {
+      exit_detail_ = "waiting for goal terminal delivery before deactivate/unload";
+    }
     else if (!core_.goal_ledger_.has_active_goal())
     {
       if (
         core_.state_machine_.state() == admittance_controller::ExecutionState::Hold &&
-        core_.takeover_stationary_verified_.load(std::memory_order_acquire))
+        (exit_stop_confirmed_.load(std::memory_order_acquire) ||
+        core_.takeover_stationary_verified_.load(std::memory_order_acquire)))
       {
         exit_phase_.store(static_cast<uint8_t>(ExitPhase::Stopped));
         exit_stop_confirmed_.store(true, std::memory_order_release);
@@ -2112,6 +2117,12 @@ void MoonJtacController::deliver_goal_results_locked()
     // 终态发送前先构造结果；准备阶段（final 反馈补发、结果分配、错误字符串）
     // 的任何异常都必须把本次领取放回待发送，不能把槽位永久留在 Delivering。
     std::shared_ptr<FollowJointTrajectory::Result> result;
+    // 宿主停止服务不经过 Action Cancel 协议，EXECUTING 不能直接进入 CANCELED。
+    // 核心仍按取消执行受控停止；ROS 层以停用原因返回 ABORTED。
+    const bool host_stop_abort = context->outcome == GoalOutcome::Cancelled &&
+      exit_requested_.load(std::memory_order_acquire) &&
+      exit_goal_id_.load(std::memory_order_acquire) == context->goal_id &&
+      !handle->is_canceling();
     try
     {
       // 终态发送前确保 final 反馈已经交付；即使周期发布被限频或延迟，
@@ -2129,8 +2140,16 @@ void MoonJtacController::deliver_goal_results_locked()
       }
       else if (context->outcome == GoalOutcome::Cancelled)
       {
-        // 终态 CANCELED 与 error_code 分离：取消是正常终态，code 为 0。
-        result->error_string = "cancelled";
+        if (host_stop_abort)
+        {
+          result->error_code = result_code::kProjectDeactivated;
+          result->error_string =
+            "aborted; code=PROJECT_DEACTIVATED; host stop requested; stop confirmed";
+        }
+        else
+        {
+          result->error_string = "cancelled";
+        }
       }
       else
       {
@@ -2195,7 +2214,14 @@ void MoonJtacController::deliver_goal_results_locked()
           handle->succeed(result);
           break;
         case GoalOutcome::Cancelled:
-          handle->canceled(result);
+          if (host_stop_abort)
+          {
+            handle->abort(result);
+          }
+          else
+          {
+            handle->canceled(result);
+          }
           break;
         case GoalOutcome::Aborted:
         default:
@@ -3165,7 +3191,6 @@ controller_interface::return_type MoonJtacController::update(
     {
       // 目标终态已决定且停止反馈已确认；结果发送完成后非实时侧再发布
       // exit_status=stopped，避免入口在目标终态之前卸载控制器。
-      exit_phase_.store(static_cast<uint8_t>(ExitPhase::Stopped));
       exit_stop_confirmed_.store(true, std::memory_order_release);
     }
     else if (core_.cycle_exit_state() == CycleExitState::Fault)

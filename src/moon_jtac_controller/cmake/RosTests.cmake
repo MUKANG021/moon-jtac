@@ -43,6 +43,7 @@ if(BUILD_TESTING)
     rclcpp
     rclcpp_action
     std_msgs
+    std_srvs
   )
   set_tests_properties(test_jtac_manager_integration PROPERTIES TIMEOUT 180)
 

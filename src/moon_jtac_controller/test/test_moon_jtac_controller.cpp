@@ -4171,6 +4171,15 @@ TEST(MoonJtacControllerTest, stop_and_exit_cancels_goal_and_confirms_stop)
     rclcpp_action::GoalResponse::REJECT);
 
   ASSERT_TRUE(rig.run_until_result());
+  // 注入目标没有 Action handle：终态发送失败时不能允许卸载。
+  rig.controller.deliver_goal_results_for_test();
+  rig.controller.update_exit_state_for_test();
+  EXPECT_EQ(
+    rig.controller.exit_phase_for_test(),
+    TestableMoonJtacController::kExitStopping);
+  EXPECT_TRUE(rig.controller.exit_stop_confirmed_for_test());
+  EXPECT_EQ(rig.controller.pending_result_count_for_test(), 1u);
+  rig.controller.acknowledge_pending_results_for_test();
   rig.controller.update_exit_state_for_test();
   EXPECT_EQ(
     rig.controller.exit_phase_for_test(),
