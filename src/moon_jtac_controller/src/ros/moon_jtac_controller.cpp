@@ -922,6 +922,13 @@ void MoonJtacController::update_exit_state_locked()
   {
     return;
   }
+  // 接收/回收与本函数共用非实时锁。RT 只改变槽位阶段，不释放槽位；
+  // 检查全部占用槽位，覆盖 accepted 晚到、等待接管及刚决定终态的目标。
+  bool outstanding_goal = false;
+  for (size_t slot = 0; slot < GoalLedger::kSlotCount; ++slot)
+  {
+    outstanding_goal = outstanding_goal || core_.goal_ledger_.context(slot) != nullptr;
+  }
   if (phase == ExitPhase::Stopped)
   {
     exit_detail_ =
@@ -937,7 +944,7 @@ void MoonJtacController::update_exit_state_locked()
       exit_detail_ =
         "controller entered Fault while stopping; stop is not confirmed";
     }
-    else if (core_.goal_ledger_.has_pending_results())
+    else if (outstanding_goal)
     {
       exit_detail_ = "waiting for goal terminal delivery before deactivate/unload";
     }

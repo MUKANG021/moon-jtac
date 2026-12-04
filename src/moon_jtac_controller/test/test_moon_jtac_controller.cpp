@@ -4213,9 +4213,18 @@ TEST(MoonJtacControllerTest, stop_and_exit_rejects_pending_goal_before_takeover)
   MoonControllerRig rig;
   rig.fixed_configuration = true;
   ASSERT_TRUE(rig.setup());
+  const auto period = rclcpp::Duration::from_seconds(0.01);
+  for (int cycle = 0; cycle < 100; ++cycle)
+  {
+    ASSERT_EQ(rig.step(rclcpp::Time(cycle * 10000000LL), period),
+      controller_interface::return_type::OK);
+  }
+  ASSERT_TRUE(rig.controller.takeover_verified_for_test());
   ASSERT_TRUE(rig.controller.inject_pending_goal(0, {0.1, 0.2}));
   ASSERT_TRUE(rig.controller.request_stop_and_exit_for_test()->success);
-  const auto period = rclcpp::Duration::from_seconds(0.01);
+  // 即使 Hold 已静止，尚未接管/尚未结案的预留目标仍阻止卸载。
+  rig.controller.update_exit_state_for_test();
+  EXPECT_EQ(rig.controller.exit_phase_for_test(), TestableMoonJtacController::kExitStopping);
   ASSERT_EQ(
     rig.controller.update(rclcpp::Time(0), period),
     controller_interface::return_type::OK);
