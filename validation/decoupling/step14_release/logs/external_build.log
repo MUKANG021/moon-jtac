@@ -1,0 +1,214 @@
+Starting >>> moon_description_v2
+-- The C compiler identification is GNU 11.4.0
+-- The CXX compiler identification is GNU 11.4.0
+-- Detecting C compiler ABI info
+-- Detecting C compiler ABI info - done
+-- Check for working C compiler: /usr/bin/cc - skipped
+-- Detecting C compile features
+-- Detecting C compile features - done
+-- Detecting CXX compiler ABI info
+-- Detecting CXX compiler ABI info - done
+-- Check for working CXX compiler: /usr/bin/c++ - skipped
+-- Detecting CXX compile features
+-- Detecting CXX compile features - done
+-- Found ament_cmake: 1.3.15 (/opt/ros/humble/share/ament_cmake/cmake)
+-- Found Python3: /usr/bin/python3 (found version "3.10.12") found components: Interpreter 
+-- Configuring done
+-- Generating done
+-- Build files have been written to: /work/build/moon_description_v2
+-- Install configuration: ""
+-- Installing: /work/install/moon_description_v2/share/moon_description_v2/config
+-- Installing: /work/install/moon_description_v2/share/moon_description_v2/config/joint_names.yaml
+-- Installing: /work/install/moon_description_v2/share/moon_description_v2/launch
+-- Installing: /work/install/moon_description_v2/share/moon_description_v2/launch/display.launch.py
+-- Installing: /work/install/moon_description_v2/share/moon_description_v2/meshes
+-- Installing: /work/install/moon_description_v2/share/moon_description_v2/meshes/RA_Link6.STL
+-- Installing: /work/install/moon_description_v2/share/moon_description_v2/meshes/LA_Link3.STL
+-- Installing: /work/install/moon_description_v2/share/moon_description_v2/meshes/arm_link7
+-- Installing: /work/install/moon_description_v2/share/moon_description_v2/meshes/arm_link7/RA_Link7_bare.stl
+-- Installing: /work/install/moon_description_v2/share/moon_description_v2/meshes/arm_link7/LA_Link7_bare.stl
+-- Installing: /work/install/moon_description_v2/share/moon_description_v2/meshes/RA_Link5.STL
+-- Installing: /work/install/moon_description_v2/share/moon_description_v2/meshes/RA_Link2.STL
+-- Installing: /work/install/moon_description_v2/share/moon_description_v2/meshes/SJZ_Link1.STL
+-- Installing: /work/install/moon_description_v2/share/moon_description_v2/meshes/LA_Link6.STL
+-- Installing: /work/install/moon_description_v2/share/moon_description_v2/meshes/LA_Link1.STL
+-- Installing: /work/install/moon_description_v2/share/moon_description_v2/meshes/Head_Link2.STL
+-- Installing: /work/install/moon_description_v2/share/moon_description_v2/meshes/LA_Link5.STL
+-- Installing: /work/install/moon_description_v2/share/moon_description_v2/meshes/RA_Link1.STL
+-- Installing: /work/install/moon_description_v2/share/moon_description_v2/meshes/Head_Link1.STL
+-- Installing: /work/install/moon_description_v2/share/moon_description_v2/meshes/Waist_Link2.STL
+-- Installing: /work/install/moon_description_v2/share/moon_description_v2/meshes/RA_Link3.STL
+-- Installing: /work/install/moon_description_v2/share/moon_description_v2/meshes/LA_Link2.STL
+-- Installing: /work/install/moon_description_v2/share/moon_description_v2/meshes/grippers
+-- Installing: /work/install/moon_description_v2/share/moon_description_v2/meshes/grippers/ag100
+-- Installing: /work/install/moon_description_v2/share/moon_description_v2/meshes/grippers/ag100/l_2_link.STL
+-- Installing: /work/install/moon_description_v2/share/moon_description_v2/meshes/grippers/ag100/r_f_link.STL
+-- Installing: /work/install/moon_description_v2/share/moon_description_v2/meshes/grippers/ag100/r_1_link.STL
+-- Installing: /work/install/moon_description_v2/share/moon_description_v2/meshes/grippers/ag100/l_f_link.STL
+-- Installing: /work/install/moon_description_v2/share/moon_description_v2/meshes/grippers/ag100/r_2_link.STL
+-- Installing: /work/install/moon_description_v2/share/moon_description_v2/meshes/grippers/ag100/l_1_link.STL
+-- Installing: /work/install/moon_description_v2/share/moon_description_v2/meshes/grippers/ag100/base_link.STL
+-- Installing: /work/install/moon_description_v2/share/moon_description_v2/meshes/grippers/dh3
+-- Installing: /work/install/moon_description_v2/share/moon_description_v2/meshes/grippers/dh3/F7_Link.STL
+-- Installing: /work/install/moon_description_v2/share/moon_description_v2/meshes/grippers/dh3/F3_Link.STL
+-- Installing: /work/install/moon_description_v2/share/moon_description_v2/meshes/grippers/dh3/F4_Link.STL
+-- Installing: /work/install/moon_description_v2/share/moon_description_v2/meshes/grippers/dh3/F1_Link.STL
+-- Installing: /work/install/moon_description_v2/share/moon_description_v2/meshes/grippers/dh3/F5_Link.STL
+-- Installing: /work/install/moon_description_v2/share/moon_description_v2/meshes/grippers/dh3/F2_Link.STL
+-- Installing: /work/install/moon_description_v2/share/moon_description_v2/meshes/grippers/dh3/base_link.STL
+-- Installing: /work/install/moon_description_v2/share/moon_description_v2/meshes/grippers/dh3/F6_Link.STL
+-- Installing: /work/install/moon_description_v2/share/moon_description_v2/meshes/LA_Link4.STL
+-- Installing: /work/install/moon_description_v2/share/moon_description_v2/meshes/Waist_Link1.STL
+-- Installing: /work/install/moon_description_v2/share/moon_description_v2/meshes/base_link.STL
+-- Installing: /work/install/moon_description_v2/share/moon_description_v2/meshes/RA_Link4.STL
+-- Installing: /work/install/moon_description_v2/share/moon_description_v2/urdf
+-- Installing: /work/install/moon_description_v2/share/moon_description_v2/urdf/moon_v2.urdf.xacro
+-- Installing: /work/install/moon_description_v2/share/moon_description_v2/urdf/left_ag100.urdf.xacro
+-- Installing: /work/install/moon_description_v2/share/moon_description_v2/rviz
+-- Installing: /work/install/moon_description_v2/share/moon_description_v2/rviz/moon.rviz
+-- Installing: /work/install/moon_description_v2/share/ament_index/resource_index/package_run_dependencies/moon_description_v2
+-- Installing: /work/install/moon_description_v2/share/ament_index/resource_index/parent_prefix_path/moon_description_v2
+-- Installing: /work/install/moon_description_v2/share/moon_description_v2/environment/ament_prefix_path.sh
+-- Installing: /work/install/moon_description_v2/share/moon_description_v2/environment/ament_prefix_path.dsv
+-- Installing: /work/install/moon_description_v2/share/moon_description_v2/environment/path.sh
+-- Installing: /work/install/moon_description_v2/share/moon_description_v2/environment/path.dsv
+-- Installing: /work/install/moon_description_v2/share/moon_description_v2/local_setup.bash
+-- Installing: /work/install/moon_description_v2/share/moon_description_v2/local_setup.sh
+-- Installing: /work/install/moon_description_v2/share/moon_description_v2/local_setup.zsh
+-- Installing: /work/install/moon_description_v2/share/moon_description_v2/local_setup.dsv
+-- Installing: /work/install/moon_description_v2/share/moon_description_v2/package.dsv
+-- Installing: /work/install/moon_description_v2/share/ament_index/resource_index/packages/moon_description_v2
+-- Installing: /work/install/moon_description_v2/share/moon_description_v2/cmake/moon_description_v2Config.cmake
+-- Installing: /work/install/moon_description_v2/share/moon_description_v2/cmake/moon_description_v2Config-version.cmake
+-- Installing: /work/install/moon_description_v2/share/moon_description_v2/package.xml
+Finished <<< moon_description_v2 [0.68s]
+Starting >>> moon_moveit_config
+-- The C compiler identification is GNU 11.4.0
+-- The CXX compiler identification is GNU 11.4.0
+-- Detecting C compiler ABI info
+-- Detecting C compiler ABI info - done
+-- Check for working C compiler: /usr/bin/cc - skipped
+-- Detecting C compile features
+-- Detecting C compile features - done
+-- Detecting CXX compiler ABI info
+-- Detecting CXX compiler ABI info - done
+-- Check for working CXX compiler: /usr/bin/c++ - skipped
+-- Detecting CXX compile features
+-- Detecting CXX compile features - done
+-- Found ament_cmake: 1.3.15 (/opt/ros/humble/share/ament_cmake/cmake)
+-- Found Python3: /usr/bin/python3 (found version "3.10.12") found components: Interpreter 
+-- Configuring done
+-- Generating done
+-- Build files have been written to: /work/build/moon_moveit_config
+Built target ament_cmake_python_copy_moon_moveit_config
+running egg_info
+creating moon_moveit_config.egg-info
+writing moon_moveit_config.egg-info/PKG-INFO
+writing dependency_links to moon_moveit_config.egg-info/dependency_links.txt
+writing top-level names to moon_moveit_config.egg-info/top_level.txt
+writing manifest file 'moon_moveit_config.egg-info/SOURCES.txt'
+reading manifest file 'moon_moveit_config.egg-info/SOURCES.txt'
+writing manifest file 'moon_moveit_config.egg-info/SOURCES.txt'
+Built target ament_cmake_python_build_moon_moveit_config_egg
+-- Install configuration: ""
+-- Installing: /work/install/moon_moveit_config/share/moon_moveit_config/environment/pythonpath.sh
+-- Installing: /work/install/moon_moveit_config/share/moon_moveit_config/environment/pythonpath.dsv
+-- Installing: /work/install/moon_moveit_config/local/lib/python3.10/dist-packages/moon_moveit_config-0.3.0-py3.10.egg-info
+-- Installing: /work/install/moon_moveit_config/local/lib/python3.10/dist-packages/moon_moveit_config-0.3.0-py3.10.egg-info/PKG-INFO
+-- Installing: /work/install/moon_moveit_config/local/lib/python3.10/dist-packages/moon_moveit_config-0.3.0-py3.10.egg-info/top_level.txt
+-- Installing: /work/install/moon_moveit_config/local/lib/python3.10/dist-packages/moon_moveit_config-0.3.0-py3.10.egg-info/SOURCES.txt
+-- Installing: /work/install/moon_moveit_config/local/lib/python3.10/dist-packages/moon_moveit_config-0.3.0-py3.10.egg-info/dependency_links.txt
+-- Installing: /work/install/moon_moveit_config/local/lib/python3.10/dist-packages/moon_moveit_config
+-- Installing: /work/install/moon_moveit_config/local/lib/python3.10/dist-packages/moon_moveit_config/__init__.py
+-- Installing: /work/install/moon_moveit_config/local/lib/python3.10/dist-packages/moon_moveit_config/jtac_mode.py
+-- Installing: /work/install/moon_moveit_config/local/lib/python3.10/dist-packages/moon_moveit_config/jtac_setup.py
+Listing '/work/install/moon_moveit_config/local/lib/python3.10/dist-packages/moon_moveit_config'...
+Compiling '/work/install/moon_moveit_config/local/lib/python3.10/dist-packages/moon_moveit_config/__init__.py'...
+Compiling '/work/install/moon_moveit_config/local/lib/python3.10/dist-packages/moon_moveit_config/jtac_mode.py'...
+Compiling '/work/install/moon_moveit_config/local/lib/python3.10/dist-packages/moon_moveit_config/jtac_setup.py'...
+-- Installing: /work/install/moon_moveit_config/lib/moon_moveit_config/spawn_admittance_chain.py
+-- Installing: /work/install/moon_moveit_config/lib/moon_moveit_config/start_jtac_mode.py
+-- Installing: /work/install/moon_moveit_config/lib/moon_moveit_config/stop_jtac_mode.py
+-- Installing: /work/install/moon_moveit_config/lib/moon_moveit_config/publish_admittance_base_transform.py
+-- Installing: /work/install/moon_moveit_config/lib/moon_moveit_config/publish_zero_ft.py
+-- Installing: /work/install/moon_moveit_config/lib/moon_moveit_config/admittance_set_manager.py
+-- Installing: /work/install/moon_moveit_config/lib/moon_moveit_config/push_switch.py
+-- Installing: /work/install/moon_moveit_config/lib/moon_moveit_config/cartesian_guard.py
+-- Installing: /work/install/moon_moveit_config/lib/moon_moveit_config/jtac_client.py
+-- Installing: /work/install/moon_moveit_config/lib/moon_moveit_config/cartesian_motion.py
+-- Installing: /work/install/moon_moveit_config/lib/moon_moveit_config/joint_run_logger.py
+-- Installing: /work/install/moon_moveit_config/lib/moon_moveit_config/left_arm_joint_step.py
+-- Installing: /work/install/moon_moveit_config/lib/moon_moveit_config/waist_arm_joint_step.py
+-- Installing: /work/install/moon_moveit_config/lib/moon_moveit_config/ft_calibrate.py
+-- Installing: /work/install/moon_moveit_config/share/ament_index/resource_index/package_run_dependencies/moon_moveit_config
+-- Installing: /work/install/moon_moveit_config/share/ament_index/resource_index/parent_prefix_path/moon_moveit_config
+-- Installing: /work/install/moon_moveit_config/share/moon_moveit_config/environment/ament_prefix_path.sh
+-- Installing: /work/install/moon_moveit_config/share/moon_moveit_config/environment/ament_prefix_path.dsv
+-- Installing: /work/install/moon_moveit_config/share/moon_moveit_config/environment/path.sh
+-- Installing: /work/install/moon_moveit_config/share/moon_moveit_config/environment/path.dsv
+-- Installing: /work/install/moon_moveit_config/share/moon_moveit_config/local_setup.bash
+-- Installing: /work/install/moon_moveit_config/share/moon_moveit_config/local_setup.sh
+-- Installing: /work/install/moon_moveit_config/share/moon_moveit_config/local_setup.zsh
+-- Installing: /work/install/moon_moveit_config/share/moon_moveit_config/local_setup.dsv
+-- Installing: /work/install/moon_moveit_config/share/moon_moveit_config/package.dsv
+-- Installing: /work/install/moon_moveit_config/share/ament_index/resource_index/packages/moon_moveit_config
+-- Installing: /work/install/moon_moveit_config/share/moon_moveit_config/cmake/moon_moveit_configConfig.cmake
+-- Installing: /work/install/moon_moveit_config/share/moon_moveit_config/cmake/moon_moveit_configConfig-version.cmake
+-- Installing: /work/install/moon_moveit_config/share/moon_moveit_config/package.xml
+-- Installing: /work/install/moon_moveit_config/share/moon_moveit_config/launch
+-- Installing: /work/install/moon_moveit_config/share/moon_moveit_config/launch/moveit_rviz.launch.py
+-- Installing: /work/install/moon_moveit_config/share/moon_moveit_config/launch/real_position.launch.py
+-- Installing: /work/install/moon_moveit_config/share/moon_moveit_config/launch/position.launch.py
+-- Installing: /work/install/moon_moveit_config/share/moon_moveit_config/launch/move_group.launch.py
+-- Installing: /work/install/moon_moveit_config/share/moon_moveit_config/launch/jtac_test.launch.py
+-- Installing: /work/install/moon_moveit_config/share/moon_moveit_config/launch/admittance.launch.py
+-- Installing: /work/install/moon_moveit_config/share/moon_moveit_config/launch/real.launch.py
+-- Installing: /work/install/moon_moveit_config/share/moon_moveit_config/launch/control.launch.py
+-- Installing: /work/install/moon_moveit_config/share/moon_moveit_config/launch/real_admittance.launch.py
+-- Installing: /work/install/moon_moveit_config/share/moon_moveit_config/launch/setup_assistant.launch.py
+-- Installing: /work/install/moon_moveit_config/share/moon_moveit_config/launch/warehouse_db.launch.py
+-- Installing: /work/install/moon_moveit_config/share/moon_moveit_config/launch/demo.launch.py
+-- Installing: /work/install/moon_moveit_config/share/moon_moveit_config/launch/static_virtual_joint_tfs.launch.py
+-- Installing: /work/install/moon_moveit_config/share/moon_moveit_config/launch/jtac.launch.py
+-- Installing: /work/install/moon_moveit_config/share/moon_moveit_config/launch/rsp.launch.py
+-- Installing: /work/install/moon_moveit_config/share/moon_moveit_config/config
+-- Installing: /work/install/moon_moveit_config/share/moon_moveit_config/config/moon_v2.urdf.xacro
+-- Installing: /work/install/moon_moveit_config/share/moon_moveit_config/config/jtac_right_controllers.yaml
+-- Installing: /work/install/moon_moveit_config/share/moon_moveit_config/config/moveit_controllers.yaml
+-- Installing: /work/install/moon_moveit_config/share/moon_moveit_config/config/initial_positions.yaml
+-- Installing: /work/install/moon_moveit_config/share/moon_moveit_config/config/ompl_planning.yaml
+-- Installing: /work/install/moon_moveit_config/share/moon_moveit_config/config/kinematics.yaml
+-- Installing: /work/install/moon_moveit_config/share/moon_moveit_config/config/moon_v2.srdf
+-- Installing: /work/install/moon_moveit_config/share/moon_moveit_config/config/jtac_left_controllers.yaml
+-- Installing: /work/install/moon_moveit_config/share/moon_moveit_config/config/pilz_cartesian_limits.yaml
+-- Installing: /work/install/moon_moveit_config/share/moon_moveit_config/config/admittance_chain.yaml
+-- Installing: /work/install/moon_moveit_config/share/moon_moveit_config/config/jtac_moveit_controllers_left.yaml
+-- Installing: /work/install/moon_moveit_config/share/moon_moveit_config/config/moon_v2.ros2_control.xacro
+-- Installing: /work/install/moon_moveit_config/share/moon_moveit_config/config/admittance_modes.yaml
+-- Installing: /work/install/moon_moveit_config/share/moon_moveit_config/config/moveit.rviz
+-- Installing: /work/install/moon_moveit_config/share/moon_moveit_config/config/jtac_moveit_controllers_right.yaml
+-- Installing: /work/install/moon_moveit_config/share/moon_moveit_config/config/jtac_mode_deployment.yaml
+-- Installing: /work/install/moon_moveit_config/share/moon_moveit_config/config/joint_limits.yaml
+-- Installing: /work/install/moon_moveit_config/share/moon_moveit_config/config/jtac_mode.yaml
+-- Installing: /work/install/moon_moveit_config/share/moon_moveit_config/config/ros2_controllers.yaml
+-- Installing: /work/install/moon_moveit_config/share/moon_moveit_config/config/moon_control.rviz
+-- Installing: /work/install/moon_moveit_config/share/moon_moveit_config/.setup_assistant
+-- Installing: /work/install/moon_moveit_config/share/moon_moveit_config/docs
+-- Installing: /work/install/moon_moveit_config/share/moon_moveit_config/docs/admittance
+-- Installing: /work/install/moon_moveit_config/share/moon_moveit_config/docs/admittance/readme.md
+-- Installing: /work/install/moon_moveit_config/share/moon_moveit_config/docs/admittance/jtac_admittance_log_review.md
+-- Installing: /work/install/moon_moveit_config/share/moon_moveit_config/docs/admittance/jtac_parameter_migration.md
+-- Installing: /work/install/moon_moveit_config/share/moon_moveit_config/docs/admittance/joint_logging.md
+-- Installing: /work/install/moon_moveit_config/share/moon_moveit_config/docs/admittance/real_static_validation.md
+-- Installing: /work/install/moon_moveit_config/share/moon_moveit_config/docs/cartesian_motion
+-- Installing: /work/install/moon_moveit_config/share/moon_moveit_config/docs/cartesian_motion/readme.md
+-- Installing: /work/install/moon_moveit_config/share/moon_moveit_config/docs/admittance_modes
+-- Installing: /work/install/moon_moveit_config/share/moon_moveit_config/docs/admittance_modes/readme.md
+-- Installing: /work/install/moon_moveit_config/lib/moon_moveit_config/joint_state_drift
+Finished <<< moon_moveit_config [0.84s]
+
+Summary: 2 packages finished [1.63s]
+moon_jtac_controller /jtac-install/moon_jtac_controller
+moon_moveit_config /work/install/moon_moveit_config
+moon_description_v2 /work/install/moon_description_v2
+PASS no old admittance package

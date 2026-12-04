@@ -1,0 +1,14 @@
+=== ledger ===
+[==========] Running 16 tests from 3 test suites.
+[==========] 16 tests from 3 test suites ran. (80 ms total)
+[  PASSED  ] 16 tests.
+=== exit gate ===
+[==========] Running 5 tests from 1 test suite.
+[==========] 5 tests from 1 test suite ran. (72 ms total)
+[  PASSED  ] 5 tests.
+=== installed plugin stop service ===
+[==========] Running 1 test from 1 test suite.
+[INFO] [1796372221.404860868] [jtac_integration]: [配置记录] 名称="未命名配置" 控制器=jtac_integration 会话=jtac_integration-20261204T081701.404748Z-50143-1 参数摘要=fnv1a64:6ddfe9f677856cc7 代码版本=1a2cace14e00[-codex/jtac-core-decoupling]+dirty
+[INFO] [1796372221.414670657] [jtac_integration]: [配置记录] 激活 名称="未命名配置" 会话=jtac_integration-20261204T081701.404748Z-50143-1 参数摘要=fnv1a64:6ddfe9f677856cc7 来源="(未提供配置来源)" 代码版本=1a2cace14e00[-codex/jtac-core-decoupling]+dirty
+[==========] 1 test from 1 test suite ran. (295 ms total)
+[  PASSED  ] 1 test.

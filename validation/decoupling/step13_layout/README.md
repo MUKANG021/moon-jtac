@@ -44,7 +44,7 @@ gtest 与 CTest 包装会被 colcon 同时计数，因此 608/429 不是独立�
 
 ROS：Ubuntu 22.04 / Humble 容器 `jtac-ros-merged`；纯构建：无 ROS/ament 的 Ubuntu 22.04 容器 `jtac-rosfree`。源码只读挂载至 `/src`，构建/安装位于 `/work`，未借用宿主 ROS 或原工程。环境信息见 `logs/environment.log`。
 
-使用 [BUILDING.md](../../../docs/BUILDING.md) 的脚本即可在准备好依赖的环境重跑。本次 ROS 构建使用 `/work/step13_ros_on` 与 `/work/step13_ros_off`，纯安装使用 `/work/step13_install`；路径只用于本次输出，不是运行依赖。容器内构建版本元数据为 `unknown`，沿用合包环境的 Git 元数据可见性；本次使用基准提交、源码哈希与日志关联实际输入。第十四步发布冻结应提供确定版本标识。
+使用 [BUILDING.md](../../../docs/BUILDING.md) 的脚本即可在准备好依赖的环境重跑。本次 ROS 构建使用 `/work/step13_ros_on` 与 `/work/step13_ros_off`，纯安装使用 `/work/step13_install`；路径只用于本次输出，不是运行依赖。本次回放的运行时版本字段为 `unknown`，使用基准提交、源码哈希与日志关联实际输入。第十四步进一步定位：构建日志有正确 Git 版本，但宏加在 ROS 外壳目标上，配置记录源码所在的核心目标没有获得该宏；已在 `25006d8` 单独修复，并验证安装库实际返回完整提交号。
 
 回放比较仅包含 `det` 字段；会话、时刻、耗时等 `nd` 字段独立保留，不作为行为一致标准。`replay_corpus.tar.gz` 保存前后各一个进程的 `run1.jsonl` 和 `observe1.jsonl`，可解包后执行：
 

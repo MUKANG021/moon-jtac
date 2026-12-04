@@ -4208,6 +4208,30 @@ TEST(MoonJtacControllerTest, stop_and_exit_does_not_claim_confirmation_while_mov
   EXPECT_FALSE(rig.controller.exit_stop_confirmed_for_test());
 }
 
+TEST(MoonJtacControllerTest, stop_and_exit_accepts_empty_ledger_after_stationary_hold)
+{
+  MoonControllerRig rig;
+  rig.fixed_configuration = true;
+  ASSERT_TRUE(rig.setup());
+  const auto period = rclcpp::Duration::from_seconds(0.01);
+  for (int cycle = 0; cycle < 100; ++cycle)
+  {
+    ASSERT_EQ(rig.step(rclcpp::Time(cycle * 10000000LL), period),
+      controller_interface::return_type::OK);
+  }
+  ASSERT_TRUE(rig.controller.takeover_verified_for_test());
+  // 空账本没有活动/预留目标，也没有待发送结果；空槽位仍会返回 context
+  // 存储地址，退出门槛必须按状态判断，不能按 context 是否为空判断。
+  ASSERT_EQ(rig.controller.pending_result_count_for_test(), 0u);
+  ASSERT_EQ(rig.controller.ready_result_count(), 0u);
+  ASSERT_TRUE(rig.controller.request_stop_and_exit_for_test()->success);
+  rig.controller.update_exit_state_for_test();
+  EXPECT_EQ(
+    rig.controller.exit_phase_for_test(),
+    TestableMoonJtacController::kExitStopped);
+  EXPECT_TRUE(rig.controller.exit_stop_confirmed_for_test());
+}
+
 TEST(MoonJtacControllerTest, stop_and_exit_rejects_pending_goal_before_takeover)
 {
   MoonControllerRig rig;

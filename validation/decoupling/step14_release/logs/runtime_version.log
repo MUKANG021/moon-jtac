@@ -1,0 +1,13 @@
+-- The CXX compiler identification is GNU 11.4.0
+-- Detecting CXX compiler ABI info
+-- Detecting CXX compiler ABI info - done
+-- Check for working CXX compiler: /usr/bin/c++ - skipped
+-- Detecting CXX compile features
+-- Detecting CXX compile features - done
+-- Configuring done
+-- Generating done
+-- Build files have been written to: /tmp/jtac-version-u0c7wkxs/build
+[ 50%] Building CXX object CMakeFiles/version_consumer.dir/main.cpp.o
+[100%] Linking CXX executable version_consumer
+[100%] Built target version_consumer
+PASS: installed marker and runtime API identify 25006d8b78a4cf7bd42f2521ba90aa9cc9d21582

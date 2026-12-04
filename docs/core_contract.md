@@ -1296,7 +1296,10 @@ wrapper: take_ready → receipt → ROS result → acknowledge(receipt) → core
 - 标准 Feedback 保持 `desired`=名义参考、`actual`=实际反馈；导纳后命令与
   偏移在 `~/jtac_status` JSON 中单独表达；速度不可用时不输出有效零值。
 - `~/request_stop_and_exit` 保持“请求 → 停止确认 → 目标结果处理 →
-  `exit_status` 发布”的顺序。
+  `exit_status` 发布”的顺序。门槛按账本状态判断：先
+  `has_active_goal()`（Reserved/Active），后 `has_pending_results()`
+  （ResultReady/Delivering）。`context(slot)` 对空槽也返回存储地址，不能
+  用来判断是否仍有目标。
 - 包名/插件 ID、C++ 类型、动态库名、Action 名称/字段/错误码、FT/position
   接口、参数前缀/版本和状态话题 QoS 保持兼容。配置包、MoveIt 与整机启动
   验收属于仓库外集成，单独记录，不因本步通过而宣称完成。

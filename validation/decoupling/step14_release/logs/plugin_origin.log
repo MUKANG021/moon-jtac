@@ -1,0 +1,51 @@
+providers=1
+provider package=moon_jtac_controller xml=/work/step14_final_ros_on/install/moon_jtac_controller/share/moon_jtac_controller/jtac_legacy_admittance.xml library=jtac_legacy_admittance_ros
+-- The CXX compiler identification is GNU 11.4.0
+-- Detecting CXX compiler ABI info
+-- Detecting CXX compiler ABI info - done
+-- Check for working CXX compiler: /usr/bin/c++ - skipped
+-- Detecting CXX compile features
+-- Detecting CXX compile features - done
+-- Found controller_interface: 2.54.4 (/opt/ros/humble/share/controller_interface/cmake)
+-- Found Python3: /usr/bin/python3 (found version "3.10.12") found components: Interpreter 
+-- Found rosidl_generator_c: 3.1.10 (/opt/ros/humble/share/rosidl_generator_c/cmake)
+-- Found rosidl_adapter: 3.1.10 (/opt/ros/humble/share/rosidl_adapter/cmake)
+-- Found rosidl_generator_cpp: 3.1.10 (/opt/ros/humble/share/rosidl_generator_cpp/cmake)
+-- Using all available rosidl_typesupport_c: rosidl_typesupport_fastrtps_c;rosidl_typesupport_introspection_c
+-- Using all available rosidl_typesupport_cpp: rosidl_typesupport_fastrtps_cpp;rosidl_typesupport_introspection_cpp
+-- Found rmw_implementation_cmake: 6.1.4 (/opt/ros/humble/share/rmw_implementation_cmake/cmake)
+-- Found rmw_fastrtps_cpp: 6.2.11 (/opt/ros/humble/share/rmw_fastrtps_cpp/cmake)
+-- Found TinyXML2 via Config file: TinyXML2_DIR-NOTFOUND
+-- Found OpenSSL: /usr/lib/x86_64-linux-gnu/libcrypto.so (found version "3.0.2")  
+-- Found TinyXML2 via Config file: TinyXML2_DIR-NOTFOUND
+-- Found FastRTPS: /opt/ros/humble/include  
+-- Found TinyXML2 via Config file: TinyXML2_DIR-NOTFOUND
+-- Found TinyXML2 via Config file: TinyXML2_DIR-NOTFOUND
+-- Using RMW implementation 'rmw_fastrtps_cpp' as default
+-- Looking for C++ include pthread.h
+-- Looking for C++ include pthread.h - found
+-- Performing Test CMAKE_HAVE_LIBC_PTHREAD
+-- Performing Test CMAKE_HAVE_LIBC_PTHREAD - Success
+-- Found Threads: TRUE  
+-- Configuring done
+-- Generating done
+-- Build files have been written to: /work/step14_final_origin/build
+[ 50%] Building CXX object CMakeFiles/plugin_origin_probe.dir/plugin_origin_probe.cpp.o
+[100%] Linking CXX executable plugin_origin_probe
+[100%] Built target plugin_origin_probe
+class=admittance_controller/AdmittanceController
+xml_path=/opt/ros/humble/share/controller_manager/test/test_controller/test_controller.xml
+xml_path=/opt/ros/humble/share/controller_manager/test/test_controller_failed_init/test_controller_failed_init.xml
+xml_path=/opt/ros/humble/share/controller_manager/test/test_chainable_controller/test_chainable_controller.xml
+xml_path=/opt/ros/humble/share/controller_manager/test/test_controller_with_interfaces/test_controller_with_interfaces.xml
+xml_path=/opt/ros/humble/share/controller_manager/test/test_controller_failed_activate/test_controller_failed_activate.xml
+xml_path=/opt/ros/humble/share/joint_trajectory_controller/joint_trajectory_plugin.xml
+xml_path=/work/step14_final_ros_on/install/moon_jtac_controller/share/moon_jtac_controller/moon_jtac_controller.xml
+xml_path=/work/step14_final_ros_on/install/moon_jtac_controller/share/moon_jtac_controller/jtac_legacy_admittance.xml
+manifest=/work/step14_final_ros_on/install/moon_jtac_controller/share/moon_jtac_controller/jtac_legacy_admittance.xml
+package=moon_jtac_controller
+library=/work/step14_final_ros_on/install/moon_jtac_controller/lib/libjtac_legacy_admittance_ros.so
+loaded_object=/work/step14_final_ros_on/install/moon_jtac_controller/lib/libjtac_legacy_admittance_ros.so
+maps_match=73c5e1200000-73c5e12f6000 r--p 00000000 103:06 4213800                   /work/step14_final_ros_on/install/moon_jtac_controller/lib/libjtac_legacy_admittance_ros.so
+origin_check=PASS
+plugin origin verification passed: /work/step14_final_origin

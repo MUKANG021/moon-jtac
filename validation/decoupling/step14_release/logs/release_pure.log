@@ -1,0 +1,151 @@
+-- moon_jtac_controller code version: 1a2cace14e001203c8b95b11b5a7fd11f6e3ed68
+-- Configuring done
+-- Generating done
+-- Build files have been written to: /work/step14_verified_install/build
+Consolidate compiler generated dependencies of target jtac_portable_admittance
+Consolidate compiler generated dependencies of target jtac_pure_types_compile_check
+[  5%] Built target jtac_portable_admittance
+[  7%] Built target jtac_pure_types_compile_check
+Consolidate compiler generated dependencies of target jtac_portable_execution
+[ 21%] Built target jtac_portable_execution
+Consolidate compiler generated dependencies of target test_admittance_core
+Consolidate compiler generated dependencies of target jtac_portable_trajectory
+[ 25%] Built target test_admittance_core
+[ 27%] Building CXX object CMakeFiles/jtac_portable_trajectory.dir/src/trajectory/trajectory_validator.cpp.o
+Consolidate compiler generated dependencies of target test_admittance_equivalence
+[ 31%] Built target test_admittance_equivalence
+Consolidate compiler generated dependencies of target test_admittance_runtime
+[ 35%] Built target test_admittance_runtime
+Consolidate compiler generated dependencies of target test_stop_generator
+[ 39%] Built target test_stop_generator
+Consolidate compiler generated dependencies of target test_execution_state_machine
+[ 43%] Built target test_execution_state_machine
+Consolidate compiler generated dependencies of target test_execution_common
+[ 47%] Built target test_execution_common
+[ 49%] Building CXX object CMakeFiles/jtac_portable_trajectory.dir/src/trajectory/trajectory_tolerances.cpp.o
+[ 50%] Building CXX object CMakeFiles/jtac_portable_trajectory.dir/src/trajectory/trajectory_sampler.cpp.o
+[ 52%] Building CXX object CMakeFiles/jtac_portable_trajectory.dir/src/trajectory/goal_management.cpp.o
+[ 54%] Building CXX object CMakeFiles/jtac_portable_trajectory.dir/src/types/configuration_record.cpp.o
+[ 56%] Building CXX object CMakeFiles/jtac_portable_trajectory.dir/src/core/goal_ledger.cpp.o
+[ 58%] Building CXX object CMakeFiles/jtac_portable_trajectory.dir/src/core/parameter_snapshot.cpp.o
+[ 60%] Building CXX object CMakeFiles/jtac_portable_trajectory.dir/src/core/feedback_snapshot.cpp.o
+[ 62%] Building CXX object CMakeFiles/jtac_portable_trajectory.dir/src/types/jtac_configuration.cpp.o
+[ 64%] Building CXX object CMakeFiles/jtac_portable_trajectory.dir/src/types/cycle_clock.cpp.o
+[ 66%] Building CXX object CMakeFiles/jtac_portable_trajectory.dir/src/core/admittance_runtime_adapter.cpp.o
+[ 68%] Linking CXX static library libjtac_portable_trajectory.a
+[ 68%] Built target jtac_portable_trajectory
+Consolidate compiler generated dependencies of target jtac_portable_core
+Consolidate compiler generated dependencies of target test_trajectory_pure
+[ 72%] Built target jtac_portable_core
+[ 74%] Linking CXX executable test_trajectory_pure
+Consolidate compiler generated dependencies of target test_configuration_pure
+[ 76%] Linking CXX executable test_configuration_pure
+[ 78%] Built target test_trajectory_pure
+[ 80%] Built target test_configuration_pure
+Consolidate compiler generated dependencies of target test_goal_management_pure
+Consolidate compiler generated dependencies of target test_jtac_core_pure
+[ 82%] Linking CXX executable test_goal_management_pure
+[ 84%] Linking CXX executable test_jtac_core_pure
+[ 86%] Built target test_goal_management_pure
+[ 88%] Built target test_jtac_core_pure
+Consolidate compiler generated dependencies of target test_admittance_runtime_adapter
+Consolidate compiler generated dependencies of target measure_core_cycle
+[ 90%] Linking CXX executable test_admittance_runtime_adapter
+[ 92%] Linking CXX executable measure_core_cycle
+[ 94%] Built target test_admittance_runtime_adapter
+[ 96%] Built target measure_core_cycle
+Consolidate compiler generated dependencies of target pure_jtac_demo
+[ 98%] Linking CXX executable pure_jtac_demo
+[100%] Built target pure_jtac_demo
+Internal ctest changing into directory: /work/step14_verified_install/build
+Test project /work/step14_verified_install/build
+      Start  1: pure_jtac_demo
+ 1/12 Test  #1: pure_jtac_demo ...................   Passed    0.00 sec
+      Start  2: admittance_core
+ 2/12 Test  #2: admittance_core ..................   Passed    0.01 sec
+      Start  3: admittance_equivalence
+ 3/12 Test  #3: admittance_equivalence ...........   Passed    0.00 sec
+      Start  4: admittance_runtime
+ 4/12 Test  #4: admittance_runtime ...............   Passed    0.01 sec
+      Start  5: stop_generator
+ 5/12 Test  #5: stop_generator ...................   Passed    0.00 sec
+      Start  6: execution_state_machine
+ 6/12 Test  #6: execution_state_machine ..........   Passed    0.00 sec
+      Start  7: execution_common
+ 7/12 Test  #7: execution_common .................   Passed    0.00 sec
+      Start  8: trajectory_pure
+ 8/12 Test  #8: trajectory_pure ..................   Passed    0.13 sec
+      Start  9: configuration_pure
+ 9/12 Test  #9: configuration_pure ...............   Passed    0.00 sec
+      Start 10: goal_management_pure
+10/12 Test #10: goal_management_pure .............   Passed    0.07 sec
+      Start 11: jtac_core_pure
+11/12 Test #11: jtac_core_pure ...................   Passed    0.07 sec
+      Start 12: admittance_runtime_adapter
+12/12 Test #12: admittance_runtime_adapter .......   Passed    0.00 sec
+
+100% tests passed, 0 tests failed out of 12
+
+Total Test time (real) =   0.33 sec
+-- Install configuration: "Release"
+-- Up-to-date: /work/step14_verified_install/prefix/include/moon_jtac_controller/admittance_input.hpp
+-- Up-to-date: /work/step14_verified_install/prefix/include/moon_jtac_controller/admittance_runtime_adapter.hpp
+-- Up-to-date: /work/step14_verified_install/prefix/include/moon_jtac_controller/command_sink.hpp
+-- Up-to-date: /work/step14_verified_install/prefix/include/moon_jtac_controller/configuration_record.hpp
+-- Up-to-date: /work/step14_verified_install/prefix/include/moon_jtac_controller/execution_trace.hpp
+-- Up-to-date: /work/step14_verified_install/prefix/include/moon_jtac_controller/feedback_snapshot.hpp
+-- Up-to-date: /work/step14_verified_install/prefix/include/moon_jtac_controller/goal_context.hpp
+-- Up-to-date: /work/step14_verified_install/prefix/include/moon_jtac_controller/goal_ledger.hpp
+-- Up-to-date: /work/step14_verified_install/prefix/include/moon_jtac_controller/goal_management.hpp
+-- Up-to-date: /work/step14_verified_install/prefix/include/moon_jtac_controller/jtac_core.hpp
+-- Up-to-date: /work/step14_verified_install/prefix/include/moon_jtac_controller/parameter_snapshot.hpp
+-- Up-to-date: /work/step14_verified_install/prefix/include/moon_jtac_controller/prepared_trajectory.hpp
+-- Up-to-date: /work/step14_verified_install/prefix/include/moon_jtac_controller/trajectory_polynomial.hpp
+-- Up-to-date: /work/step14_verified_install/prefix/include/moon_jtac_controller/trajectory_sampler.hpp
+-- Up-to-date: /work/step14_verified_install/prefix/include/moon_jtac_controller/trajectory_tolerances.hpp
+-- Up-to-date: /work/step14_verified_install/prefix/include/moon_jtac_controller/trajectory_validator.hpp
+-- Up-to-date: /work/step14_verified_install/prefix/include/moon_jtac_controller/triple_buffer.hpp
+-- Up-to-date: /work/step14_verified_install/prefix/include/moon_jtac_controller/types/cycle_clock.hpp
+-- Up-to-date: /work/step14_verified_install/prefix/include/moon_jtac_controller/types/cycle_interface.hpp
+-- Up-to-date: /work/step14_verified_install/prefix/include/moon_jtac_controller/types/jtac_configuration.hpp
+-- Up-to-date: /work/step14_verified_install/prefix/include/moon_jtac_controller/types/trajectory_request.hpp
+-- Up-to-date: /work/step14_verified_install/prefix/include/admittance_controller/admittance_core.hpp
+-- Up-to-date: /work/step14_verified_install/prefix/include/admittance_controller/admittance_limit_rule.hpp
+-- Up-to-date: /work/step14_verified_install/prefix/include/admittance_controller/admittance_runtime.hpp
+-- Up-to-date: /work/step14_verified_install/prefix/include/admittance_controller/brake_feasibility.hpp
+-- Up-to-date: /work/step14_verified_install/prefix/include/admittance_controller/command_history.hpp
+-- Up-to-date: /work/step14_verified_install/prefix/include/admittance_controller/execution_common.hpp
+-- Up-to-date: /work/step14_verified_install/prefix/include/admittance_controller/execution_state_machine.hpp
+-- Up-to-date: /work/step14_verified_install/prefix/include/admittance_controller/fault_types.hpp
+-- Up-to-date: /work/step14_verified_install/prefix/include/admittance_controller/joint_command_types.hpp
+-- Up-to-date: /work/step14_verified_install/prefix/include/admittance_controller/kinematics_contract.hpp
+-- Up-to-date: /work/step14_verified_install/prefix/include/admittance_controller/stop_generator.hpp
+-- Up-to-date: /work/step14_verified_install/prefix/include/admittance_controller/wrench_processor.hpp
+-- Up-to-date: /work/step14_verified_install/prefix/lib/libjtac_portable_admittance.a
+-- Up-to-date: /work/step14_verified_install/prefix/lib/libjtac_portable_execution.a
+-- Installing: /work/step14_verified_install/prefix/lib/libjtac_portable_trajectory.a
+-- Up-to-date: /work/step14_verified_install/prefix/lib/libjtac_portable_core.a
+-- Up-to-date: /work/step14_verified_install/prefix/lib/cmake/MoonJtac/MoonJtacTargets.cmake
+-- Up-to-date: /work/step14_verified_install/prefix/lib/cmake/MoonJtac/MoonJtacTargets-release.cmake
+-- Up-to-date: /work/step14_verified_install/prefix/lib/cmake/MoonJtac/MoonJtacConfig.cmake
+-- Up-to-date: /work/step14_verified_install/prefix/lib/cmake/MoonJtac/MoonJtacConfigVersion.cmake
+-- Installing: /work/step14_verified_install/prefix/share/MoonJtac/SOURCE_VERSION
+checked 43 free-function declarations in 33 installed headers against 4 archives
+-- The CXX compiler identification is GNU 11.4.0
+-- Detecting CXX compiler ABI info
+-- Detecting CXX compiler ABI info - done
+-- Check for working CXX compiler: /usr/bin/c++ - skipped
+-- Detecting CXX compile features
+-- Detecting CXX compile features - done
+-- Configuring done
+-- Generating done
+-- Build files have been written to: /work/step14_verified_install/consumer_build
+[ 25%] Building CXX object CMakeFiles/core_consumer.dir/core_consumer.cpp.o
+[ 50%] Building CXX object CMakeFiles/admittance_consumer.dir/admittance_consumer.cpp.o
+[ 75%] Linking CXX executable admittance_consumer
+[ 75%] Built target admittance_consumer
+[100%] Linking CXX executable core_consumer
+[100%] Built target core_consumer
+installed core consumer ok: 1 joint(s)
+installed admittance consumer ok
+Install/export/consumer verification passed: /work/step14_verified_install

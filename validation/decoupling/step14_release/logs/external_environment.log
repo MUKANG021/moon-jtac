@@ -1,0 +1,19 @@
+PRETTY_NAME="Ubuntu 22.04.5 LTS"
+NAME="Ubuntu"
+VERSION_ID="22.04"
+VERSION="22.04.5 LTS (Jammy Jellyfish)"
+VERSION_CODENAME=jammy
+ID=ubuntu
+ID_LIKE=debian
+HOME_URL="https://www.ubuntu.com/"
+SUPPORT_URL="https://help.ubuntu.com/"
+BUG_REPORT_URL="https://bugs.launchpad.net/ubuntu/"
+PRIVACY_POLICY_URL="https://www.ubuntu.com/legal/terms-and-policies/privacy-policy"
+UBUNTU_CODENAME=jammy
+ros-humble-controller-manager	2.54.4-1jammy.20261110.114722
+ros-humble-forward-command-controller	2.54.1-1jammy.20261110.120150
+ros-humble-kinematics-interface-kdl	0.4.3-1jammy.20261110.113438
+ros-humble-moveit-configs-utils	2.5.10-1jammy.20261105.230856
+ros-humble-moveit-ros-move-group	2.5.10-1jammy.20261110.143145
+NO_SYSTEM_LEGACY_PACKAGE
+25006d8b78a4cf7bd42f2521ba90aa9cc9d21582

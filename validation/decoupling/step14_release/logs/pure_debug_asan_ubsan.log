@@ -1,0 +1,30 @@
+Internal ctest changing into directory: /work/step14_debug
+Test project /work/step14_debug
+      Start  1: pure_jtac_demo
+ 1/12 Test  #1: pure_jtac_demo ...................   Passed    0.17 sec
+      Start  2: admittance_core
+ 2/12 Test  #2: admittance_core ..................   Passed    3.39 sec
+      Start  3: admittance_equivalence
+ 3/12 Test  #3: admittance_equivalence ...........   Passed    1.21 sec
+      Start  4: admittance_runtime
+ 4/12 Test  #4: admittance_runtime ...............   Passed    1.55 sec
+      Start  5: stop_generator
+ 5/12 Test  #5: stop_generator ...................   Passed    0.00 sec
+      Start  6: execution_state_machine
+ 6/12 Test  #6: execution_state_machine ..........   Passed    0.01 sec
+      Start  7: execution_common
+ 7/12 Test  #7: execution_common .................   Passed    0.01 sec
+      Start  8: trajectory_pure
+ 8/12 Test  #8: trajectory_pure ..................   Passed    0.41 sec
+      Start  9: configuration_pure
+ 9/12 Test  #9: configuration_pure ...............   Passed    0.02 sec
+      Start 10: goal_management_pure
+10/12 Test #10: goal_management_pure .............   Passed    0.09 sec
+      Start 11: jtac_core_pure
+11/12 Test #11: jtac_core_pure ...................   Passed    0.58 sec
+      Start 12: admittance_runtime_adapter
+12/12 Test #12: admittance_runtime_adapter .......   Passed    0.01 sec
+
+100% tests passed, 0 tests failed out of 12
+
+Total Test time (real) =   7.44 sec

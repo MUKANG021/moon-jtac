@@ -1,0 +1,664 @@
+Reading package lists...
+Building dependency tree...
+Reading state information...
+ros-humble-robot-state-publisher is already the newest version (3.0.3-2jammy.20261110.103121).
+ros-humble-robot-state-publisher set to manually installed.
+The following additional packages will be installed:
+  autoconf automake autotools-dev gfortran-11 ibverbs-providers icu-devtools
+  libaec-dev libaec0 libassimp-dev libassimp5 libboost-all-dev
+  libboost-atomic-dev libboost-atomic1.74-dev libboost-atomic1.74.0
+  libboost-chrono-dev libboost-chrono1.74-dev libboost-chrono1.74.0
+  libboost-container-dev libboost-container1.74-dev libboost-container1.74.0
+  libboost-context-dev libboost-context1.74-dev libboost-context1.74.0
+  libboost-coroutine-dev libboost-coroutine1.74-dev libboost-coroutine1.74.0
+  libboost-date-time-dev libboost-date-time1.74-dev libboost-date-time1.74.0
+  libboost-exception-dev libboost-exception1.74-dev libboost-fiber-dev
+  libboost-fiber1.74-dev libboost-fiber1.74.0 libboost-filesystem-dev
+  libboost-filesystem1.74-dev libboost-filesystem1.74.0 libboost-graph-dev
+  libboost-graph-parallel-dev libboost-graph-parallel1.74-dev
+  libboost-graph-parallel1.74.0 libboost-graph1.74-dev libboost-graph1.74.0
+  libboost-iostreams-dev libboost-iostreams1.74-dev libboost-iostreams1.74.0
+  libboost-locale-dev libboost-locale1.74-dev libboost-locale1.74.0
+  libboost-log-dev libboost-log1.74-dev libboost-log1.74.0 libboost-math-dev
+  libboost-math1.74-dev libboost-math1.74.0 libboost-mpi-dev
+  libboost-mpi-python-dev libboost-mpi-python1.74-dev
+  libboost-mpi-python1.74.0 libboost-mpi1.74-dev libboost-mpi1.74.0
+  libboost-nowide-dev libboost-nowide1.74-dev libboost-nowide1.74.0
+  libboost-numpy-dev libboost-numpy1.74-dev libboost-numpy1.74.0
+  libboost-program-options-dev libboost-program-options1.74-dev
+  libboost-program-options1.74.0 libboost-python-dev libboost-python1.74-dev
+  libboost-python1.74.0 libboost-random-dev libboost-random1.74-dev
+  libboost-random1.74.0 libboost-regex-dev libboost-regex1.74-dev
+  libboost-regex1.74.0 libboost-serialization-dev
+  libboost-serialization1.74-dev libboost-serialization1.74.0
+  libboost-stacktrace-dev libboost-stacktrace1.74-dev
+  libboost-stacktrace1.74.0 libboost-system-dev libboost-system1.74-dev
+  libboost-system1.74.0 libboost-test-dev libboost-test1.74-dev
+  libboost-test1.74.0 libboost-thread-dev libboost-thread1.74-dev
+  libboost-thread1.74.0 libboost-timer-dev libboost-timer1.74-dev
+  libboost-timer1.74.0 libboost-tools-dev libboost-type-erasure-dev
+  libboost-type-erasure1.74-dev libboost-type-erasure1.74.0 libboost-wave-dev
+  libboost-wave1.74-dev libboost-wave1.74.0 libboost1.74-tools-dev libcbor0.8
+  libccd-dev libccd2 libcurl4-openssl-dev libdraco-dev libdraco4 libedit2
+  libevent-2.1-7 libevent-core-2.1-7 libevent-dev libevent-extra-2.1-7
+  libevent-openssl-2.1-7 libevent-pthreads-2.1-7 libfabric1 libfcl-dev
+  libfcl0.7 libfido2-1 libflann-dev libflann1.9 libgfortran-11-dev
+  libhdf5-mpi-dev libhdf5-openmpi-103-1 libhdf5-openmpi-cpp-103-1
+  libhdf5-openmpi-dev libhdf5-openmpi-fortran-102 libhdf5-openmpi-hl-100
+  libhdf5-openmpi-hl-cpp-100 libhdf5-openmpi-hl-fortran-100 libhwloc-dev
+  libhwloc-plugins libhwloc15 libibverbs-dev libibverbs1 libicu-dev libicu70
+  libjpeg-dev libjpeg-turbo8-dev libjpeg8-dev libjs-jquery-ui libllvm14
+  libltdl-dev liblz4-dev libminizip-dev libminizip1 libnl-3-200 libnl-3-dev
+  libnl-route-3-200 libnl-route-3-dev libnuma-dev libnuma1 liboctomap-dev
+  liboctomap1.9 libomp-14-dev libomp-dev libomp5-14 libopenmpi-dev libopenmpi3
+  libpciaccess0 libpmix-dev libpmix2 libpsm-infinipath1 libpsm2-2 libqhull-dev
+  libqhull-r8.0 libqhull8.0 libqhullcpp8.0 librdmacm1 libsigsegv2 libsz2
+  libucx0 libxnvctrl0 m4 mpi-default-bin mpi-default-dev ocl-icd-libopencl1
+  openmpi-bin openmpi-common openssh-client ros-humble-eigen-stl-containers
+  ros-humble-geometric-shapes ros-humble-launch-param-builder
+  ros-humble-libcurl-vendor ros-humble-moveit-common ros-humble-moveit-core
+  ros-humble-moveit-msgs ros-humble-moveit-ros-occupancy-map-monitor
+  ros-humble-moveit-ros-planning ros-humble-object-recognition-msgs
+  ros-humble-octomap ros-humble-octomap-msgs ros-humble-ompl
+  ros-humble-random-numbers ros-humble-resource-retriever ros-humble-ruckig
+  ros-humble-srdfdom ros-humble-urdfdom-py
+Suggested packages:
+  autoconf-archive gnu-standards autoconf-doc libtool gettext
+  gfortran-11-multilib gfortran-11-doc libcoarrays-dev libboost1.74-doc gccxml
+  xsltproc doxygen docbook-xml docbook-xsl default-jdk fop libcurl4-doc
+  libidn11-dev libkrb5-dev libldap2-dev librtmp-dev libssh2-1-dev libhdf5-doc
+  libhwloc-contrib-plugins icu-doc libjs-jquery-ui-docs libtool-doc
+  libomp-14-doc openmpi-doc pciutils m4-doc opencl-icd gfortran
+  | fortran-compiler keychain libpam-ssh monkeysphere ssh-askpass
+Recommended packages:
+  javascript-common libtool libcoarrays-openmpi-dev xauth
+The following NEW packages will be installed:
+  autoconf automake autotools-dev gfortran-11 ibverbs-providers icu-devtools
+  libaec-dev libaec0 libassimp-dev libassimp5 libboost-all-dev
+  libboost-atomic-dev libboost-atomic1.74-dev libboost-atomic1.74.0
+  libboost-chrono-dev libboost-chrono1.74-dev libboost-chrono1.74.0
+  libboost-container-dev libboost-container1.74-dev libboost-container1.74.0
+  libboost-context-dev libboost-context1.74-dev libboost-context1.74.0
+  libboost-coroutine-dev libboost-coroutine1.74-dev libboost-coroutine1.74.0
+  libboost-date-time-dev libboost-date-time1.74-dev libboost-date-time1.74.0
+  libboost-exception-dev libboost-exception1.74-dev libboost-fiber-dev
+  libboost-fiber1.74-dev libboost-fiber1.74.0 libboost-filesystem-dev
+  libboost-filesystem1.74-dev libboost-filesystem1.74.0 libboost-graph-dev
+  libboost-graph-parallel-dev libboost-graph-parallel1.74-dev
+  libboost-graph-parallel1.74.0 libboost-graph1.74-dev libboost-graph1.74.0
+  libboost-iostreams-dev libboost-iostreams1.74-dev libboost-iostreams1.74.0
+  libboost-locale-dev libboost-locale1.74-dev libboost-locale1.74.0
+  libboost-log-dev libboost-log1.74-dev libboost-log1.74.0 libboost-math-dev
+  libboost-math1.74-dev libboost-math1.74.0 libboost-mpi-dev
+  libboost-mpi-python-dev libboost-mpi-python1.74-dev
+  libboost-mpi-python1.74.0 libboost-mpi1.74-dev libboost-mpi1.74.0
+  libboost-nowide-dev libboost-nowide1.74-dev libboost-nowide1.74.0
+  libboost-numpy-dev libboost-numpy1.74-dev libboost-numpy1.74.0
+  libboost-program-options-dev libboost-program-options1.74-dev
+  libboost-program-options1.74.0 libboost-python-dev libboost-python1.74-dev
+  libboost-python1.74.0 libboost-random-dev libboost-random1.74-dev
+  libboost-random1.74.0 libboost-regex-dev libboost-regex1.74-dev
+  libboost-regex1.74.0 libboost-serialization-dev
+  libboost-serialization1.74-dev libboost-serialization1.74.0
+  libboost-stacktrace-dev libboost-stacktrace1.74-dev
+  libboost-stacktrace1.74.0 libboost-system-dev libboost-system1.74-dev
+  libboost-system1.74.0 libboost-test-dev libboost-test1.74-dev
+  libboost-test1.74.0 libboost-thread-dev libboost-thread1.74-dev
+  libboost-thread1.74.0 libboost-timer-dev libboost-timer1.74-dev
+  libboost-timer1.74.0 libboost-tools-dev libboost-type-erasure-dev
+  libboost-type-erasure1.74-dev libboost-type-erasure1.74.0 libboost-wave-dev
+  libboost-wave1.74-dev libboost-wave1.74.0 libboost1.74-tools-dev libcbor0.8
+  libccd-dev libccd2 libcurl4-openssl-dev libdraco-dev libdraco4 libedit2
+  libevent-2.1-7 libevent-core-2.1-7 libevent-dev libevent-extra-2.1-7
+  libevent-openssl-2.1-7 libevent-pthreads-2.1-7 libfabric1 libfcl-dev
+  libfcl0.7 libfido2-1 libflann-dev libflann1.9 libgfortran-11-dev
+  libhdf5-mpi-dev libhdf5-openmpi-103-1 libhdf5-openmpi-cpp-103-1
+  libhdf5-openmpi-dev libhdf5-openmpi-fortran-102 libhdf5-openmpi-hl-100
+  libhdf5-openmpi-hl-cpp-100 libhdf5-openmpi-hl-fortran-100 libhwloc-dev
+  libhwloc-plugins libhwloc15 libibverbs-dev libibverbs1 libicu-dev
+  libjpeg-dev libjpeg-turbo8-dev libjpeg8-dev libjs-jquery-ui libllvm14
+  libltdl-dev liblz4-dev libminizip-dev libminizip1 libnl-3-200 libnl-3-dev
+  libnl-route-3-200 libnl-route-3-dev libnuma-dev libnuma1 liboctomap-dev
+  liboctomap1.9 libomp-14-dev libomp-dev libomp5-14 libopenmpi-dev libopenmpi3
+  libpciaccess0 libpmix-dev libpmix2 libpsm-infinipath1 libpsm2-2 libqhull-dev
+  libqhull-r8.0 libqhull8.0 libqhullcpp8.0 librdmacm1 libsigsegv2 libsz2
+  libucx0 libxnvctrl0 m4 mpi-default-bin mpi-default-dev ocl-icd-libopencl1
+  openmpi-bin openmpi-common openssh-client ros-humble-eigen-stl-containers
+  ros-humble-force-torque-sensor-broadcaster
+  ros-humble-forward-command-controller ros-humble-geometric-shapes
+  ros-humble-joint-state-broadcaster ros-humble-launch-param-builder
+  ros-humble-libcurl-vendor ros-humble-moveit-common
+  ros-humble-moveit-configs-utils ros-humble-moveit-core
+  ros-humble-moveit-kinematics ros-humble-moveit-msgs
+  ros-humble-moveit-planners-ompl ros-humble-moveit-ros-move-group
+  ros-humble-moveit-ros-occupancy-map-monitor ros-humble-moveit-ros-planning
+  ros-humble-moveit-simple-controller-manager
+  ros-humble-object-recognition-msgs ros-humble-octomap
+  ros-humble-octomap-msgs ros-humble-ompl ros-humble-random-numbers
+  ros-humble-resource-retriever ros-humble-ruckig ros-humble-srdfdom
+  ros-humble-urdfdom-py ros-humble-xacro
+The following packages will be upgraded:
+  libicu70
+1 upgraded, 209 newly installed, 0 to remove and 31 not upgraded.
+Need to get 115 MB of archives.
+After this operation, 567 MB of additional disk space will be used.
+Get:1 http://archive.ubuntu.com/ubuntu jammy-updates/main amd64 libicu70 amd64 70.1-2ubuntu1.1 [10.6 MB]
+Get:2 http://packages.ros.org/ros2/ubuntu jammy/main amd64 ros-humble-eigen-stl-containers amd64 1.1.0-1jammy.20261031.124219 [10.1 kB]
+Get:3 http://packages.ros.org/ros2/ubuntu jammy/main amd64 ros-humble-force-torque-sensor-broadcaster amd64 2.54.1-1jammy.20261110.120250 [179 kB]
+Get:4 http://packages.ros.org/ros2/ubuntu jammy/main amd64 ros-humble-forward-command-controller amd64 2.54.1-1jammy.20261110.120150 [123 kB]
+Get:5 http://packages.ros.org/ros2/ubuntu jammy/main amd64 ros-humble-random-numbers amd64 2.0.5-1jammy.20261031.123736 [29.5 kB]
+Get:6 http://archive.ubuntu.com/ubuntu jammy/main amd64 libcbor0.8 amd64 0.8.0-2ubuntu1 [24.6 kB]
+Get:7 http://packages.ros.org/ros2/ubuntu jammy/main amd64 ros-humble-libcurl-vendor amd64 3.1.3-1jammy.20261031.124720 [7098 B]
+Get:8 http://packages.ros.org/ros2/ubuntu jammy/main amd64 ros-humble-resource-retriever amd64 3.1.3-1jammy.20261031.175200 [20.9 kB]
+Get:9 http://packages.ros.org/ros2/ubuntu jammy/main amd64 ros-humble-geometric-shapes amd64 2.3.4-1jammy.20261110.094430 [102 kB]
+Get:10 http://archive.ubuntu.com/ubuntu jammy/main amd64 libedit2 amd64 3.1-20210910-1build1 [96.8 kB]
+Get:11 http://packages.ros.org/ros2/ubuntu jammy/main amd64 ros-humble-joint-state-broadcaster amd64 2.54.1-1jammy.20261110.120247 [96.3 kB]
+Get:12 http://packages.ros.org/ros2/ubuntu jammy/main amd64 ros-humble-xacro amd64 2.1.1-1jammy.20261031.125215 [37.8 kB]
+Get:13 http://archive.ubuntu.com/ubuntu jammy/main amd64 libfido2-1 amd64 1.10.0-1 [82.8 kB]
+Get:14 http://packages.ros.org/ros2/ubuntu jammy/main amd64 ros-humble-launch-param-builder amd64 0.1.1-1jammy.20261105.225802 [8304 B]
+Get:15 http://packages.ros.org/ros2/ubuntu jammy/main amd64 ros-humble-moveit-common amd64 2.5.10-1jammy.20261031.174609 [8278 B]
+Get:16 http://archive.ubuntu.com/ubuntu jammy/main amd64 libnuma1 amd64 2.0.14-3ubuntu2 [22.5 kB]
+Get:17 http://packages.ros.org/ros2/ubuntu jammy/main amd64 ros-humble-urdfdom-py amd64 1.2.1-1jammy.20261105.225806 [34.0 kB]
+Get:18 http://packages.ros.org/ros2/ubuntu jammy/main amd64 ros-humble-srdfdom amd64 2.0.7-1jammy.20261105.230455 [62.0 kB]
+Get:19 http://archive.ubuntu.com/ubuntu jammy-updates/main amd64 openssh-client amd64 1:8.9p1-3ubuntu0.18 [905 kB]
+Get:20 http://packages.ros.org/ros2/ubuntu jammy/main amd64 ros-humble-moveit-configs-utils amd64 2.5.10-1jammy.20261105.230856 [24.9 kB]
+Get:21 http://packages.ros.org/ros2/ubuntu jammy/main amd64 ros-humble-octomap amd64 1.9.8-1jammy.20260226.005011 [227 kB]
+Get:22 http://archive.ubuntu.com/ubuntu jammy/main amd64 libsigsegv2 amd64 2.13-1ubuntu3 [14.6 kB]
+Get:23 http://packages.ros.org/ros2/ubuntu jammy/main amd64 ros-humble-object-recognition-msgs amd64 2.0.0-3jammy.20261105.205153 [163 kB]
+Get:24 http://archive.ubuntu.com/ubuntu jammy/main amd64 m4 amd64 1.4.18-5ubuntu2 [199 kB]
+Get:25 http://packages.ros.org/ros2/ubuntu jammy/main amd64 ros-humble-octomap-msgs amd64 2.0.1-1jammy.20261105.204753 [82.3 kB]
+Get:26 http://packages.ros.org/ros2/ubuntu jammy/main amd64 ros-humble-moveit-msgs amd64 2.2.3-1jammy.20261105.205546 [1097 kB]
+Get:27 http://archive.ubuntu.com/ubuntu jammy/main amd64 autoconf all 2.71-2 [338 kB]
+Get:28 http://packages.ros.org/ros2/ubuntu jammy/main amd64 ros-humble-ruckig amd64 0.9.2-1jammy.20260226.012139 [76.6 kB]
+Get:29 http://packages.ros.org/ros2/ubuntu jammy/main amd64 ros-humble-moveit-core amd64 2.5.10-1jammy.20261110.124105 [1165 kB]
+Get:30 http://archive.ubuntu.com/ubuntu jammy/main amd64 autotools-dev all 20220109.1 [44.9 kB]
+Get:31 http://archive.ubuntu.com/ubuntu jammy/main amd64 automake all 1:1.16.5-1.3 [558 kB]
+Get:32 http://packages.ros.org/ros2/ubuntu jammy/main amd64 ros-humble-moveit-ros-occupancy-map-monitor amd64 2.5.10-1jammy.20261110.133247 [242 kB]
+Get:33 http://packages.ros.org/ros2/ubuntu jammy/main amd64 ros-humble-moveit-ros-planning amd64 2.5.10-1jammy.20261110.134113 [1110 kB]
+Get:34 http://archive.ubuntu.com/ubuntu jammy-updates/main amd64 libgfortran-11-dev amd64 11.4.0-1ubuntu1~22.04.3 [842 kB]
+Get:35 http://packages.ros.org/ros2/ubuntu jammy/main amd64 ros-humble-moveit-kinematics amd64 2.5.10-1jammy.20261110.141806 [473 kB]
+Get:36 http://archive.ubuntu.com/ubuntu jammy-updates/main amd64 gfortran-11 amd64 11.4.0-1ubuntu1~22.04.3 [11.2 MB]
+Get:37 http://packages.ros.org/ros2/ubuntu jammy/main amd64 ros-humble-ompl amd64 1.7.0-4jammy.20260226.011457 [2420 kB]
+Get:38 http://packages.ros.org/ros2/ubuntu jammy/main amd64 ros-humble-moveit-planners-ompl amd64 2.5.10-1jammy.20261110.140309 [331 kB]
+Get:39 http://packages.ros.org/ros2/ubuntu jammy/main amd64 ros-humble-moveit-ros-move-group amd64 2.5.10-1jammy.20261110.143145 [353 kB]
+Get:40 http://packages.ros.org/ros2/ubuntu jammy/main amd64 ros-humble-moveit-simple-controller-manager amd64 2.5.10-1jammy.20261110.132958 [99.2 kB]
+Get:41 http://archive.ubuntu.com/ubuntu jammy/main amd64 libnl-3-200 amd64 3.5.0-0.1 [59.1 kB]
+Get:42 http://archive.ubuntu.com/ubuntu jammy/main amd64 libnl-route-3-200 amd64 3.5.0-0.1 [180 kB]
+Get:43 http://archive.ubuntu.com/ubuntu jammy/main amd64 libibverbs1 amd64 39.0-1 [69.3 kB]
+Get:44 http://archive.ubuntu.com/ubuntu jammy/main amd64 ibverbs-providers amd64 39.0-1 [341 kB]
+Get:45 http://archive.ubuntu.com/ubuntu jammy-updates/main amd64 icu-devtools amd64 70.1-2ubuntu1.1 [197 kB]
+Get:46 http://archive.ubuntu.com/ubuntu jammy/universe amd64 libaec0 amd64 1.0.6-1 [20.1 kB]
+Get:47 http://archive.ubuntu.com/ubuntu jammy/universe amd64 libdraco4 amd64 1.5.2+dfsg-2 [726 kB]
+Get:48 http://archive.ubuntu.com/ubuntu jammy/universe amd64 libminizip1 amd64 1.1-8build1 [20.2 kB]
+Get:49 http://archive.ubuntu.com/ubuntu jammy/universe amd64 libassimp5 amd64 5.2.2~ds0-1 [2265 kB]
+Get:50 http://archive.ubuntu.com/ubuntu jammy/main amd64 libboost1.74-tools-dev amd64 1.74.0-14ubuntu3 [1351 kB]
+Get:51 http://archive.ubuntu.com/ubuntu jammy/universe amd64 libboost-tools-dev amd64 1.74.0.3ubuntu7 [3428 B]
+Get:52 http://archive.ubuntu.com/ubuntu jammy/main amd64 libboost-atomic1.74.0 amd64 1.74.0-14ubuntu3 [224 kB]
+Get:53 http://archive.ubuntu.com/ubuntu jammy/main amd64 libboost-atomic1.74-dev amd64 1.74.0-14ubuntu3 [221 kB]
+Get:54 http://archive.ubuntu.com/ubuntu jammy/universe amd64 libboost-atomic-dev amd64 1.74.0.3ubuntu7 [3544 B]
+Get:55 http://archive.ubuntu.com/ubuntu jammy/main amd64 libboost-chrono1.74.0 amd64 1.74.0-14ubuntu3 [232 kB]
+Get:56 http://archive.ubuntu.com/ubuntu jammy/main amd64 libboost-chrono1.74-dev amd64 1.74.0-14ubuntu3 [239 kB]
+Get:57 http://archive.ubuntu.com/ubuntu jammy/universe amd64 libboost-chrono-dev amd64 1.74.0.3ubuntu7 [3854 B]
+Get:58 http://archive.ubuntu.com/ubuntu jammy/universe amd64 libboost-container1.74.0 amd64 1.74.0-14ubuntu3 [246 kB]
+Get:59 http://archive.ubuntu.com/ubuntu jammy/universe amd64 libboost-container1.74-dev amd64 1.74.0-14ubuntu3 [254 kB]
+Get:60 http://archive.ubuntu.com/ubuntu jammy/universe amd64 libboost-container-dev amd64 1.74.0.3ubuntu7 [3712 B]
+Get:61 http://archive.ubuntu.com/ubuntu jammy/main amd64 libboost-date-time1.74.0 amd64 1.74.0-14ubuntu3 [221 kB]
+Get:62 http://archive.ubuntu.com/ubuntu jammy/main amd64 libboost-serialization1.74.0 amd64 1.74.0-14ubuntu3 [327 kB]
+Err:63 http://archive.ubuntu.com/ubuntu jammy/main amd64 libboost-serialization1.74-dev amd64 1.74.0-14ubuntu3
+  502  Bad Gateway [IP: 127.0.0.1 7897]
+Err:64 http://archive.ubuntu.com/ubuntu jammy/main amd64 libboost-date-time1.74-dev amd64 1.74.0-14ubuntu3
+  502  Bad Gateway [IP: 127.0.0.1 7897]
+Err:65 http://archive.ubuntu.com/ubuntu jammy/main amd64 libboost-system1.74.0 amd64 1.74.0-14ubuntu3
+  502  Bad Gateway [IP: 127.0.0.1 7897]
+Err:66 http://archive.ubuntu.com/ubuntu jammy/main amd64 libboost-system1.74-dev amd64 1.74.0-14ubuntu3
+  502  Bad Gateway [IP: 127.0.0.1 7897]
+Err:67 http://archive.ubuntu.com/ubuntu jammy/main amd64 libboost-thread1.74.0 amd64 1.74.0-14ubuntu3
+  502  Bad Gateway [IP: 127.0.0.1 7897]
+Err:68 http://archive.ubuntu.com/ubuntu jammy/main amd64 libboost-thread1.74-dev amd64 1.74.0-14ubuntu3
+  502  Bad Gateway [IP: 127.0.0.1 7897]
+Err:69 http://archive.ubuntu.com/ubuntu jammy/main amd64 libboost-context1.74.0 amd64 1.74.0-14ubuntu3
+  502  Bad Gateway [IP: 127.0.0.1 7897]
+Err:70 http://archive.ubuntu.com/ubuntu jammy/universe amd64 libboost-context1.74-dev amd64 1.74.0-14ubuntu3
+  502  Bad Gateway [IP: 127.0.0.1 7897]
+Err:71 http://archive.ubuntu.com/ubuntu jammy/universe amd64 libboost-context-dev amd64 1.74.0.3ubuntu7
+  502  Bad Gateway [IP: 127.0.0.1 7897]
+Err:72 http://archive.ubuntu.com/ubuntu jammy/universe amd64 libboost-coroutine1.74.0 amd64 1.74.0-14ubuntu3
+  502  Bad Gateway [IP: 127.0.0.1 7897]
+Err:73 http://archive.ubuntu.com/ubuntu jammy/universe amd64 libboost-coroutine1.74-dev amd64 1.74.0-14ubuntu3
+  502  Bad Gateway [IP: 127.0.0.1 7897]
+Err:74 http://archive.ubuntu.com/ubuntu jammy/universe amd64 libboost-coroutine-dev amd64 1.74.0.3ubuntu7
+  502  Bad Gateway [IP: 127.0.0.1 7897]
+Err:75 http://archive.ubuntu.com/ubuntu jammy/universe amd64 libboost-date-time-dev amd64 1.74.0.3ubuntu7
+  502  Bad Gateway [IP: 127.0.0.1 7897]
+Err:76 http://archive.ubuntu.com/ubuntu jammy/universe amd64 libboost-exception1.74-dev amd64 1.74.0-14ubuntu3
+  502  Bad Gateway [IP: 127.0.0.1 7897]
+Err:77 http://archive.ubuntu.com/ubuntu jammy/universe amd64 libboost-exception-dev amd64 1.74.0.3ubuntu7
+  502  Bad Gateway [IP: 127.0.0.1 7897]
+Err:78 http://archive.ubuntu.com/ubuntu jammy/main amd64 libboost-filesystem1.74.0 amd64 1.74.0-14ubuntu3
+  502  Bad Gateway [IP: 127.0.0.1 7897]
+Err:79 http://archive.ubuntu.com/ubuntu jammy/main amd64 libboost-filesystem1.74-dev amd64 1.74.0-14ubuntu3
+  502  Bad Gateway [IP: 127.0.0.1 7897]
+Err:80 http://archive.ubuntu.com/ubuntu jammy/universe amd64 libboost-fiber1.74.0 amd64 1.74.0-14ubuntu3
+  502  Bad Gateway [IP: 127.0.0.1 7897]
+Err:81 http://archive.ubuntu.com/ubuntu jammy/universe amd64 libboost-fiber1.74-dev amd64 1.74.0-14ubuntu3
+  502  Bad Gateway [IP: 127.0.0.1 7897]
+Err:82 http://archive.ubuntu.com/ubuntu jammy/universe amd64 libboost-fiber-dev amd64 1.74.0.3ubuntu7
+  502  Bad Gateway [IP: 127.0.0.1 7897]
+Err:83 http://archive.ubuntu.com/ubuntu jammy/main amd64 libboost-filesystem-dev amd64 1.74.0.3ubuntu7
+  502  Bad Gateway [IP: 127.0.0.1 7897]
+Err:84 http://archive.ubuntu.com/ubuntu jammy/main amd64 libboost-regex1.74.0 amd64 1.74.0-14ubuntu3
+  502  Bad Gateway [IP: 127.0.0.1 7897]
+Err:85 http://archive.ubuntu.com/ubuntu jammy/universe amd64 libboost-graph1.74.0 amd64 1.74.0-14ubuntu3
+  502  Bad Gateway [IP: 127.0.0.1 7897]
+Ign:86 http://archive.ubuntu.com/ubuntu jammy-updates/main amd64 libicu-dev amd64 70.1-2ubuntu1.1
+Err:87 http://archive.ubuntu.com/ubuntu jammy/main amd64 libboost-regex1.74-dev amd64 1.74.0-14ubuntu3
+  502  Bad Gateway [IP: 127.0.0.1 7897]
+Err:88 http://archive.ubuntu.com/ubuntu jammy/universe amd64 libboost-test1.74.0 amd64 1.74.0-14ubuntu3
+  502  Bad Gateway [IP: 127.0.0.1 7897]
+Err:89 http://archive.ubuntu.com/ubuntu jammy/universe amd64 libboost-test1.74-dev amd64 1.74.0-14ubuntu3
+  502  Bad Gateway [IP: 127.0.0.1 7897]
+Err:90 http://archive.ubuntu.com/ubuntu jammy/universe amd64 libboost-graph1.74-dev amd64 1.74.0-14ubuntu3
+  502  Bad Gateway [IP: 127.0.0.1 7897]
+Err:91 http://archive.ubuntu.com/ubuntu jammy/universe amd64 libboost-graph-dev amd64 1.74.0.3ubuntu7
+  502  Bad Gateway [IP: 127.0.0.1 7897]
+Ign:92 http://archive.ubuntu.com/ubuntu jammy-updates/main amd64 libevent-core-2.1-7 amd64 2.1.12-stable-1ubuntu0.3
+Ign:93 http://archive.ubuntu.com/ubuntu jammy-updates/main amd64 libevent-pthreads-2.1-7 amd64 2.1.12-stable-1ubuntu0.3
+Err:94 http://archive.ubuntu.com/ubuntu jammy/universe amd64 libpsm-infinipath1 amd64 3.3+20.604758e7-6.1
+  502  Bad Gateway [IP: 127.0.0.1 7897]
+Err:95 http://archive.ubuntu.com/ubuntu jammy/universe amd64 libpsm2-2 amd64 11.2.185-1
+  502  Bad Gateway [IP: 127.0.0.1 7897]
+Err:96 http://archive.ubuntu.com/ubuntu jammy/main amd64 librdmacm1 amd64 39.0-1
+  502  Bad Gateway [IP: 127.0.0.1 7897]
+Err:97 http://archive.ubuntu.com/ubuntu jammy/universe amd64 libfabric1 amd64 1.11.0-3
+  502  Bad Gateway [IP: 127.0.0.1 7897]
+Err:86 http://security.ubuntu.com/ubuntu jammy-updates/main amd64 libicu-dev amd64 70.1-2ubuntu1.1
+  502  Bad Gateway [IP: 127.0.0.1 7897]
+Err:98 http://archive.ubuntu.com/ubuntu jammy-updates/universe amd64 libhwloc15 amd64 2.7.0-2ubuntu1
+  502  Bad Gateway [IP: 127.0.0.1 7897]
+Err:92 http://security.ubuntu.com/ubuntu jammy-updates/main amd64 libevent-core-2.1-7 amd64 2.1.12-stable-1ubuntu0.3
+  502  Bad Gateway [IP: 127.0.0.1 7897]
+Err:93 http://security.ubuntu.com/ubuntu jammy-updates/main amd64 libevent-pthreads-2.1-7 amd64 2.1.12-stable-1ubuntu0.3
+  502  Bad Gateway [IP: 127.0.0.1 7897]
+Err:99 http://archive.ubuntu.com/ubuntu jammy/main amd64 libpciaccess0 amd64 0.16-3
+  502  Bad Gateway [IP: 127.0.0.1 7897]
+Err:100 http://archive.ubuntu.com/ubuntu jammy-updates/main amd64 libxnvctrl0 amd64 510.47.03-0ubuntu1.22.04.1
+  502  Bad Gateway [IP: 127.0.0.1 7897]
+Ign:101 http://archive.ubuntu.com/ubuntu jammy/universe amd64 ocl-icd-libopencl1 amd64 2.2.14-3
+Err:102 http://archive.ubuntu.com/ubuntu jammy-updates/universe amd64 libhwloc-plugins amd64 2.7.0-2ubuntu1
+  502  Bad Gateway [IP: 127.0.0.1 7897]
+Err:103 http://archive.ubuntu.com/ubuntu jammy/universe amd64 libpmix2 amd64 4.1.2-2ubuntu1
+  502  Bad Gateway [IP: 127.0.0.1 7897]
+Err:104 http://archive.ubuntu.com/ubuntu jammy/universe amd64 libucx0 amd64 1.12.1~rc2-1
+  502  Bad Gateway [IP: 127.0.0.1 7897]
+Err:105 http://archive.ubuntu.com/ubuntu jammy/universe amd64 libopenmpi3 amd64 4.1.2-2ubuntu1
+  502  Bad Gateway [IP: 127.0.0.1 7897]
+Err:106 http://archive.ubuntu.com/ubuntu jammy/universe amd64 libboost-mpi1.74.0 amd64 1.74.0-14ubuntu3
+  502  Bad Gateway [IP: 127.0.0.1 7897]
+Err:107 http://archive.ubuntu.com/ubuntu jammy/universe amd64 libboost-graph-parallel1.74.0 amd64 1.74.0-14ubuntu3
+  502  Bad Gateway [IP: 127.0.0.1 7897]
+Err:108 http://archive.ubuntu.com/ubuntu jammy/universe amd64 libboost-graph-parallel1.74-dev amd64 1.74.0-14ubuntu3
+  502  Bad Gateway [IP: 127.0.0.1 7897]
+Err:109 http://archive.ubuntu.com/ubuntu jammy/universe amd64 libboost-graph-parallel-dev amd64 1.74.0.3ubuntu7
+  502  Bad Gateway [IP: 127.0.0.1 7897]
+Err:110 http://archive.ubuntu.com/ubuntu jammy/main amd64 libboost-iostreams1.74.0 amd64 1.74.0-14ubuntu3
+  502  Bad Gateway [IP: 127.0.0.1 7897]
+Err:111 http://archive.ubuntu.com/ubuntu jammy/universe amd64 libboost-iostreams1.74-dev amd64 1.74.0-14ubuntu3
+  502  Bad Gateway [IP: 127.0.0.1 7897]
+Err:112 http://archive.ubuntu.com/ubuntu jammy/universe amd64 libboost-iostreams-dev amd64 1.74.0.3ubuntu7
+  502  Bad Gateway [IP: 127.0.0.1 7897]
+Err:113 http://archive.ubuntu.com/ubuntu jammy/main amd64 libboost-locale1.74.0 amd64 1.74.0-14ubuntu3
+  502  Bad Gateway [IP: 127.0.0.1 7897]
+Err:114 http://archive.ubuntu.com/ubuntu jammy/universe amd64 libboost-locale1.74-dev amd64 1.74.0-14ubuntu3
+  502  Bad Gateway [IP: 127.0.0.1 7897]
+Err:115 http://archive.ubuntu.com/ubuntu jammy/universe amd64 libboost-locale-dev amd64 1.74.0.3ubuntu7
+  502  Bad Gateway [IP: 127.0.0.1 7897]
+Err:116 http://archive.ubuntu.com/ubuntu jammy/universe amd64 libboost-log1.74.0 amd64 1.74.0-14ubuntu3
+  502  Bad Gateway [IP: 127.0.0.1 7897]
+Err:117 http://archive.ubuntu.com/ubuntu jammy/universe amd64 libboost-log1.74-dev amd64 1.74.0-14ubuntu3
+  502  Bad Gateway [IP: 127.0.0.1 7897]
+Err:118 http://archive.ubuntu.com/ubuntu jammy/universe amd64 libboost-log-dev amd64 1.74.0.3ubuntu7
+  502  Bad Gateway [IP: 127.0.0.1 7897]
+Err:119 http://archive.ubuntu.com/ubuntu jammy/universe amd64 libboost-math1.74.0 amd64 1.74.0-14ubuntu3
+  502  Bad Gateway [IP: 127.0.0.1 7897]
+Err:120 http://archive.ubuntu.com/ubuntu jammy/universe amd64 libboost-math1.74-dev amd64 1.74.0-14ubuntu3
+  502  Bad Gateway [IP: 127.0.0.1 7897]
+Err:121 http://archive.ubuntu.com/ubuntu jammy/universe amd64 libboost-math-dev amd64 1.74.0.3ubuntu7
+  502  Bad Gateway [IP: 127.0.0.1 7897]
+Err:122 http://archive.ubuntu.com/ubuntu jammy/universe amd64 openmpi-common all 4.1.2-2ubuntu1
+  502  Bad Gateway [IP: 127.0.0.1 7897]
+Err:123 http://archive.ubuntu.com/ubuntu jammy/main amd64 libnl-3-dev amd64 3.5.0-0.1
+  502  Bad Gateway [IP: 127.0.0.1 7897]
+Err:124 http://archive.ubuntu.com/ubuntu jammy/main amd64 libnl-route-3-dev amd64 3.5.0-0.1
+  502  Bad Gateway [IP: 127.0.0.1 7897]
+Err:125 http://archive.ubuntu.com/ubuntu jammy/main amd64 libibverbs-dev amd64 39.0-1
+  502  Bad Gateway [IP: 127.0.0.1 7897]
+Err:126 http://archive.ubuntu.com/ubuntu jammy/main amd64 libnuma-dev amd64 2.0.14-3ubuntu2
+  502  Bad Gateway [IP: 127.0.0.1 7897]
+Err:127 http://archive.ubuntu.com/ubuntu jammy/main amd64 libltdl-dev amd64 2.4.6-15build2
+  502  Bad Gateway [IP: 127.0.0.1 7897]
+Err:128 http://archive.ubuntu.com/ubuntu jammy-updates/universe amd64 libhwloc-dev amd64 2.7.0-2ubuntu1
+  502  Bad Gateway [IP: 127.0.0.1 7897]
+Ign:129 http://archive.ubuntu.com/ubuntu jammy-updates/main amd64 libevent-2.1-7 amd64 2.1.12-stable-1ubuntu0.3
+Ign:130 http://archive.ubuntu.com/ubuntu jammy-updates/main amd64 libevent-extra-2.1-7 amd64 2.1.12-stable-1ubuntu0.3
+Err:129 http://security.ubuntu.com/ubuntu jammy-updates/main amd64 libevent-2.1-7 amd64 2.1.12-stable-1ubuntu0.3
+  502  Bad Gateway [IP: 127.0.0.1 7897]
+Ign:131 http://archive.ubuntu.com/ubuntu jammy-updates/main amd64 libevent-openssl-2.1-7 amd64 2.1.12-stable-1ubuntu0.3
+Ign:132 http://archive.ubuntu.com/ubuntu jammy-updates/main amd64 libevent-dev amd64 2.1.12-stable-1ubuntu0.3
+Err:130 http://security.ubuntu.com/ubuntu jammy-updates/main amd64 libevent-extra-2.1-7 amd64 2.1.12-stable-1ubuntu0.3
+  502  Bad Gateway [IP: 127.0.0.1 7897]
+Err:131 http://security.ubuntu.com/ubuntu jammy-updates/main amd64 libevent-openssl-2.1-7 amd64 2.1.12-stable-1ubuntu0.3
+  502  Bad Gateway [IP: 127.0.0.1 7897]
+Err:133 http://archive.ubuntu.com/ubuntu jammy/universe amd64 libpmix-dev amd64 4.1.2-2ubuntu1
+  502  Bad Gateway [IP: 127.0.0.1 7897]
+Err:134 http://archive.ubuntu.com/ubuntu jammy/universe amd64 libjs-jquery-ui all 1.13.1+dfsg-1
+  502  Bad Gateway [IP: 127.0.0.1 7897]
+Err:132 http://security.ubuntu.com/ubuntu jammy-updates/main amd64 libevent-dev amd64 2.1.12-stable-1ubuntu0.3
+  502  Bad Gateway [IP: 127.0.0.1 7897]
+Err:135 http://archive.ubuntu.com/ubuntu jammy/universe amd64 openmpi-bin amd64 4.1.2-2ubuntu1
+  502  Bad Gateway [IP: 127.0.0.1 7897]
+Err:136 http://archive.ubuntu.com/ubuntu jammy/universe amd64 libopenmpi-dev amd64 4.1.2-2ubuntu1
+  502  Bad Gateway [IP: 127.0.0.1 7897]
+Err:137 http://archive.ubuntu.com/ubuntu jammy/universe amd64 mpi-default-dev amd64 1.14
+  502  Bad Gateway [IP: 127.0.0.1 7897]
+Err:138 http://archive.ubuntu.com/ubuntu jammy/universe amd64 libboost-mpi1.74-dev amd64 1.74.0-14ubuntu3
+  502  Bad Gateway [IP: 127.0.0.1 7897]
+Err:139 http://archive.ubuntu.com/ubuntu jammy/universe amd64 libboost-mpi-dev amd64 1.74.0.3ubuntu7
+  502  Bad Gateway [IP: 127.0.0.1 7897]
+Err:140 http://archive.ubuntu.com/ubuntu jammy/main amd64 libboost-python1.74.0 amd64 1.74.0-14ubuntu3
+  502  Bad Gateway [IP: 127.0.0.1 7897]
+Err:141 http://archive.ubuntu.com/ubuntu jammy/universe amd64 mpi-default-bin amd64 1.14
+  502  Bad Gateway [IP: 127.0.0.1 7897]
+Err:142 http://archive.ubuntu.com/ubuntu jammy/universe amd64 libboost-mpi-python1.74.0 amd64 1.74.0-14ubuntu3
+  502  Bad Gateway [IP: 127.0.0.1 7897]
+Err:143 http://archive.ubuntu.com/ubuntu jammy/universe amd64 libboost-mpi-python1.74-dev amd64 1.74.0-14ubuntu3
+  502  Bad Gateway [IP: 127.0.0.1 7897]
+Err:144 http://archive.ubuntu.com/ubuntu jammy/universe amd64 libboost-mpi-python-dev amd64 1.74.0.3ubuntu7
+  502  Bad Gateway [IP: 127.0.0.1 7897]
+Err:145 http://archive.ubuntu.com/ubuntu jammy/universe amd64 libboost-numpy1.74.0 amd64 1.74.0-14ubuntu3
+  502  Bad Gateway [IP: 127.0.0.1 7897]
+Err:146 http://archive.ubuntu.com/ubuntu jammy/universe amd64 libboost-numpy1.74-dev amd64 1.74.0-14ubuntu3
+  502  Bad Gateway [IP: 127.0.0.1 7897]
+Err:147 http://archive.ubuntu.com/ubuntu jammy/universe amd64 libboost-numpy-dev amd64 1.74.0.3ubuntu7
+  502  Bad Gateway [IP: 127.0.0.1 7897]
+Err:148 http://archive.ubuntu.com/ubuntu jammy/main amd64 libboost-program-options1.74.0 amd64 1.74.0-14ubuntu3
+  502  Bad Gateway [IP: 127.0.0.1 7897]
+Err:149 http://archive.ubuntu.com/ubuntu jammy/main amd64 libboost-program-options1.74-dev amd64 1.74.0-14ubuntu3
+  502  Bad Gateway [IP: 127.0.0.1 7897]
+Err:150 http://archive.ubuntu.com/ubuntu jammy/main amd64 libboost-program-options-dev amd64 1.74.0.3ubuntu7
+  502  Bad Gateway [IP: 127.0.0.1 7897]
+Err:151 http://archive.ubuntu.com/ubuntu jammy/universe amd64 libboost-python1.74-dev amd64 1.74.0-14ubuntu3
+  502  Bad Gateway [IP: 127.0.0.1 7897]
+Err:152 http://archive.ubuntu.com/ubuntu jammy/universe amd64 libboost-python-dev amd64 1.74.0.3ubuntu7
+  502  Bad Gateway [IP: 127.0.0.1 7897]
+Err:153 http://archive.ubuntu.com/ubuntu jammy/universe amd64 libboost-random1.74.0 amd64 1.74.0-14ubuntu3
+  502  Bad Gateway [IP: 127.0.0.1 7897]
+Err:154 http://archive.ubuntu.com/ubuntu jammy/universe amd64 libboost-random1.74-dev amd64 1.74.0-14ubuntu3
+  502  Bad Gateway [IP: 127.0.0.1 7897]
+Err:155 http://archive.ubuntu.com/ubuntu jammy/universe amd64 libboost-random-dev amd64 1.74.0.3ubuntu7
+  502  Bad Gateway [IP: 127.0.0.1 7897]
+Err:156 http://archive.ubuntu.com/ubuntu jammy/main amd64 libboost-regex-dev amd64 1.74.0.3ubuntu7
+  502  Bad Gateway [IP: 127.0.0.1 7897]
+Err:157 http://archive.ubuntu.com/ubuntu jammy/universe amd64 libboost-serialization-dev amd64 1.74.0.3ubuntu7
+  502  Bad Gateway [IP: 127.0.0.1 7897]
+Err:158 http://archive.ubuntu.com/ubuntu jammy/universe amd64 libboost-stacktrace1.74.0 amd64 1.74.0-14ubuntu3
+  502  Bad Gateway [IP: 127.0.0.1 7897]
+Err:159 http://archive.ubuntu.com/ubuntu jammy/universe amd64 libboost-stacktrace1.74-dev amd64 1.74.0-14ubuntu3
+  502  Bad Gateway [IP: 127.0.0.1 7897]
+Err:160 http://archive.ubuntu.com/ubuntu jammy/universe amd64 libboost-stacktrace-dev amd64 1.74.0.3ubuntu7
+  502  Bad Gateway [IP: 127.0.0.1 7897]
+Err:161 http://archive.ubuntu.com/ubuntu jammy/main amd64 libboost-system-dev amd64 1.74.0.3ubuntu7
+  502  Bad Gateway [IP: 127.0.0.1 7897]
+Err:162 http://archive.ubuntu.com/ubuntu jammy/universe amd64 libboost-test-dev amd64 1.74.0.3ubuntu7
+  502  Bad Gateway [IP: 127.0.0.1 7897]
+Err:163 http://archive.ubuntu.com/ubuntu jammy/main amd64 libboost-thread-dev amd64 1.74.0.3ubuntu7
+  502  Bad Gateway [IP: 127.0.0.1 7897]
+Err:164 http://archive.ubuntu.com/ubuntu jammy/universe amd64 libboost-timer1.74.0 amd64 1.74.0-14ubuntu3
+  502  Bad Gateway [IP: 127.0.0.1 7897]
+Err:165 http://archive.ubuntu.com/ubuntu jammy/universe amd64 libboost-timer1.74-dev amd64 1.74.0-14ubuntu3
+  502  Bad Gateway [IP: 127.0.0.1 7897]
+Err:166 http://archive.ubuntu.com/ubuntu jammy/universe amd64 libboost-timer-dev amd64 1.74.0.3ubuntu7
+  502  Bad Gateway [IP: 127.0.0.1 7897]
+Err:167 http://archive.ubuntu.com/ubuntu jammy/universe amd64 libboost-type-erasure1.74.0 amd64 1.74.0-14ubuntu3
+  502  Bad Gateway [IP: 127.0.0.1 7897]
+Err:168 http://archive.ubuntu.com/ubuntu jammy/universe amd64 libboost-type-erasure1.74-dev amd64 1.74.0-14ubuntu3
+  502  Bad Gateway [IP: 127.0.0.1 7897]
+Err:169 http://archive.ubuntu.com/ubuntu jammy/universe amd64 libboost-type-erasure-dev amd64 1.74.0.3ubuntu7
+  502  Bad Gateway [IP: 127.0.0.1 7897]
+Err:170 http://archive.ubuntu.com/ubuntu jammy/universe amd64 libboost-wave1.74.0 amd64 1.74.0-14ubuntu3
+  502  Bad Gateway [IP: 127.0.0.1 7897]
+Err:171 http://archive.ubuntu.com/ubuntu jammy/universe amd64 libboost-wave1.74-dev amd64 1.74.0-14ubuntu3
+  502  Bad Gateway [IP: 127.0.0.1 7897]
+Err:172 http://archive.ubuntu.com/ubuntu jammy/universe amd64 libboost-wave-dev amd64 1.74.0.3ubuntu7
+  502  Bad Gateway [IP: 127.0.0.1 7897]
+Err:173 http://archive.ubuntu.com/ubuntu jammy/universe amd64 libboost-nowide1.74.0 amd64 1.74.0-14ubuntu3
+  502  Bad Gateway [IP: 127.0.0.1 7897]
+Err:174 http://archive.ubuntu.com/ubuntu jammy/universe amd64 libboost-nowide1.74-dev amd64 1.74.0-14ubuntu3
+  502  Bad Gateway [IP: 127.0.0.1 7897]
+Err:175 http://archive.ubuntu.com/ubuntu jammy/universe amd64 libboost-nowide-dev amd64 1.74.0.3ubuntu7
+  502  Bad Gateway [IP: 127.0.0.1 7897]
+Err:176 http://archive.ubuntu.com/ubuntu jammy/universe amd64 libboost-all-dev amd64 1.74.0.3ubuntu7
+  502  Bad Gateway [IP: 127.0.0.1 7897]
+Ign:177 http://archive.ubuntu.com/ubuntu jammy-updates/main amd64 libcurl4-openssl-dev amd64 7.81.0-1ubuntu1.30
+Err:178 http://archive.ubuntu.com/ubuntu jammy/universe amd64 libdraco-dev amd64 1.5.2+dfsg-2
+  502  Bad Gateway [IP: 127.0.0.1 7897]
+Err:179 http://archive.ubuntu.com/ubuntu jammy/universe amd64 libccd2 amd64 2.1-2
+  502  Bad Gateway [IP: 127.0.0.1 7897]
+Err:177 http://security.ubuntu.com/ubuntu jammy-updates/main amd64 libcurl4-openssl-dev amd64 7.81.0-1ubuntu1.30
+  502  Bad Gateway [IP: 127.0.0.1 7897]
+Err:180 http://archive.ubuntu.com/ubuntu jammy/universe amd64 liboctomap1.9 amd64 1.9.7+dfsg-3
+  502  Bad Gateway [IP: 127.0.0.1 7897]
+Err:181 http://archive.ubuntu.com/ubuntu jammy/universe amd64 libfcl0.7 amd64 0.7.0-3
+  502  Bad Gateway [IP: 127.0.0.1 7897]
+Err:182 http://archive.ubuntu.com/ubuntu jammy/universe amd64 libflann1.9 amd64 1.9.1+dfsg-11
+  502  Bad Gateway [IP: 127.0.0.1 7897]
+Err:183 http://archive.ubuntu.com/ubuntu jammy/universe amd64 libsz2 amd64 1.0.6-1
+  502  Bad Gateway [IP: 127.0.0.1 7897]
+Err:184 http://archive.ubuntu.com/ubuntu jammy/universe amd64 libhdf5-openmpi-103-1 amd64 1.10.7+repack-4ubuntu2
+  502  Bad Gateway [IP: 127.0.0.1 7897]
+Err:185 http://archive.ubuntu.com/ubuntu jammy/universe amd64 libhdf5-openmpi-fortran-102 amd64 1.10.7+repack-4ubuntu2
+  502  Bad Gateway [IP: 127.0.0.1 7897]
+Err:186 http://archive.ubuntu.com/ubuntu jammy/universe amd64 libhdf5-openmpi-hl-100 amd64 1.10.7+repack-4ubuntu2
+  502  Bad Gateway [IP: 127.0.0.1 7897]
+Err:187 http://archive.ubuntu.com/ubuntu jammy/universe amd64 libhdf5-openmpi-hl-fortran-100 amd64 1.10.7+repack-4ubuntu2
+  502  Bad Gateway [IP: 127.0.0.1 7897]
+Err:188 http://archive.ubuntu.com/ubuntu jammy/universe amd64 libhdf5-openmpi-cpp-103-1 amd64 1.10.7+repack-4ubuntu2
+  502  Bad Gateway [IP: 127.0.0.1 7897]
+Err:189 http://archive.ubuntu.com/ubuntu jammy/universe amd64 libhdf5-openmpi-hl-cpp-100 amd64 1.10.7+repack-4ubuntu2
+  502  Bad Gateway [IP: 127.0.0.1 7897]
+Err:190 http://archive.ubuntu.com/ubuntu jammy/universe amd64 libaec-dev amd64 1.0.6-1
+  502  Bad Gateway [IP: 127.0.0.1 7897]
+Err:191 http://archive.ubuntu.com/ubuntu jammy/main amd64 libjpeg-turbo8-dev amd64 2.1.2-0ubuntu1
+  502  Bad Gateway [IP: 127.0.0.1 7897]
+Err:192 http://archive.ubuntu.com/ubuntu jammy/main amd64 libjpeg8-dev amd64 8c-2ubuntu10
+  502  Bad Gateway [IP: 127.0.0.1 7897]
+Err:193 http://archive.ubuntu.com/ubuntu jammy/main amd64 libjpeg-dev amd64 8c-2ubuntu10
+  502  Bad Gateway [IP: 127.0.0.1 7897]
+Err:194 http://archive.ubuntu.com/ubuntu jammy/universe amd64 libhdf5-openmpi-dev amd64 1.10.7+repack-4ubuntu2
+  502  Bad Gateway [IP: 127.0.0.1 7897]
+Err:195 http://archive.ubuntu.com/ubuntu jammy/universe amd64 libhdf5-mpi-dev amd64 1.10.7+repack-4ubuntu2
+  502  Bad Gateway [IP: 127.0.0.1 7897]
+Err:196 http://archive.ubuntu.com/ubuntu jammy/main amd64 liblz4-dev amd64 1.9.3-2build2
+  502  Bad Gateway [IP: 127.0.0.1 7897]
+Err:197 http://archive.ubuntu.com/ubuntu jammy/universe amd64 libflann-dev amd64 1.9.1+dfsg-11
+  502  Bad Gateway [IP: 127.0.0.1 7897]
+Ign:198 http://archive.ubuntu.com/ubuntu jammy-updates/main amd64 libllvm14 amd64 1:14.0.0-1ubuntu1.1
+Err:199 http://archive.ubuntu.com/ubuntu jammy/universe amd64 libminizip-dev amd64 1.1-8build1
+  502  Bad Gateway [IP: 127.0.0.1 7897]
+Err:198 http://security.ubuntu.com/ubuntu jammy-updates/main amd64 libllvm14 amd64 1:14.0.0-1ubuntu1.1
+  502  Bad Gateway [IP: 127.0.0.1 7897]
+Err:200 http://archive.ubuntu.com/ubuntu jammy/universe amd64 liboctomap-dev amd64 1.9.7+dfsg-3
+  502  Bad Gateway [IP: 127.0.0.1 7897]
+Ign:201 http://archive.ubuntu.com/ubuntu jammy-updates/universe amd64 libomp5-14 amd64 1:14.0.0-1ubuntu1.1
+Ign:202 http://archive.ubuntu.com/ubuntu jammy-updates/universe amd64 libomp-14-dev amd64 1:14.0.0-1ubuntu1.1
+Err:203 http://archive.ubuntu.com/ubuntu jammy/universe amd64 libqhull8.0 amd64 2020.2-4
+  502  Bad Gateway [IP: 127.0.0.1 7897]
+Err:201 http://security.ubuntu.com/ubuntu jammy-updates/universe amd64 libomp5-14 amd64 1:14.0.0-1ubuntu1.1
+  502  Bad Gateway [IP: 127.0.0.1 7897]
+Err:202 http://security.ubuntu.com/ubuntu jammy-updates/universe amd64 libomp-14-dev amd64 1:14.0.0-1ubuntu1.1
+  502  Bad Gateway [IP: 127.0.0.1 7897]
+Err:204 http://archive.ubuntu.com/ubuntu jammy/universe amd64 libqhull-r8.0 amd64 2020.2-4
+  502  Bad Gateway [IP: 127.0.0.1 7897]
+Err:205 http://archive.ubuntu.com/ubuntu jammy/universe amd64 libqhullcpp8.0 amd64 2020.2-4
+  502  Bad Gateway [IP: 127.0.0.1 7897]
+Err:206 http://archive.ubuntu.com/ubuntu jammy/universe amd64 libqhull-dev amd64 2020.2-4
+  502  Bad Gateway [IP: 127.0.0.1 7897]
+Err:207 http://archive.ubuntu.com/ubuntu jammy/universe amd64 libassimp-dev amd64 5.2.2~ds0-1
+  502  Bad Gateway [IP: 127.0.0.1 7897]
+Err:208 http://archive.ubuntu.com/ubuntu jammy/universe amd64 libccd-dev amd64 2.1-2
+  502  Bad Gateway [IP: 127.0.0.1 7897]
+Err:209 http://archive.ubuntu.com/ubuntu jammy/universe amd64 libfcl-dev amd64 0.7.0-3
+  502  Bad Gateway [IP: 127.0.0.1 7897]
+Err:210 http://archive.ubuntu.com/ubuntu jammy/universe amd64 libomp-dev amd64 1:14.0-55~exp2
+  502  Bad Gateway [IP: 127.0.0.1 7897]
+Err:101 http://archive.ubuntu.com/ubuntu jammy/universe amd64 ocl-icd-libopencl1 amd64 2.2.14-3
+  502  Bad Gateway [IP: 127.0.0.1 7897]
+Fetched 40.7 MB in 2min 21s (288 kB/s)
+E: Failed to fetch http://archive.ubuntu.com/ubuntu/pool/main/b/boost1.74/libboost-serialization1.74-dev_1.74.0-14ubuntu3_amd64.deb  502  Bad Gateway [IP: 127.0.0.1 7897]
+E: Failed to fetch http://archive.ubuntu.com/ubuntu/pool/main/b/boost1.74/libboost-date-time1.74-dev_1.74.0-14ubuntu3_amd64.deb  502  Bad Gateway [IP: 127.0.0.1 7897]
+E: Failed to fetch http://archive.ubuntu.com/ubuntu/pool/main/b/boost1.74/libboost-system1.74.0_1.74.0-14ubuntu3_amd64.deb  502  Bad Gateway [IP: 127.0.0.1 7897]
+E: Failed to fetch http://archive.ubuntu.com/ubuntu/pool/main/b/boost1.74/libboost-system1.74-dev_1.74.0-14ubuntu3_amd64.deb  502  Bad Gateway [IP: 127.0.0.1 7897]
+E: Failed to fetch http://archive.ubuntu.com/ubuntu/pool/main/b/boost1.74/libboost-thread1.74.0_1.74.0-14ubuntu3_amd64.deb  502  Bad Gateway [IP: 127.0.0.1 7897]
+E: Failed to fetch http://archive.ubuntu.com/ubuntu/pool/main/b/boost1.74/libboost-thread1.74-dev_1.74.0-14ubuntu3_amd64.deb  502  Bad Gateway [IP: 127.0.0.1 7897]
+E: Failed to fetch http://archive.ubuntu.com/ubuntu/pool/main/b/boost1.74/libboost-context1.74.0_1.74.0-14ubuntu3_amd64.deb  502  Bad Gateway [IP: 127.0.0.1 7897]
+E: Failed to fetch http://archive.ubuntu.com/ubuntu/pool/universe/b/boost1.74/libboost-context1.74-dev_1.74.0-14ubuntu3_amd64.deb  502  Bad Gateway [IP: 127.0.0.1 7897]
+E: Failed to fetch http://archive.ubuntu.com/ubuntu/pool/universe/b/boost-defaults/libboost-context-dev_1.74.0.3ubuntu7_amd64.deb  502  Bad Gateway [IP: 127.0.0.1 7897]
+E: Failed to fetch http://archive.ubuntu.com/ubuntu/pool/universe/b/boost1.74/libboost-coroutine1.74.0_1.74.0-14ubuntu3_amd64.deb  502  Bad Gateway [IP: 127.0.0.1 7897]
+E: Failed to fetch http://archive.ubuntu.com/ubuntu/pool/universe/b/boost1.74/libboost-coroutine1.74-dev_1.74.0-14ubuntu3_amd64.deb  502  Bad Gateway [IP: 127.0.0.1 7897]
+E: Failed to fetch http://archive.ubuntu.com/ubuntu/pool/universe/b/boost-defaults/libboost-coroutine-dev_1.74.0.3ubuntu7_amd64.deb  502  Bad Gateway [IP: 127.0.0.1 7897]
+E: Failed to fetch http://archive.ubuntu.com/ubuntu/pool/universe/b/boost-defaults/libboost-date-time-dev_1.74.0.3ubuntu7_amd64.deb  502  Bad Gateway [IP: 127.0.0.1 7897]
+E: Failed to fetch http://archive.ubuntu.com/ubuntu/pool/universe/b/boost1.74/libboost-exception1.74-dev_1.74.0-14ubuntu3_amd64.deb  502  Bad Gateway [IP: 127.0.0.1 7897]
+E: Failed to fetch http://archive.ubuntu.com/ubuntu/pool/universe/b/boost-defaults/libboost-exception-dev_1.74.0.3ubuntu7_amd64.deb  502  Bad Gateway [IP: 127.0.0.1 7897]
+E: Failed to fetch http://archive.ubuntu.com/ubuntu/pool/main/b/boost1.74/libboost-filesystem1.74.0_1.74.0-14ubuntu3_amd64.deb  502  Bad Gateway [IP: 127.0.0.1 7897]
+E: Failed to fetch http://archive.ubuntu.com/ubuntu/pool/main/b/boost1.74/libboost-filesystem1.74-dev_1.74.0-14ubuntu3_amd64.deb  502  Bad Gateway [IP: 127.0.0.1 7897]
+E: Failed to fetch http://archive.ubuntu.com/ubuntu/pool/universe/b/boost1.74/libboost-fiber1.74.0_1.74.0-14ubuntu3_amd64.deb  502  Bad Gateway [IP: 127.0.0.1 7897]
+E: Failed to fetch http://archive.ubuntu.com/ubuntu/pool/universe/b/boost1.74/libboost-fiber1.74-dev_1.74.0-14ubuntu3_amd64.deb  502  Bad Gateway [IP: 127.0.0.1 7897]
+E: Failed to fetch http://archive.ubuntu.com/ubuntu/pool/universe/b/boost-defaults/libboost-fiber-dev_1.74.0.3ubuntu7_amd64.deb  502  Bad Gateway [IP: 127.0.0.1 7897]
+E: Failed to fetch http://archive.ubuntu.com/ubuntu/pool/main/b/boost-defaults/libboost-filesystem-dev_1.74.0.3ubuntu7_amd64.deb  502  Bad Gateway [IP: 127.0.0.1 7897]
+E: Failed to fetch http://archive.ubuntu.com/ubuntu/pool/main/b/boost1.74/libboost-regex1.74.0_1.74.0-14ubuntu3_amd64.deb  502  Bad Gateway [IP: 127.0.0.1 7897]
+E: Failed to fetch http://archive.ubuntu.com/ubuntu/pool/universe/b/boost1.74/libboost-graph1.74.0_1.74.0-14ubuntu3_amd64.deb  502  Bad Gateway [IP: 127.0.0.1 7897]
+E: Failed to fetch http://security.ubuntu.com/ubuntu/pool/main/i/icu/libicu-dev_70.1-2ubuntu1.1_amd64.deb  502  Bad Gateway [IP: 127.0.0.1 7897]
+E: Failed to fetch http://archive.ubuntu.com/ubuntu/pool/main/b/boost1.74/libboost-regex1.74-dev_1.74.0-14ubuntu3_amd64.deb  502  Bad Gateway [IP: 127.0.0.1 7897]
+E: Failed to fetch http://archive.ubuntu.com/ubuntu/pool/universe/b/boost1.74/libboost-test1.74.0_1.74.0-14ubuntu3_amd64.deb  502  Bad Gateway [IP: 127.0.0.1 7897]
+E: Failed to fetch http://archive.ubuntu.com/ubuntu/pool/universe/b/boost1.74/libboost-test1.74-dev_1.74.0-14ubuntu3_amd64.deb  502  Bad Gateway [IP: 127.0.0.1 7897]
+E: Failed to fetch http://archive.ubuntu.com/ubuntu/pool/universe/b/boost1.74/libboost-graph1.74-dev_1.74.0-14ubuntu3_amd64.deb  502  Bad Gateway [IP: 127.0.0.1 7897]
+E: Failed to fetch http://archive.ubuntu.com/ubuntu/pool/universe/b/boost-defaults/libboost-graph-dev_1.74.0.3ubuntu7_amd64.deb  502  Bad Gateway [IP: 127.0.0.1 7897]
+E: Failed to fetch http://security.ubuntu.com/ubuntu/pool/main/libe/libevent/libevent-core-2.1-7_2.1.12-stable-1ubuntu0.3_amd64.deb  502  Bad Gateway [IP: 127.0.0.1 7897]
+E: Failed to fetch http://security.ubuntu.com/ubuntu/pool/main/libe/libevent/libevent-pthreads-2.1-7_2.1.12-stable-1ubuntu0.3_amd64.deb  502  Bad Gateway [IP: 127.0.0.1 7897]
+E: Failed to fetch http://archive.ubuntu.com/ubuntu/pool/universe/i/infinipath-psm/libpsm-infinipath1_3.3%2b20.604758e7-6.1_amd64.deb  502  Bad Gateway [IP: 127.0.0.1 7897]
+E: Failed to fetch http://archive.ubuntu.com/ubuntu/pool/universe/libp/libpsm2/libpsm2-2_11.2.185-1_amd64.deb  502  Bad Gateway [IP: 127.0.0.1 7897]
+E: Failed to fetch http://archive.ubuntu.com/ubuntu/pool/main/r/rdma-core/librdmacm1_39.0-1_amd64.deb  502  Bad Gateway [IP: 127.0.0.1 7897]
+E: Failed to fetch http://archive.ubuntu.com/ubuntu/pool/universe/libf/libfabric/libfabric1_1.11.0-3_amd64.deb  502  Bad Gateway [IP: 127.0.0.1 7897]
+E: Failed to fetch http://archive.ubuntu.com/ubuntu/pool/universe/h/hwloc/libhwloc15_2.7.0-2ubuntu1_amd64.deb  502  Bad Gateway [IP: 127.0.0.1 7897]
+E: Failed to fetch http://archive.ubuntu.com/ubuntu/pool/main/libp/libpciaccess/libpciaccess0_0.16-3_amd64.deb  502  Bad Gateway [IP: 127.0.0.1 7897]
+E: Failed to fetch http://archive.ubuntu.com/ubuntu/pool/main/n/nvidia-settings/libxnvctrl0_510.47.03-0ubuntu1.22.04.1_amd64.deb  502  Bad Gateway [IP: 127.0.0.1 7897]
+E: Failed to fetch http://archive.ubuntu.com/ubuntu/pool/main/o/ocl-icd/ocl-icd-libopencl1_2.2.14-3_amd64.deb  502  Bad Gateway [IP: 127.0.0.1 7897]
+E: Failed to fetch http://archive.ubuntu.com/ubuntu/pool/universe/h/hwloc/libhwloc-plugins_2.7.0-2ubuntu1_amd64.deb  502  Bad Gateway [IP: 127.0.0.1 7897]
+E: Failed to fetch http://archive.ubuntu.com/ubuntu/pool/universe/p/pmix/libpmix2_4.1.2-2ubuntu1_amd64.deb  502  Bad Gateway [IP: 127.0.0.1 7897]
+E: Failed to fetch http://archive.ubuntu.com/ubuntu/pool/universe/u/ucx/libucx0_1.12.1%7erc2-1_amd64.deb  502  Bad Gateway [IP: 127.0.0.1 7897]
+E: Failed to fetch http://archive.ubuntu.com/ubuntu/pool/universe/o/openmpi/libopenmpi3_4.1.2-2ubuntu1_amd64.deb  502  Bad Gateway [IP: 127.0.0.1 7897]
+E: Failed to fetch http://archive.ubuntu.com/ubuntu/pool/universe/b/boost1.74/libboost-mpi1.74.0_1.74.0-14ubuntu3_amd64.deb  502  Bad Gateway [IP: 127.0.0.1 7897]
+E: Failed to fetch http://archive.ubuntu.com/ubuntu/pool/universe/b/boost1.74/libboost-graph-parallel1.74.0_1.74.0-14ubuntu3_amd64.deb  502  Bad Gateway [IP: 127.0.0.1 7897]
+E: Failed to fetch http://archive.ubuntu.com/ubuntu/pool/universe/b/boost1.74/libboost-graph-parallel1.74-dev_1.74.0-14ubuntu3_amd64.deb  502  Bad Gateway [IP: 127.0.0.1 7897]
+E: Failed to fetch http://archive.ubuntu.com/ubuntu/pool/universe/b/boost-defaults/libboost-graph-parallel-dev_1.74.0.3ubuntu7_amd64.deb  502  Bad Gateway [IP: 127.0.0.1 7897]
+E: Failed to fetch http://archive.ubuntu.com/ubuntu/pool/main/b/boost1.74/libboost-iostreams1.74.0_1.74.0-14ubuntu3_amd64.deb  502  Bad Gateway [IP: 127.0.0.1 7897]
+E: Failed to fetch http://archive.ubuntu.com/ubuntu/pool/universe/b/boost1.74/libboost-iostreams1.74-dev_1.74.0-14ubuntu3_amd64.deb  502  Bad Gateway [IP: 127.0.0.1 7897]
+E: Failed to fetch http://archive.ubuntu.com/ubuntu/pool/universe/b/boost-defaults/libboost-iostreams-dev_1.74.0.3ubuntu7_amd64.deb  502  Bad Gateway [IP: 127.0.0.1 7897]
+E: Failed to fetch http://archive.ubuntu.com/ubuntu/pool/main/b/boost1.74/libboost-locale1.74.0_1.74.0-14ubuntu3_amd64.deb  502  Bad Gateway [IP: 127.0.0.1 7897]
+E: Failed to fetch http://archive.ubuntu.com/ubuntu/pool/universe/b/boost1.74/libboost-locale1.74-dev_1.74.0-14ubuntu3_amd64.deb  502  Bad Gateway [IP: 127.0.0.1 7897]
+E: Failed to fetch http://archive.ubuntu.com/ubuntu/pool/universe/b/boost-defaults/libboost-locale-dev_1.74.0.3ubuntu7_amd64.deb  502  Bad Gateway [IP: 127.0.0.1 7897]
+E: Failed to fetch http://archive.ubuntu.com/ubuntu/pool/universe/b/boost1.74/libboost-log1.74.0_1.74.0-14ubuntu3_amd64.deb  502  Bad Gateway [IP: 127.0.0.1 7897]
+E: Failed to fetch http://archive.ubuntu.com/ubuntu/pool/universe/b/boost1.74/libboost-log1.74-dev_1.74.0-14ubuntu3_amd64.deb  502  Bad Gateway [IP: 127.0.0.1 7897]
+E: Failed to fetch http://archive.ubuntu.com/ubuntu/pool/universe/b/boost-defaults/libboost-log-dev_1.74.0.3ubuntu7_amd64.deb  502  Bad Gateway [IP: 127.0.0.1 7897]
+E: Failed to fetch http://archive.ubuntu.com/ubuntu/pool/universe/b/boost1.74/libboost-math1.74.0_1.74.0-14ubuntu3_amd64.deb  502  Bad Gateway [IP: 127.0.0.1 7897]
+E: Failed to fetch http://archive.ubuntu.com/ubuntu/pool/universe/b/boost1.74/libboost-math1.74-dev_1.74.0-14ubuntu3_amd64.deb  502  Bad Gateway [IP: 127.0.0.1 7897]
+E: Failed to fetch http://archive.ubuntu.com/ubuntu/pool/universe/b/boost-defaults/libboost-math-dev_1.74.0.3ubuntu7_amd64.deb  502  Bad Gateway [IP: 127.0.0.1 7897]
+E: Failed to fetch http://archive.ubuntu.com/ubuntu/pool/universe/o/openmpi/openmpi-common_4.1.2-2ubuntu1_all.deb  502  Bad Gateway [IP: 127.0.0.1 7897]
+E: Failed to fetch http://archive.ubuntu.com/ubuntu/pool/main/libn/libnl3/libnl-3-dev_3.5.0-0.1_amd64.deb  502  Bad Gateway [IP: 127.0.0.1 7897]
+E: Failed to fetch http://archive.ubuntu.com/ubuntu/pool/main/libn/libnl3/libnl-route-3-dev_3.5.0-0.1_amd64.deb  502  Bad Gateway [IP: 127.0.0.1 7897]
+E: Failed to fetch http://archive.ubuntu.com/ubuntu/pool/main/r/rdma-core/libibverbs-dev_39.0-1_amd64.deb  502  Bad Gateway [IP: 127.0.0.1 7897]
+E: Failed to fetch http://archive.ubuntu.com/ubuntu/pool/main/n/numactl/libnuma-dev_2.0.14-3ubuntu2_amd64.deb  502  Bad Gateway [IP: 127.0.0.1 7897]
+E: Failed to fetch http://archive.ubuntu.com/ubuntu/pool/main/libt/libtool/libltdl-dev_2.4.6-15build2_amd64.deb  502  Bad Gateway [IP: 127.0.0.1 7897]
+E: Failed to fetch http://archive.ubuntu.com/ubuntu/pool/universe/h/hwloc/libhwloc-dev_2.7.0-2ubuntu1_amd64.deb  502  Bad Gateway [IP: 127.0.0.1 7897]
+E: Failed to fetch http://security.ubuntu.com/ubuntu/pool/main/libe/libevent/libevent-2.1-7_2.1.12-stable-1ubuntu0.3_amd64.deb  502  Bad Gateway [IP: 127.0.0.1 7897]
+E: Failed to fetch http://security.ubuntu.com/ubuntu/pool/main/libe/libevent/libevent-extra-2.1-7_2.1.12-stable-1ubuntu0.3_amd64.deb  502  Bad Gateway [IP: 127.0.0.1 7897]
+E: Failed to fetch http://security.ubuntu.com/ubuntu/pool/main/libe/libevent/libevent-openssl-2.1-7_2.1.12-stable-1ubuntu0.3_amd64.deb  502  Bad Gateway [IP: 127.0.0.1 7897]
+E: Failed to fetch http://security.ubuntu.com/ubuntu/pool/main/libe/libevent/libevent-dev_2.1.12-stable-1ubuntu0.3_amd64.deb  502  Bad Gateway [IP: 127.0.0.1 7897]
+E: Failed to fetch http://archive.ubuntu.com/ubuntu/pool/universe/p/pmix/libpmix-dev_4.1.2-2ubuntu1_amd64.deb  502  Bad Gateway [IP: 127.0.0.1 7897]
+E: Failed to fetch http://archive.ubuntu.com/ubuntu/pool/universe/j/jqueryui/libjs-jquery-ui_1.13.1%2bdfsg-1_all.deb  502  Bad Gateway [IP: 127.0.0.1 7897]
+E: Failed to fetch http://archive.ubuntu.com/ubuntu/pool/universe/o/openmpi/openmpi-bin_4.1.2-2ubuntu1_amd64.deb  502  Bad Gateway [IP: 127.0.0.1 7897]
+E: Failed to fetch http://archive.ubuntu.com/ubuntu/pool/universe/o/openmpi/libopenmpi-dev_4.1.2-2ubuntu1_amd64.deb  502  Bad Gateway [IP: 127.0.0.1 7897]
+E: Failed to fetch http://archive.ubuntu.com/ubuntu/pool/universe/m/mpi-defaults/mpi-default-dev_1.14_amd64.deb  502  Bad Gateway [IP: 127.0.0.1 7897]
+E: Failed to fetch http://archive.ubuntu.com/ubuntu/pool/universe/b/boost1.74/libboost-mpi1.74-dev_1.74.0-14ubuntu3_amd64.deb  502  Bad Gateway [IP: 127.0.0.1 7897]
+E: Failed to fetch http://archive.ubuntu.com/ubuntu/pool/universe/b/boost-defaults/libboost-mpi-dev_1.74.0.3ubuntu7_amd64.deb  502  Bad Gateway [IP: 127.0.0.1 7897]
+E: Failed to fetch http://archive.ubuntu.com/ubuntu/pool/main/b/boost1.74/libboost-python1.74.0_1.74.0-14ubuntu3_amd64.deb  502  Bad Gateway [IP: 127.0.0.1 7897]
+E: Failed to fetch http://archive.ubuntu.com/ubuntu/pool/universe/m/mpi-defaults/mpi-default-bin_1.14_amd64.deb  502  Bad Gateway [IP: 127.0.0.1 7897]
+E: Failed to fetch http://archive.ubuntu.com/ubuntu/pool/universe/b/boost1.74/libboost-mpi-python1.74.0_1.74.0-14ubuntu3_amd64.deb  502  Bad Gateway [IP: 127.0.0.1 7897]
+E: Failed to fetch http://archive.ubuntu.com/ubuntu/pool/universe/b/boost1.74/libboost-mpi-python1.74-dev_1.74.0-14ubuntu3_amd64.deb  502  Bad Gateway [IP: 127.0.0.1 7897]
+E: Failed to fetch http://archive.ubuntu.com/ubuntu/pool/universe/b/boost-defaults/libboost-mpi-python-dev_1.74.0.3ubuntu7_amd64.deb  502  Bad Gateway [IP: 127.0.0.1 7897]
+E: Failed to fetch http://archive.ubuntu.com/ubuntu/pool/universe/b/boost1.74/libboost-numpy1.74.0_1.74.0-14ubuntu3_amd64.deb  502  Bad Gateway [IP: 127.0.0.1 7897]
+E: Failed to fetch http://archive.ubuntu.com/ubuntu/pool/universe/b/boost1.74/libboost-numpy1.74-dev_1.74.0-14ubuntu3_amd64.deb  502  Bad Gateway [IP: 127.0.0.1 7897]
+E: Failed to fetch http://archive.ubuntu.com/ubuntu/pool/universe/b/boost-defaults/libboost-numpy-dev_1.74.0.3ubuntu7_amd64.deb  502  Bad Gateway [IP: 127.0.0.1 7897]
+E: Failed to fetch http://archive.ubuntu.com/ubuntu/pool/main/b/boost1.74/libboost-program-options1.74.0_1.74.0-14ubuntu3_amd64.deb  502  Bad Gateway [IP: 127.0.0.1 7897]
+E: Failed to fetch http://archive.ubuntu.com/ubuntu/pool/main/b/boost1.74/libboost-program-options1.74-dev_1.74.0-14ubuntu3_amd64.deb  502  Bad Gateway [IP: 127.0.0.1 7897]
+E: Failed to fetch http://archive.ubuntu.com/ubuntu/pool/main/b/boost-defaults/libboost-program-options-dev_1.74.0.3ubuntu7_amd64.deb  502  Bad Gateway [IP: 127.0.0.1 7897]
+E: Failed to fetch http://archive.ubuntu.com/ubuntu/pool/universe/b/boost1.74/libboost-python1.74-dev_1.74.0-14ubuntu3_amd64.deb  502  Bad Gateway [IP: 127.0.0.1 7897]
+E: Failed to fetch http://archive.ubuntu.com/ubuntu/pool/universe/b/boost-defaults/libboost-python-dev_1.74.0.3ubuntu7_amd64.deb  502  Bad Gateway [IP: 127.0.0.1 7897]
+E: Failed to fetch http://archive.ubuntu.com/ubuntu/pool/universe/b/boost1.74/libboost-random1.74.0_1.74.0-14ubuntu3_amd64.deb  502  Bad Gateway [IP: 127.0.0.1 7897]
+E: Failed to fetch http://archive.ubuntu.com/ubuntu/pool/universe/b/boost1.74/libboost-random1.74-dev_1.74.0-14ubuntu3_amd64.deb  502  Bad Gateway [IP: 127.0.0.1 7897]
+E: Failed to fetch http://archive.ubuntu.com/ubuntu/pool/universe/b/boost-defaults/libboost-random-dev_1.74.0.3ubuntu7_amd64.deb  502  Bad Gateway [IP: 127.0.0.1 7897]
+E: Failed to fetch http://archive.ubuntu.com/ubuntu/pool/main/b/boost-defaults/libboost-regex-dev_1.74.0.3ubuntu7_amd64.deb  502  Bad Gateway [IP: 127.0.0.1 7897]
+E: Failed to fetch http://archive.ubuntu.com/ubuntu/pool/universe/b/boost-defaults/libboost-serialization-dev_1.74.0.3ubuntu7_amd64.deb  502  Bad Gateway [IP: 127.0.0.1 7897]
+E: Failed to fetch http://archive.ubuntu.com/ubuntu/pool/universe/b/boost1.74/libboost-stacktrace1.74.0_1.74.0-14ubuntu3_amd64.deb  502  Bad Gateway [IP: 127.0.0.1 7897]
+E: Failed to fetch http://archive.ubuntu.com/ubuntu/pool/universe/b/boost1.74/libboost-stacktrace1.74-dev_1.74.0-14ubuntu3_amd64.deb  502  Bad Gateway [IP: 127.0.0.1 7897]
+E: Failed to fetch http://archive.ubuntu.com/ubuntu/pool/universe/b/boost-defaults/libboost-stacktrace-dev_1.74.0.3ubuntu7_amd64.deb  502  Bad Gateway [IP: 127.0.0.1 7897]
+E: Failed to fetch http://archive.ubuntu.com/ubuntu/pool/main/b/boost-defaults/libboost-system-dev_1.74.0.3ubuntu7_amd64.deb  502  Bad Gateway [IP: 127.0.0.1 7897]
+E: Failed to fetch http://archive.ubuntu.com/ubuntu/pool/universe/b/boost-defaults/libboost-test-dev_1.74.0.3ubuntu7_amd64.deb  502  Bad Gateway [IP: 127.0.0.1 7897]
+E: Failed to fetch http://archive.ubuntu.com/ubuntu/pool/main/b/boost-defaults/libboost-thread-dev_1.74.0.3ubuntu7_amd64.deb  502  Bad Gateway [IP: 127.0.0.1 7897]
+E: Failed to fetch http://archive.ubuntu.com/ubuntu/pool/universe/b/boost1.74/libboost-timer1.74.0_1.74.0-14ubuntu3_amd64.deb  502  Bad Gateway [IP: 127.0.0.1 7897]
+E: Failed to fetch http://archive.ubuntu.com/ubuntu/pool/universe/b/boost1.74/libboost-timer1.74-dev_1.74.0-14ubuntu3_amd64.deb  502  Bad Gateway [IP: 127.0.0.1 7897]
+E: Failed to fetch http://archive.ubuntu.com/ubuntu/pool/universe/b/boost-defaults/libboost-timer-dev_1.74.0.3ubuntu7_amd64.deb  502  Bad Gateway [IP: 127.0.0.1 7897]
+E: Failed to fetch http://archive.ubuntu.com/ubuntu/pool/universe/b/boost1.74/libboost-type-erasure1.74.0_1.74.0-14ubuntu3_amd64.deb  502  Bad Gateway [IP: 127.0.0.1 7897]
+E: Failed to fetch http://archive.ubuntu.com/ubuntu/pool/universe/b/boost1.74/libboost-type-erasure1.74-dev_1.74.0-14ubuntu3_amd64.deb  502  Bad Gateway [IP: 127.0.0.1 7897]
+E: Failed to fetch http://archive.ubuntu.com/ubuntu/pool/universe/b/boost-defaults/libboost-type-erasure-dev_1.74.0.3ubuntu7_amd64.deb  502  Bad Gateway [IP: 127.0.0.1 7897]
+E: Failed to fetch http://archive.ubuntu.com/ubuntu/pool/universe/b/boost1.74/libboost-wave1.74.0_1.74.0-14ubuntu3_amd64.deb  502  Bad Gateway [IP: 127.0.0.1 7897]
+E: Failed to fetch http://archive.ubuntu.com/ubuntu/pool/universe/b/boost1.74/libboost-wave1.74-dev_1.74.0-14ubuntu3_amd64.deb  502  Bad Gateway [IP: 127.0.0.1 7897]
+E: Failed to fetch http://archive.ubuntu.com/ubuntu/pool/universe/b/boost-defaults/libboost-wave-dev_1.74.0.3ubuntu7_amd64.deb  502  Bad Gateway [IP: 127.0.0.1 7897]
+E: Failed to fetch http://archive.ubuntu.com/ubuntu/pool/universe/b/boost1.74/libboost-nowide1.74.0_1.74.0-14ubuntu3_amd64.deb  502  Bad Gateway [IP: 127.0.0.1 7897]
+E: Failed to fetch http://archive.ubuntu.com/ubuntu/pool/universe/b/boost1.74/libboost-nowide1.74-dev_1.74.0-14ubuntu3_amd64.deb  502  Bad Gateway [IP: 127.0.0.1 7897]
+E: Failed to fetch http://archive.ubuntu.com/ubuntu/pool/universe/b/boost-defaults/libboost-nowide-dev_1.74.0.3ubuntu7_amd64.deb  502  Bad Gateway [IP: 127.0.0.1 7897]
+E: Failed to fetch http://archive.ubuntu.com/ubuntu/pool/universe/b/boost-defaults/libboost-all-dev_1.74.0.3ubuntu7_amd64.deb  502  Bad Gateway [IP: 127.0.0.1 7897]
+E: Failed to fetch http://security.ubuntu.com/ubuntu/pool/main/c/curl/libcurl4-openssl-dev_7.81.0-1ubuntu1.30_amd64.deb  502  Bad Gateway [IP: 127.0.0.1 7897]
+E: Failed to fetch http://archive.ubuntu.com/ubuntu/pool/universe/d/draco/libdraco-dev_1.5.2%2bdfsg-2_amd64.deb  502  Bad Gateway [IP: 127.0.0.1 7897]
+E: Failed to fetch http://archive.ubuntu.com/ubuntu/pool/universe/libc/libccd/libccd2_2.1-2_amd64.deb  502  Bad Gateway [IP: 127.0.0.1 7897]
+E: Failed to fetch http://archive.ubuntu.com/ubuntu/pool/universe/o/octomap/liboctomap1.9_1.9.7%2bdfsg-3_amd64.deb  502  Bad Gateway [IP: 127.0.0.1 7897]
+E: Failed to fetch http://archive.ubuntu.com/ubuntu/pool/universe/f/fcl/libfcl0.7_0.7.0-3_amd64.deb  502  Bad Gateway [IP: 127.0.0.1 7897]
+E: Failed to fetch http://archive.ubuntu.com/ubuntu/pool/universe/f/flann/libflann1.9_1.9.1%2bdfsg-11_amd64.deb  502  Bad Gateway [IP: 127.0.0.1 7897]
+E: Failed to fetch http://archive.ubuntu.com/ubuntu/pool/universe/liba/libaec/libsz2_1.0.6-1_amd64.deb  502  Bad Gateway [IP: 127.0.0.1 7897]
+E: Failed to fetch http://archive.ubuntu.com/ubuntu/pool/universe/h/hdf5/libhdf5-openmpi-103-1_1.10.7%2brepack-4ubuntu2_amd64.deb  502  Bad Gateway [IP: 127.0.0.1 7897]
+E: Failed to fetch http://archive.ubuntu.com/ubuntu/pool/universe/h/hdf5/libhdf5-openmpi-fortran-102_1.10.7%2brepack-4ubuntu2_amd64.deb  502  Bad Gateway [IP: 127.0.0.1 7897]
+E: Failed to fetch http://archive.ubuntu.com/ubuntu/pool/universe/h/hdf5/libhdf5-openmpi-hl-100_1.10.7%2brepack-4ubuntu2_amd64.deb  502  Bad Gateway [IP: 127.0.0.1 7897]
+E: Failed to fetch http://archive.ubuntu.com/ubuntu/pool/universe/h/hdf5/libhdf5-openmpi-hl-fortran-100_1.10.7%2brepack-4ubuntu2_amd64.deb  502  Bad Gateway [IP: 127.0.0.1 7897]
+E: Failed to fetch http://archive.ubuntu.com/ubuntu/pool/universe/h/hdf5/libhdf5-openmpi-cpp-103-1_1.10.7%2brepack-4ubuntu2_amd64.deb  502  Bad Gateway [IP: 127.0.0.1 7897]
+E: Failed to fetch http://archive.ubuntu.com/ubuntu/pool/universe/h/hdf5/libhdf5-openmpi-hl-cpp-100_1.10.7%2brepack-4ubuntu2_amd64.deb  502  Bad Gateway [IP: 127.0.0.1 7897]
+E: Failed to fetch http://archive.ubuntu.com/ubuntu/pool/universe/liba/libaec/libaec-dev_1.0.6-1_amd64.deb  502  Bad Gateway [IP: 127.0.0.1 7897]
+E: Failed to fetch http://archive.ubuntu.com/ubuntu/pool/main/libj/libjpeg-turbo/libjpeg-turbo8-dev_2.1.2-0ubuntu1_amd64.deb  502  Bad Gateway [IP: 127.0.0.1 7897]
+E: Failed to fetch http://archive.ubuntu.com/ubuntu/pool/main/libj/libjpeg8-empty/libjpeg8-dev_8c-2ubuntu10_amd64.deb  502  Bad Gateway [IP: 127.0.0.1 7897]
+E: Failed to fetch http://archive.ubuntu.com/ubuntu/pool/main/libj/libjpeg8-empty/libjpeg-dev_8c-2ubuntu10_amd64.deb  502  Bad Gateway [IP: 127.0.0.1 7897]
+E: Failed to fetch http://archive.ubuntu.com/ubuntu/pool/universe/h/hdf5/libhdf5-openmpi-dev_1.10.7%2brepack-4ubuntu2_amd64.deb  502  Bad Gateway [IP: 127.0.0.1 7897]
+E: Failed to fetch http://archive.ubuntu.com/ubuntu/pool/universe/h/hdf5/libhdf5-mpi-dev_1.10.7%2brepack-4ubuntu2_amd64.deb  502  Bad Gateway [IP: 127.0.0.1 7897]
+E: Failed to fetch http://archive.ubuntu.com/ubuntu/pool/main/l/lz4/liblz4-dev_1.9.3-2build2_amd64.deb  502  Bad Gateway [IP: 127.0.0.1 7897]
+E: Failed to fetch http://archive.ubuntu.com/ubuntu/pool/universe/f/flann/libflann-dev_1.9.1%2bdfsg-11_amd64.deb  502  Bad Gateway [IP: 127.0.0.1 7897]
+E: Failed to fetch http://security.ubuntu.com/ubuntu/pool/main/l/llvm-toolchain-14/libllvm14_14.0.0-1ubuntu1.1_amd64.deb  502  Bad Gateway [IP: 127.0.0.1 7897]
+E: Failed to fetch http://archive.ubuntu.com/ubuntu/pool/universe/m/minizip/libminizip-dev_1.1-8build1_amd64.deb  502  Bad Gateway [IP: 127.0.0.1 7897]
+E: Failed to fetch http://archive.ubuntu.com/ubuntu/pool/universe/o/octomap/liboctomap-dev_1.9.7%2bdfsg-3_amd64.deb  502  Bad Gateway [IP: 127.0.0.1 7897]
+E: Failed to fetch http://security.ubuntu.com/ubuntu/pool/universe/l/llvm-toolchain-14/libomp5-14_14.0.0-1ubuntu1.1_amd64.deb  502  Bad Gateway [IP: 127.0.0.1 7897]
+E: Failed to fetch http://security.ubuntu.com/ubuntu/pool/universe/l/llvm-toolchain-14/libomp-14-dev_14.0.0-1ubuntu1.1_amd64.deb  502  Bad Gateway [IP: 127.0.0.1 7897]
+E: Failed to fetch http://archive.ubuntu.com/ubuntu/pool/universe/q/qhull/libqhull8.0_2020.2-4_amd64.deb  502  Bad Gateway [IP: 127.0.0.1 7897]
+E: Failed to fetch http://archive.ubuntu.com/ubuntu/pool/universe/q/qhull/libqhull-r8.0_2020.2-4_amd64.deb  502  Bad Gateway [IP: 127.0.0.1 7897]
+E: Failed to fetch http://archive.ubuntu.com/ubuntu/pool/universe/q/qhull/libqhullcpp8.0_2020.2-4_amd64.deb  502  Bad Gateway [IP: 127.0.0.1 7897]
+E: Failed to fetch http://archive.ubuntu.com/ubuntu/pool/universe/q/qhull/libqhull-dev_2020.2-4_amd64.deb  502  Bad Gateway [IP: 127.0.0.1 7897]
+E: Failed to fetch http://archive.ubuntu.com/ubuntu/pool/universe/a/assimp/libassimp-dev_5.2.2%7eds0-1_amd64.deb  502  Bad Gateway [IP: 127.0.0.1 7897]
+E: Failed to fetch http://archive.ubuntu.com/ubuntu/pool/universe/libc/libccd/libccd-dev_2.1-2_amd64.deb  502  Bad Gateway [IP: 127.0.0.1 7897]
+E: Failed to fetch http://archive.ubuntu.com/ubuntu/pool/universe/f/fcl/libfcl-dev_0.7.0-3_amd64.deb  502  Bad Gateway [IP: 127.0.0.1 7897]
+E: Failed to fetch http://archive.ubuntu.com/ubuntu/pool/universe/l/llvm-defaults/libomp-dev_14.0-55%7eexp2_amd64.deb  502  Bad Gateway [IP: 127.0.0.1 7897]
+E: Unable to fetch some archives, maybe run apt-get update or try with --fix-missing?

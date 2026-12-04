@@ -1,0 +1,104 @@
+{
+  "jtac-rosfree": {
+    "image_id": "4c738ec33362ed21d54f5e6ca4eadc9f2707fd6516cd7eb5be2a772dfdfaa938",
+    "mounts": [
+      {
+        "Type": "bind",
+        "Source": "/home/swh/lanyue/jtac/.artifacts/rosfree_container",
+        "Destination": "/work",
+        "Driver": "",
+        "Mode": "",
+        "Options": [
+          "rbind"
+        ],
+        "RW": true,
+        "Propagation": "rprivate"
+      },
+      {
+        "Type": "bind",
+        "Source": "/home/swh/lanyue/jtac",
+        "Destination": "/src",
+        "Driver": "",
+        "Mode": "",
+        "Options": [
+          "rbind"
+        ],
+        "RW": false,
+        "Propagation": "rprivate"
+      }
+    ],
+    "network_mode": "host"
+  },
+  "jtac-ros-merged": {
+    "image_id": "4d9cac9ed967fbd5501f93c2e52b595be2cd85e4a54a0d1f0058bf7648d6da19",
+    "mounts": [
+      {
+        "Type": "bind",
+        "Source": "/home/swh/lanyue/jtac",
+        "Destination": "/src",
+        "Driver": "",
+        "Mode": "",
+        "Options": [
+          "rbind"
+        ],
+        "RW": false,
+        "Propagation": "rprivate"
+      },
+      {
+        "Type": "bind",
+        "Source": "/home/swh/lanyue/jtac/.artifacts/step12_ros_container",
+        "Destination": "/work",
+        "Driver": "",
+        "Mode": "",
+        "Options": [
+          "rbind"
+        ],
+        "RW": true,
+        "Propagation": "rprivate"
+      }
+    ],
+    "network_mode": "host"
+  },
+  "jtac-step14-e2e": {
+    "image_id": "fd68f5c9f459948bc6091e73823f46d4840fe2e244971d393487245ab4ecddf2",
+    "mounts": [
+      {
+        "Type": "bind",
+        "Source": "/home/swh/lanyue/jtac",
+        "Destination": "/src",
+        "Driver": "",
+        "Mode": "",
+        "Options": [
+          "rbind"
+        ],
+        "RW": false,
+        "Propagation": "rprivate"
+      },
+      {
+        "Type": "bind",
+        "Source": "/home/swh/lanyue/jtac/.artifacts/step14_external/work",
+        "Destination": "/work",
+        "Driver": "",
+        "Mode": "",
+        "Options": [
+          "rbind"
+        ],
+        "RW": true,
+        "Propagation": "rprivate"
+      },
+      {
+        "Type": "bind",
+        "Source": "/home/swh/lanyue/jtac/.artifacts/step12_ros_container/step14_final_ros_on/install",
+        "Destination": "/jtac-install",
+        "Driver": "",
+        "Mode": "",
+        "Options": [
+          "rbind"
+        ],
+        "RW": false,
+        "Propagation": "rprivate"
+      }
+    ],
+    "network_mode": "host"
+  }
+}

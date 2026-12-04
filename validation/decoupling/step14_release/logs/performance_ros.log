@@ -1,0 +1,1801 @@
+mode=ros cpu=0 alternating_runs=15
+run=1 version=baseline
+Note: Google Test filter = MoonJtacControllerTest.ros_full_update_latency_is_reported_separately:MoonJtacControllerTest.activate_holds_without_goal_and_exports_no_references
+[==========] Running 2 tests from 1 test suite.
+[----------] Global test environment set-up.
+[----------] 2 tests from MoonJtacControllerTest
+[ RUN      ] MoonJtacControllerTest.activate_holds_without_goal_and_exports_no_references
+[WARN] [1796369344.064053795] [test_moon_jtac_controller]: [配置记录] configuration_name 为空，本次运行使用占位名称；正式入口必须提供配置名称
+[INFO] [1796369344.064130860] [test_moon_jtac_controller]: [配置记录] 名称="未命名配置" 控制器=test_moon_jtac_controller 会话=test_moon_jtac_controller-20261204T072904.063983Z-12216-1 参数摘要=fnv1a64:0da4eb880caab225 代码版本=unknown
+[INFO] [1796369344.064136089] [test_moon_jtac_controller]: [配置记录] 来源="(未提供配置来源)" 生成快照摘要="(未提供)" 固定配置=true 参数版本(motion=1, admittance=0, stop=1)
+[INFO] [1796369344.064139365] [test_moon_jtac_controller]: [配置记录] 默认容差 path.default_position=0.10000000000000001
+[INFO] [1796369344.064141640] [test_moon_jtac_controller]: [配置记录] 默认容差 path.per_joint=[]
+[INFO] [1796369344.064143546] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.default_position=0.01
+[INFO] [1796369344.064148132] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.position_per_joint=[]
+[INFO] [1796369344.064149877] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.default_velocity=0.01
+[INFO] [1796369344.064151459] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.velocity_per_joint=[]
+[INFO] [1796369344.064152996] [test_moon_jtac_controller]: [配置记录] 默认容差 following.position=0.10000000000000001
+[INFO] [1796369344.064154708] [test_moon_jtac_controller]: [配置记录] 默认容差 following.per_joint=[]
+[INFO] [1796369344.064156438] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.position=0.02
+[INFO] [1796369344.064158013] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.position_per_joint=[]
+[INFO] [1796369344.064159591] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.velocity=0.01
+[INFO] [1796369344.064161168] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.velocity_per_joint=[]
+[INFO] [1796369344.064162760] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.endpoint_velocity=0.001
+[INFO] [1796369344.064164332] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.goal_completion_timeout=1
+[INFO] [1796369344.064165945] [test_moon_jtac_controller]: [配置记录] 默认容差 start.position=0.10000000000000001
+[INFO] [1796369344.064167570] [test_moon_jtac_controller]: [配置记录] 默认容差 start.velocity=0.10000000000000001
+[INFO] [1796369344.064169146] [test_moon_jtac_controller]: [配置记录] 默认容差 start.lateness=0.10000000000000001
+[INFO] [1796369344.064171388] [test_moon_jtac_controller]: [配置记录] 未设置 configuration_record_dir，本次不落盘；日志中的参数摘要仍对应当前加载值
+[INFO] [1796369344.065916552] [test_moon_jtac_controller]: [配置记录] 激活 名称="未命名配置" 会话=test_moon_jtac_controller-20261204T072904.063983Z-12216-1 参数摘要=fnv1a64:0da4eb880caab225 来源="(未提供配置来源)" 代码版本=unknown
+[WARN] [1796369344.065997389] [test_moon_jtac_controller]: 拒绝目标: trajectory.points: 轨迹至少需要一个轨迹点
+[WARN] [1796369344.066024539] [test_moon_jtac_controller]: 控制器当前执行状态不接受新目标
+[       OK ] MoonJtacControllerTest.activate_holds_without_goal_and_exports_no_references (17 ms)
+[ RUN      ] MoonJtacControllerTest.ros_full_update_latency_is_reported_separately
+[INFO] [1796369344.070764969] [test_moon_jtac_controller]: [配置记录] 名称="测试配置" 控制器=test_moon_jtac_controller 会话=test_moon_jtac_controller-20261204T072904.070694Z-12216-2 参数摘要=fnv1a64:2c5976b4d0b39bfa 代码版本=unknown
+[INFO] [1796369344.070784686] [test_moon_jtac_controller]: [配置记录] 来源="tests/test_moon_jtac_controller.cpp#arms.test" 生成快照摘要="(未提供)" 固定配置=false 参数版本(motion=1, admittance=0, stop=1)
+[INFO] [1796369344.070788797] [test_moon_jtac_controller]: [配置记录] 默认容差 path.default_position=0.10000000000000001
+[INFO] [1796369344.070791222] [test_moon_jtac_controller]: [配置记录] 默认容差 path.per_joint=[]
+[INFO] [1796369344.070793397] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.default_position=0.01
+[INFO] [1796369344.070815576] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.position_per_joint=[]
+[INFO] [1796369344.070817646] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.default_velocity=0.01
+[INFO] [1796369344.070819503] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.velocity_per_joint=[]
+[INFO] [1796369344.070821262] [test_moon_jtac_controller]: [配置记录] 默认容差 following.position=0.10000000000000001
+[INFO] [1796369344.070823310] [test_moon_jtac_controller]: [配置记录] 默认容差 following.per_joint=[]
+[INFO] [1796369344.070825357] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.position=0.02
+[INFO] [1796369344.070827238] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.position_per_joint=[]
+[INFO] [1796369344.070828997] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.velocity=0.01
+[INFO] [1796369344.070830898] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.velocity_per_joint=[]
+[INFO] [1796369344.070832674] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.endpoint_velocity=0.001
+[INFO] [1796369344.070834486] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.goal_completion_timeout=1
+[INFO] [1796369344.070836398] [test_moon_jtac_controller]: [配置记录] 默认容差 start.position=0.10000000000000001
+[INFO] [1796369344.070838225] [test_moon_jtac_controller]: [配置记录] 默认容差 start.velocity=0.10000000000000001
+[INFO] [1796369344.070839988] [test_moon_jtac_controller]: [配置记录] 默认容差 start.lateness=0.10000000000000001
+[INFO] [1796369344.070841847] [test_moon_jtac_controller]: [配置记录] 未设置 configuration_record_dir，本次不落盘；日志中的参数摘要仍对应当前加载值
+[INFO] [1796369344.071277221] [test_moon_jtac_controller]: [配置记录] 激活 名称="测试配置" 会话=test_moon_jtac_controller-20261204T072904.070694Z-12216-2 参数摘要=fnv1a64:2c5976b4d0b39bfa 来源="tests/test_moon_jtac_controller.cpp#arms.test" 代码版本=unknown
+[ros-rt] full_update n=200 mean_us=0.478745 p50_us=0.524 p99_us=0.657 max_us=1.291 overruns=0
+[       OK ] MoonJtacControllerTest.ros_full_update_latency_is_reported_separately (6 ms)
+[----------] 2 tests from MoonJtacControllerTest (23 ms total)
+
+[----------] Global test environment tear-down
+[==========] 2 tests from 1 test suite ran. (23 ms total)
+[  PASSED  ] 2 tests.
+run=1 version=current
+Note: Google Test filter = MoonJtacControllerTest.ros_full_update_latency_is_reported_separately:MoonJtacControllerTest.activate_holds_without_goal_and_exports_no_references
+[==========] Running 2 tests from 1 test suite.
+[----------] Global test environment set-up.
+[----------] 2 tests from MoonJtacControllerTest
+[ RUN      ] MoonJtacControllerTest.activate_holds_without_goal_and_exports_no_references
+[WARN] [1796369344.578131543] [test_moon_jtac_controller]: [配置记录] configuration_name 为空，本次运行使用占位名称；正式入口必须提供配置名称
+[INFO] [1796369344.578207856] [test_moon_jtac_controller]: [配置记录] 名称="未命名配置" 控制器=test_moon_jtac_controller 会话=test_moon_jtac_controller-20261204T072904.578062Z-12246-1 参数摘要=fnv1a64:0da4eb880caab225 代码版本=25006d8b78a4cf7bd42f2521ba90aa9cc9d21582
+[INFO] [1796369344.578212897] [test_moon_jtac_controller]: [配置记录] 来源="(未提供配置来源)" 生成快照摘要="(未提供)" 固定配置=true 参数版本(motion=1, admittance=0, stop=1)
+[INFO] [1796369344.578216286] [test_moon_jtac_controller]: [配置记录] 默认容差 path.default_position=0.10000000000000001
+[INFO] [1796369344.578218394] [test_moon_jtac_controller]: [配置记录] 默认容差 path.per_joint=[]
+[INFO] [1796369344.578223261] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.default_position=0.01
+[INFO] [1796369344.578225092] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.position_per_joint=[]
+[INFO] [1796369344.578226799] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.default_velocity=0.01
+[INFO] [1796369344.578228478] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.velocity_per_joint=[]
+[INFO] [1796369344.578230142] [test_moon_jtac_controller]: [配置记录] 默认容差 following.position=0.10000000000000001
+[INFO] [1796369344.578232087] [test_moon_jtac_controller]: [配置记录] 默认容差 following.per_joint=[]
+[INFO] [1796369344.578233887] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.position=0.02
+[INFO] [1796369344.578235821] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.position_per_joint=[]
+[INFO] [1796369344.578237573] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.velocity=0.01
+[INFO] [1796369344.578239249] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.velocity_per_joint=[]
+[INFO] [1796369344.578240768] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.endpoint_velocity=0.001
+[INFO] [1796369344.578242408] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.goal_completion_timeout=1
+[INFO] [1796369344.578245220] [test_moon_jtac_controller]: [配置记录] 默认容差 start.position=0.10000000000000001
+[INFO] [1796369344.578247297] [test_moon_jtac_controller]: [配置记录] 默认容差 start.velocity=0.10000000000000001
+[INFO] [1796369344.578248764] [test_moon_jtac_controller]: [配置记录] 默认容差 start.lateness=0.10000000000000001
+[INFO] [1796369344.578251050] [test_moon_jtac_controller]: [配置记录] 未设置 configuration_record_dir，本次不落盘；日志中的参数摘要仍对应当前加载值
+[INFO] [1796369344.579863643] [test_moon_jtac_controller]: [配置记录] 激活 名称="未命名配置" 会话=test_moon_jtac_controller-20261204T072904.578062Z-12246-1 参数摘要=fnv1a64:0da4eb880caab225 来源="(未提供配置来源)" 代码版本=25006d8b78a4cf7bd42f2521ba90aa9cc9d21582
+[WARN] [1796369344.579935040] [test_moon_jtac_controller]: 拒绝目标: trajectory.points: 轨迹至少需要一个轨迹点
+[WARN] [1796369344.579963438] [test_moon_jtac_controller]: 控制器当前执行状态不接受新目标
+[       OK ] MoonJtacControllerTest.activate_holds_without_goal_and_exports_no_references (11 ms)
+[ RUN      ] MoonJtacControllerTest.ros_full_update_latency_is_reported_separately
+[INFO] [1796369344.584342976] [test_moon_jtac_controller]: [配置记录] 名称="测试配置" 控制器=test_moon_jtac_controller 会话=test_moon_jtac_controller-20261204T072904.584277Z-12246-2 参数摘要=fnv1a64:2c5976b4d0b39bfa 代码版本=25006d8b78a4cf7bd42f2521ba90aa9cc9d21582
+[INFO] [1796369344.584354176] [test_moon_jtac_controller]: [配置记录] 来源="tests/test_moon_jtac_controller.cpp#arms.test" 生成快照摘要="(未提供)" 固定配置=false 参数版本(motion=1, admittance=0, stop=1)
+[INFO] [1796369344.584357714] [test_moon_jtac_controller]: [配置记录] 默认容差 path.default_position=0.10000000000000001
+[INFO] [1796369344.584360017] [test_moon_jtac_controller]: [配置记录] 默认容差 path.per_joint=[]
+[INFO] [1796369344.584381194] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.default_position=0.01
+[INFO] [1796369344.584383211] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.position_per_joint=[]
+[INFO] [1796369344.584385876] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.default_velocity=0.01
+[INFO] [1796369344.584387505] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.velocity_per_joint=[]
+[INFO] [1796369344.584389206] [test_moon_jtac_controller]: [配置记录] 默认容差 following.position=0.10000000000000001
+[INFO] [1796369344.584391120] [test_moon_jtac_controller]: [配置记录] 默认容差 following.per_joint=[]
+[INFO] [1796369344.584392834] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.position=0.02
+[INFO] [1796369344.584394456] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.position_per_joint=[]
+[INFO] [1796369344.584396045] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.velocity=0.01
+[INFO] [1796369344.584397659] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.velocity_per_joint=[]
+[INFO] [1796369344.584399233] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.endpoint_velocity=0.001
+[INFO] [1796369344.584400804] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.goal_completion_timeout=1
+[INFO] [1796369344.584402578] [test_moon_jtac_controller]: [配置记录] 默认容差 start.position=0.10000000000000001
+[INFO] [1796369344.584404141] [test_moon_jtac_controller]: [配置记录] 默认容差 start.velocity=0.10000000000000001
+[INFO] [1796369344.584405689] [test_moon_jtac_controller]: [配置记录] 默认容差 start.lateness=0.10000000000000001
+[INFO] [1796369344.584407383] [test_moon_jtac_controller]: [配置记录] 未设置 configuration_record_dir，本次不落盘；日志中的参数摘要仍对应当前加载值
+[INFO] [1796369344.584598900] [test_moon_jtac_controller]: [配置记录] 激活 名称="测试配置" 会话=test_moon_jtac_controller-20261204T072904.584277Z-12246-2 参数摘要=fnv1a64:2c5976b4d0b39bfa 来源="tests/test_moon_jtac_controller.cpp#arms.test" 代码版本=25006d8b78a4cf7bd42f2521ba90aa9cc9d21582
+[ros-rt] full_update n=200 mean_us=0.441755 p50_us=0.485 p99_us=0.581 max_us=1.204 overruns=0
+[       OK ] MoonJtacControllerTest.ros_full_update_latency_is_reported_separately (4 ms)
+[----------] 2 tests from MoonJtacControllerTest (15 ms total)
+
+[----------] Global test environment tear-down
+[==========] 2 tests from 1 test suite ran. (15 ms total)
+[  PASSED  ] 2 tests.
+run=2 version=baseline
+Note: Google Test filter = MoonJtacControllerTest.ros_full_update_latency_is_reported_separately:MoonJtacControllerTest.activate_holds_without_goal_and_exports_no_references
+[==========] Running 2 tests from 1 test suite.
+[----------] Global test environment set-up.
+[----------] 2 tests from MoonJtacControllerTest
+[ RUN      ] MoonJtacControllerTest.activate_holds_without_goal_and_exports_no_references
+[WARN] [1796369345.100149693] [test_moon_jtac_controller]: [配置记录] configuration_name 为空，本次运行使用占位名称；正式入口必须提供配置名称
+[INFO] [1796369345.100223123] [test_moon_jtac_controller]: [配置记录] 名称="未命名配置" 控制器=test_moon_jtac_controller 会话=test_moon_jtac_controller-20261204T072905.100081Z-12276-1 参数摘要=fnv1a64:0da4eb880caab225 代码版本=unknown
+[INFO] [1796369345.100228436] [test_moon_jtac_controller]: [配置记录] 来源="(未提供配置来源)" 生成快照摘要="(未提供)" 固定配置=true 参数版本(motion=1, admittance=0, stop=1)
+[INFO] [1796369345.100231742] [test_moon_jtac_controller]: [配置记录] 默认容差 path.default_position=0.10000000000000001
+[INFO] [1796369345.100234278] [test_moon_jtac_controller]: [配置记录] 默认容差 path.per_joint=[]
+[INFO] [1796369345.100236211] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.default_position=0.01
+[INFO] [1796369345.100241187] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.position_per_joint=[]
+[INFO] [1796369345.100243848] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.default_velocity=0.01
+[INFO] [1796369345.100245885] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.velocity_per_joint=[]
+[INFO] [1796369345.100247839] [test_moon_jtac_controller]: [配置记录] 默认容差 following.position=0.10000000000000001
+[INFO] [1796369345.100250222] [test_moon_jtac_controller]: [配置记录] 默认容差 following.per_joint=[]
+[INFO] [1796369345.100252503] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.position=0.02
+[INFO] [1796369345.100254117] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.position_per_joint=[]
+[INFO] [1796369345.100255728] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.velocity=0.01
+[INFO] [1796369345.100257311] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.velocity_per_joint=[]
+[INFO] [1796369345.100258870] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.endpoint_velocity=0.001
+[INFO] [1796369345.100260413] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.goal_completion_timeout=1
+[INFO] [1796369345.100262100] [test_moon_jtac_controller]: [配置记录] 默认容差 start.position=0.10000000000000001
+[INFO] [1796369345.100263633] [test_moon_jtac_controller]: [配置记录] 默认容差 start.velocity=0.10000000000000001
+[INFO] [1796369345.100265076] [test_moon_jtac_controller]: [配置记录] 默认容差 start.lateness=0.10000000000000001
+[INFO] [1796369345.100266990] [test_moon_jtac_controller]: [配置记录] 未设置 configuration_record_dir，本次不落盘；日志中的参数摘要仍对应当前加载值
+[INFO] [1796369345.101883616] [test_moon_jtac_controller]: [配置记录] 激活 名称="未命名配置" 会话=test_moon_jtac_controller-20261204T072905.100081Z-12276-1 参数摘要=fnv1a64:0da4eb880caab225 来源="(未提供配置来源)" 代码版本=unknown
+[WARN] [1796369345.101952390] [test_moon_jtac_controller]: 拒绝目标: trajectory.points: 轨迹至少需要一个轨迹点
+[WARN] [1796369345.101979636] [test_moon_jtac_controller]: 控制器当前执行状态不接受新目标
+[       OK ] MoonJtacControllerTest.activate_holds_without_goal_and_exports_no_references (18 ms)
+[ RUN      ] MoonJtacControllerTest.ros_full_update_latency_is_reported_separately
+[INFO] [1796369345.106374032] [test_moon_jtac_controller]: [配置记录] 名称="测试配置" 控制器=test_moon_jtac_controller 会话=test_moon_jtac_controller-20261204T072905.106308Z-12276-2 参数摘要=fnv1a64:2c5976b4d0b39bfa 代码版本=unknown
+[INFO] [1796369345.106392482] [test_moon_jtac_controller]: [配置记录] 来源="tests/test_moon_jtac_controller.cpp#arms.test" 生成快照摘要="(未提供)" 固定配置=false 参数版本(motion=1, admittance=0, stop=1)
+[INFO] [1796369345.106396129] [test_moon_jtac_controller]: [配置记录] 默认容差 path.default_position=0.10000000000000001
+[INFO] [1796369345.106398868] [test_moon_jtac_controller]: [配置记录] 默认容差 path.per_joint=[]
+[INFO] [1796369345.106400961] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.default_position=0.01
+[INFO] [1796369345.106423207] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.position_per_joint=[]
+[INFO] [1796369345.106425343] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.default_velocity=0.01
+[INFO] [1796369345.106426891] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.velocity_per_joint=[]
+[INFO] [1796369345.106428414] [test_moon_jtac_controller]: [配置记录] 默认容差 following.position=0.10000000000000001
+[INFO] [1796369345.106430183] [test_moon_jtac_controller]: [配置记录] 默认容差 following.per_joint=[]
+[INFO] [1796369345.106431829] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.position=0.02
+[INFO] [1796369345.106433474] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.position_per_joint=[]
+[INFO] [1796369345.106435052] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.velocity=0.01
+[INFO] [1796369345.106436692] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.velocity_per_joint=[]
+[INFO] [1796369345.106438366] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.endpoint_velocity=0.001
+[INFO] [1796369345.106440182] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.goal_completion_timeout=1
+[INFO] [1796369345.106441929] [test_moon_jtac_controller]: [配置记录] 默认容差 start.position=0.10000000000000001
+[INFO] [1796369345.106443632] [test_moon_jtac_controller]: [配置记录] 默认容差 start.velocity=0.10000000000000001
+[INFO] [1796369345.106445268] [test_moon_jtac_controller]: [配置记录] 默认容差 start.lateness=0.10000000000000001
+[INFO] [1796369345.106446981] [test_moon_jtac_controller]: [配置记录] 未设置 configuration_record_dir，本次不落盘；日志中的参数摘要仍对应当前加载值
+[INFO] [1796369345.106758818] [test_moon_jtac_controller]: [配置记录] 激活 名称="测试配置" 会话=test_moon_jtac_controller-20261204T072905.106308Z-12276-2 参数摘要=fnv1a64:2c5976b4d0b39bfa 来源="tests/test_moon_jtac_controller.cpp#arms.test" 代码版本=unknown
+[ros-rt] full_update n=200 mean_us=0.443165 p50_us=0.485 p99_us=0.602 max_us=1.332 overruns=0
+[       OK ] MoonJtacControllerTest.ros_full_update_latency_is_reported_separately (4 ms)
+[----------] 2 tests from MoonJtacControllerTest (22 ms total)
+
+[----------] Global test environment tear-down
+[==========] 2 tests from 1 test suite ran. (22 ms total)
+[  PASSED  ] 2 tests.
+run=2 version=current
+Note: Google Test filter = MoonJtacControllerTest.ros_full_update_latency_is_reported_separately:MoonJtacControllerTest.activate_holds_without_goal_and_exports_no_references
+[==========] Running 2 tests from 1 test suite.
+[----------] Global test environment set-up.
+[----------] 2 tests from MoonJtacControllerTest
+[ RUN      ] MoonJtacControllerTest.activate_holds_without_goal_and_exports_no_references
+[WARN] [1796369345.618066694] [test_moon_jtac_controller]: [配置记录] configuration_name 为空，本次运行使用占位名称；正式入口必须提供配置名称
+[INFO] [1796369345.618143251] [test_moon_jtac_controller]: [配置记录] 名称="未命名配置" 控制器=test_moon_jtac_controller 会话=test_moon_jtac_controller-20261204T072905.617997Z-12306-1 参数摘要=fnv1a64:0da4eb880caab225 代码版本=25006d8b78a4cf7bd42f2521ba90aa9cc9d21582
+[INFO] [1796369345.618148751] [test_moon_jtac_controller]: [配置记录] 来源="(未提供配置来源)" 生成快照摘要="(未提供)" 固定配置=true 参数版本(motion=1, admittance=0, stop=1)
+[INFO] [1796369345.618152397] [test_moon_jtac_controller]: [配置记录] 默认容差 path.default_position=0.10000000000000001
+[INFO] [1796369345.618154998] [test_moon_jtac_controller]: [配置记录] 默认容差 path.per_joint=[]
+[INFO] [1796369345.618159830] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.default_position=0.01
+[INFO] [1796369345.618161788] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.position_per_joint=[]
+[INFO] [1796369345.618163628] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.default_velocity=0.01
+[INFO] [1796369345.618165382] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.velocity_per_joint=[]
+[INFO] [1796369345.618167007] [test_moon_jtac_controller]: [配置记录] 默认容差 following.position=0.10000000000000001
+[INFO] [1796369345.618168839] [test_moon_jtac_controller]: [配置记录] 默认容差 following.per_joint=[]
+[INFO] [1796369345.618170716] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.position=0.02
+[INFO] [1796369345.618172430] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.position_per_joint=[]
+[INFO] [1796369345.618174105] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.velocity=0.01
+[INFO] [1796369345.618175799] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.velocity_per_joint=[]
+[INFO] [1796369345.618177415] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.endpoint_velocity=0.001
+[INFO] [1796369345.618179089] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.goal_completion_timeout=1
+[INFO] [1796369345.618181910] [test_moon_jtac_controller]: [配置记录] 默认容差 start.position=0.10000000000000001
+[INFO] [1796369345.618183633] [test_moon_jtac_controller]: [配置记录] 默认容差 start.velocity=0.10000000000000001
+[INFO] [1796369345.618185193] [test_moon_jtac_controller]: [配置记录] 默认容差 start.lateness=0.10000000000000001
+[INFO] [1796369345.618187358] [test_moon_jtac_controller]: [配置记录] 未设置 configuration_record_dir，本次不落盘；日志中的参数摘要仍对应当前加载值
+[INFO] [1796369345.619856660] [test_moon_jtac_controller]: [配置记录] 激活 名称="未命名配置" 会话=test_moon_jtac_controller-20261204T072905.617997Z-12306-1 参数摘要=fnv1a64:0da4eb880caab225 来源="(未提供配置来源)" 代码版本=25006d8b78a4cf7bd42f2521ba90aa9cc9d21582
+[WARN] [1796369345.619935904] [test_moon_jtac_controller]: 拒绝目标: trajectory.points: 轨迹至少需要一个轨迹点
+[WARN] [1796369345.619967558] [test_moon_jtac_controller]: 控制器当前执行状态不接受新目标
+[       OK ] MoonJtacControllerTest.activate_holds_without_goal_and_exports_no_references (11 ms)
+[ RUN      ] MoonJtacControllerTest.ros_full_update_latency_is_reported_separately
+[INFO] [1796369345.632493498] [test_moon_jtac_controller]: [配置记录] 名称="测试配置" 控制器=test_moon_jtac_controller 会话=test_moon_jtac_controller-20261204T072905.632423Z-12306-2 参数摘要=fnv1a64:2c5976b4d0b39bfa 代码版本=25006d8b78a4cf7bd42f2521ba90aa9cc9d21582
+[INFO] [1796369345.632523957] [test_moon_jtac_controller]: [配置记录] 来源="tests/test_moon_jtac_controller.cpp#arms.test" 生成快照摘要="(未提供)" 固定配置=false 参数版本(motion=1, admittance=0, stop=1)
+[INFO] [1796369345.632528070] [test_moon_jtac_controller]: [配置记录] 默认容差 path.default_position=0.10000000000000001
+[INFO] [1796369345.632530549] [test_moon_jtac_controller]: [配置记录] 默认容差 path.per_joint=[]
+[INFO] [1796369345.632569729] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.default_position=0.01
+[INFO] [1796369345.632572032] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.position_per_joint=[]
+[INFO] [1796369345.632573868] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.default_velocity=0.01
+[INFO] [1796369345.632575550] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.velocity_per_joint=[]
+[INFO] [1796369345.632577220] [test_moon_jtac_controller]: [配置记录] 默认容差 following.position=0.10000000000000001
+[INFO] [1796369345.632579243] [test_moon_jtac_controller]: [配置记录] 默认容差 following.per_joint=[]
+[INFO] [1796369345.632581091] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.position=0.02
+[INFO] [1796369345.632582745] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.position_per_joint=[]
+[INFO] [1796369345.632584448] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.velocity=0.01
+[INFO] [1796369345.632586113] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.velocity_per_joint=[]
+[INFO] [1796369345.632587773] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.endpoint_velocity=0.001
+[INFO] [1796369345.632589529] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.goal_completion_timeout=1
+[INFO] [1796369345.632591373] [test_moon_jtac_controller]: [配置记录] 默认容差 start.position=0.10000000000000001
+[INFO] [1796369345.632593080] [test_moon_jtac_controller]: [配置记录] 默认容差 start.velocity=0.10000000000000001
+[INFO] [1796369345.632594658] [test_moon_jtac_controller]: [配置记录] 默认容差 start.lateness=0.10000000000000001
+[INFO] [1796369345.632596417] [test_moon_jtac_controller]: [配置记录] 未设置 configuration_record_dir，本次不落盘；日志中的参数摘要仍对应当前加载值
+[INFO] [1796369345.632959331] [test_moon_jtac_controller]: [配置记录] 激活 名称="测试配置" 会话=test_moon_jtac_controller-20261204T072905.632423Z-12306-2 参数摘要=fnv1a64:2c5976b4d0b39bfa 来源="tests/test_moon_jtac_controller.cpp#arms.test" 代码版本=25006d8b78a4cf7bd42f2521ba90aa9cc9d21582
+[ros-rt] full_update n=200 mean_us=0.45776 p50_us=0.506 p99_us=0.636 max_us=1.261 overruns=0
+[       OK ] MoonJtacControllerTest.ros_full_update_latency_is_reported_separately (13 ms)
+[----------] 2 tests from MoonJtacControllerTest (24 ms total)
+
+[----------] Global test environment tear-down
+[==========] 2 tests from 1 test suite ran. (24 ms total)
+[  PASSED  ] 2 tests.
+run=3 version=baseline
+Note: Google Test filter = MoonJtacControllerTest.ros_full_update_latency_is_reported_separately:MoonJtacControllerTest.activate_holds_without_goal_and_exports_no_references
+[==========] Running 2 tests from 1 test suite.
+[----------] Global test environment set-up.
+[----------] 2 tests from MoonJtacControllerTest
+[ RUN      ] MoonJtacControllerTest.activate_holds_without_goal_and_exports_no_references
+[WARN] [1796369346.106481044] [test_moon_jtac_controller]: [配置记录] configuration_name 为空，本次运行使用占位名称；正式入口必须提供配置名称
+[INFO] [1796369346.106562982] [test_moon_jtac_controller]: [配置记录] 名称="未命名配置" 控制器=test_moon_jtac_controller 会话=test_moon_jtac_controller-20261204T072906.106407Z-12336-1 参数摘要=fnv1a64:0da4eb880caab225 代码版本=unknown
+[INFO] [1796369346.106568609] [test_moon_jtac_controller]: [配置记录] 来源="(未提供配置来源)" 生成快照摘要="(未提供)" 固定配置=true 参数版本(motion=1, admittance=0, stop=1)
+[INFO] [1796369346.106572368] [test_moon_jtac_controller]: [配置记录] 默认容差 path.default_position=0.10000000000000001
+[INFO] [1796369346.106574850] [test_moon_jtac_controller]: [配置记录] 默认容差 path.per_joint=[]
+[INFO] [1796369346.106576984] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.default_position=0.01
+[INFO] [1796369346.106581507] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.position_per_joint=[]
+[INFO] [1796369346.106583261] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.default_velocity=0.01
+[INFO] [1796369346.106584854] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.velocity_per_joint=[]
+[INFO] [1796369346.106586410] [test_moon_jtac_controller]: [配置记录] 默认容差 following.position=0.10000000000000001
+[INFO] [1796369346.106588143] [test_moon_jtac_controller]: [配置记录] 默认容差 following.per_joint=[]
+[INFO] [1796369346.106589745] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.position=0.02
+[INFO] [1796369346.106591387] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.position_per_joint=[]
+[INFO] [1796369346.106592952] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.velocity=0.01
+[INFO] [1796369346.106594461] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.velocity_per_joint=[]
+[INFO] [1796369346.106595971] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.endpoint_velocity=0.001
+[INFO] [1796369346.106597539] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.goal_completion_timeout=1
+[INFO] [1796369346.106599184] [test_moon_jtac_controller]: [配置记录] 默认容差 start.position=0.10000000000000001
+[INFO] [1796369346.106600753] [test_moon_jtac_controller]: [配置记录] 默认容差 start.velocity=0.10000000000000001
+[INFO] [1796369346.106602307] [test_moon_jtac_controller]: [配置记录] 默认容差 start.lateness=0.10000000000000001
+[INFO] [1796369346.106604761] [test_moon_jtac_controller]: [配置记录] 未设置 configuration_record_dir，本次不落盘；日志中的参数摘要仍对应当前加载值
+[INFO] [1796369346.108290027] [test_moon_jtac_controller]: [配置记录] 激活 名称="未命名配置" 会话=test_moon_jtac_controller-20261204T072906.106407Z-12336-1 参数摘要=fnv1a64:0da4eb880caab225 来源="(未提供配置来源)" 代码版本=unknown
+[WARN] [1796369346.108384390] [test_moon_jtac_controller]: 拒绝目标: trajectory.points: 轨迹至少需要一个轨迹点
+[WARN] [1796369346.108427032] [test_moon_jtac_controller]: 控制器当前执行状态不接受新目标
+[       OK ] MoonJtacControllerTest.activate_holds_without_goal_and_exports_no_references (11 ms)
+[ RUN      ] MoonJtacControllerTest.ros_full_update_latency_is_reported_separately
+[INFO] [1796369346.112837190] [test_moon_jtac_controller]: [配置记录] 名称="测试配置" 控制器=test_moon_jtac_controller 会话=test_moon_jtac_controller-20261204T072906.112773Z-12336-2 参数摘要=fnv1a64:2c5976b4d0b39bfa 代码版本=unknown
+[INFO] [1796369346.112849363] [test_moon_jtac_controller]: [配置记录] 来源="tests/test_moon_jtac_controller.cpp#arms.test" 生成快照摘要="(未提供)" 固定配置=false 参数版本(motion=1, admittance=0, stop=1)
+[INFO] [1796369346.112852724] [test_moon_jtac_controller]: [配置记录] 默认容差 path.default_position=0.10000000000000001
+[INFO] [1796369346.112854911] [test_moon_jtac_controller]: [配置记录] 默认容差 path.per_joint=[]
+[INFO] [1796369346.112856855] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.default_position=0.01
+[INFO] [1796369346.112874431] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.position_per_joint=[]
+[INFO] [1796369346.112876636] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.default_velocity=0.01
+[INFO] [1796369346.112878527] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.velocity_per_joint=[]
+[INFO] [1796369346.112880745] [test_moon_jtac_controller]: [配置记录] 默认容差 following.position=0.10000000000000001
+[INFO] [1796369346.112882994] [test_moon_jtac_controller]: [配置记录] 默认容差 following.per_joint=[]
+[INFO] [1796369346.112885549] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.position=0.02
+[INFO] [1796369346.112887617] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.position_per_joint=[]
+[INFO] [1796369346.112889918] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.velocity=0.01
+[INFO] [1796369346.112892033] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.velocity_per_joint=[]
+[INFO] [1796369346.112894493] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.endpoint_velocity=0.001
+[INFO] [1796369346.112896140] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.goal_completion_timeout=1
+[INFO] [1796369346.112897717] [test_moon_jtac_controller]: [配置记录] 默认容差 start.position=0.10000000000000001
+[INFO] [1796369346.112899334] [test_moon_jtac_controller]: [配置记录] 默认容差 start.velocity=0.10000000000000001
+[INFO] [1796369346.112900883] [test_moon_jtac_controller]: [配置记录] 默认容差 start.lateness=0.10000000000000001
+[INFO] [1796369346.112902466] [test_moon_jtac_controller]: [配置记录] 未设置 configuration_record_dir，本次不落盘；日志中的参数摘要仍对应当前加载值
+[INFO] [1796369346.113096497] [test_moon_jtac_controller]: [配置记录] 激活 名称="测试配置" 会话=test_moon_jtac_controller-20261204T072906.112773Z-12336-2 参数摘要=fnv1a64:2c5976b4d0b39bfa 来源="tests/test_moon_jtac_controller.cpp#arms.test" 代码版本=unknown
+[ros-rt] full_update n=200 mean_us=0.429735 p50_us=0.47 p99_us=0.589 max_us=1.295 overruns=0
+[       OK ] MoonJtacControllerTest.ros_full_update_latency_is_reported_separately (4 ms)
+[----------] 2 tests from MoonJtacControllerTest (15 ms total)
+
+[----------] Global test environment tear-down
+[==========] 2 tests from 1 test suite ran. (15 ms total)
+[  PASSED  ] 2 tests.
+run=3 version=current
+Note: Google Test filter = MoonJtacControllerTest.ros_full_update_latency_is_reported_separately:MoonJtacControllerTest.activate_holds_without_goal_and_exports_no_references
+[==========] Running 2 tests from 1 test suite.
+[----------] Global test environment set-up.
+[----------] 2 tests from MoonJtacControllerTest
+[ RUN      ] MoonJtacControllerTest.activate_holds_without_goal_and_exports_no_references
+[WARN] [1796369346.637089951] [test_moon_jtac_controller]: [配置记录] configuration_name 为空，本次运行使用占位名称；正式入口必须提供配置名称
+[INFO] [1796369346.637166635] [test_moon_jtac_controller]: [配置记录] 名称="未命名配置" 控制器=test_moon_jtac_controller 会话=test_moon_jtac_controller-20261204T072906.637015Z-12366-1 参数摘要=fnv1a64:0da4eb880caab225 代码版本=25006d8b78a4cf7bd42f2521ba90aa9cc9d21582
+[INFO] [1796369346.637172431] [test_moon_jtac_controller]: [配置记录] 来源="(未提供配置来源)" 生成快照摘要="(未提供)" 固定配置=true 参数版本(motion=1, admittance=0, stop=1)
+[INFO] [1796369346.637176332] [test_moon_jtac_controller]: [配置记录] 默认容差 path.default_position=0.10000000000000001
+[INFO] [1796369346.637178844] [test_moon_jtac_controller]: [配置记录] 默认容差 path.per_joint=[]
+[INFO] [1796369346.637183413] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.default_position=0.01
+[INFO] [1796369346.637185341] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.position_per_joint=[]
+[INFO] [1796369346.637187189] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.default_velocity=0.01
+[INFO] [1796369346.637188836] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.velocity_per_joint=[]
+[INFO] [1796369346.637190491] [test_moon_jtac_controller]: [配置记录] 默认容差 following.position=0.10000000000000001
+[INFO] [1796369346.637192257] [test_moon_jtac_controller]: [配置记录] 默认容差 following.per_joint=[]
+[INFO] [1796369346.637194077] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.position=0.02
+[INFO] [1796369346.637195711] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.position_per_joint=[]
+[INFO] [1796369346.637197267] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.velocity=0.01
+[INFO] [1796369346.637198841] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.velocity_per_joint=[]
+[INFO] [1796369346.637200455] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.endpoint_velocity=0.001
+[INFO] [1796369346.637202189] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.goal_completion_timeout=1
+[INFO] [1796369346.637204795] [test_moon_jtac_controller]: [配置记录] 默认容差 start.position=0.10000000000000001
+[INFO] [1796369346.637206460] [test_moon_jtac_controller]: [配置记录] 默认容差 start.velocity=0.10000000000000001
+[INFO] [1796369346.637208024] [test_moon_jtac_controller]: [配置记录] 默认容差 start.lateness=0.10000000000000001
+[INFO] [1796369346.637210196] [test_moon_jtac_controller]: [配置记录] 未设置 configuration_record_dir，本次不落盘；日志中的参数摘要仍对应当前加载值
+[INFO] [1796369346.638840798] [test_moon_jtac_controller]: [配置记录] 激活 名称="未命名配置" 会话=test_moon_jtac_controller-20261204T072906.637015Z-12366-1 参数摘要=fnv1a64:0da4eb880caab225 来源="(未提供配置来源)" 代码版本=25006d8b78a4cf7bd42f2521ba90aa9cc9d21582
+[WARN] [1796369346.638917683] [test_moon_jtac_controller]: 拒绝目标: trajectory.points: 轨迹至少需要一个轨迹点
+[WARN] [1796369346.638952403] [test_moon_jtac_controller]: 控制器当前执行状态不接受新目标
+[       OK ] MoonJtacControllerTest.activate_holds_without_goal_and_exports_no_references (10 ms)
+[ RUN      ] MoonJtacControllerTest.ros_full_update_latency_is_reported_separately
+[INFO] [1796369346.644030207] [test_moon_jtac_controller]: [配置记录] 名称="测试配置" 控制器=test_moon_jtac_controller 会话=test_moon_jtac_controller-20261204T072906.643962Z-12366-2 参数摘要=fnv1a64:2c5976b4d0b39bfa 代码版本=25006d8b78a4cf7bd42f2521ba90aa9cc9d21582
+[INFO] [1796369346.644048925] [test_moon_jtac_controller]: [配置记录] 来源="tests/test_moon_jtac_controller.cpp#arms.test" 生成快照摘要="(未提供)" 固定配置=false 参数版本(motion=1, admittance=0, stop=1)
+[INFO] [1796369346.644052958] [test_moon_jtac_controller]: [配置记录] 默认容差 path.default_position=0.10000000000000001
+[INFO] [1796369346.644055295] [test_moon_jtac_controller]: [配置记录] 默认容差 path.per_joint=[]
+[INFO] [1796369346.644073117] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.default_position=0.01
+[INFO] [1796369346.644075232] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.position_per_joint=[]
+[INFO] [1796369346.644076943] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.default_velocity=0.01
+[INFO] [1796369346.644078555] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.velocity_per_joint=[]
+[INFO] [1796369346.644080105] [test_moon_jtac_controller]: [配置记录] 默认容差 following.position=0.10000000000000001
+[INFO] [1796369346.644082074] [test_moon_jtac_controller]: [配置记录] 默认容差 following.per_joint=[]
+[INFO] [1796369346.644083798] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.position=0.02
+[INFO] [1796369346.644085422] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.position_per_joint=[]
+[INFO] [1796369346.644087036] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.velocity=0.01
+[INFO] [1796369346.644088529] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.velocity_per_joint=[]
+[INFO] [1796369346.644090098] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.endpoint_velocity=0.001
+[INFO] [1796369346.644091714] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.goal_completion_timeout=1
+[INFO] [1796369346.644093437] [test_moon_jtac_controller]: [配置记录] 默认容差 start.position=0.10000000000000001
+[INFO] [1796369346.644094982] [test_moon_jtac_controller]: [配置记录] 默认容差 start.velocity=0.10000000000000001
+[INFO] [1796369346.644096538] [test_moon_jtac_controller]: [配置记录] 默认容差 start.lateness=0.10000000000000001
+[INFO] [1796369346.644098139] [test_moon_jtac_controller]: [配置记录] 未设置 configuration_record_dir，本次不落盘；日志中的参数摘要仍对应当前加载值
+[INFO] [1796369346.644425572] [test_moon_jtac_controller]: [配置记录] 激活 名称="测试配置" 会话=test_moon_jtac_controller-20261204T072906.643962Z-12366-2 参数摘要=fnv1a64:2c5976b4d0b39bfa 来源="tests/test_moon_jtac_controller.cpp#arms.test" 代码版本=25006d8b78a4cf7bd42f2521ba90aa9cc9d21582
+[ros-rt] full_update n=200 mean_us=0.462715 p50_us=0.513 p99_us=0.642 max_us=1.243 overruns=0
+[       OK ] MoonJtacControllerTest.ros_full_update_latency_is_reported_separately (5 ms)
+[----------] 2 tests from MoonJtacControllerTest (15 ms total)
+
+[----------] Global test environment tear-down
+[==========] 2 tests from 1 test suite ran. (15 ms total)
+[  PASSED  ] 2 tests.
+run=4 version=baseline
+Note: Google Test filter = MoonJtacControllerTest.ros_full_update_latency_is_reported_separately:MoonJtacControllerTest.activate_holds_without_goal_and_exports_no_references
+[==========] Running 2 tests from 1 test suite.
+[----------] Global test environment set-up.
+[----------] 2 tests from MoonJtacControllerTest
+[ RUN      ] MoonJtacControllerTest.activate_holds_without_goal_and_exports_no_references
+[WARN] [1796369347.325167662] [test_moon_jtac_controller]: [配置记录] configuration_name 为空，本次运行使用占位名称；正式入口必须提供配置名称
+[INFO] [1796369347.325246014] [test_moon_jtac_controller]: [配置记录] 名称="未命名配置" 控制器=test_moon_jtac_controller 会话=test_moon_jtac_controller-20261204T072907.325094Z-12396-1 参数摘要=fnv1a64:0da4eb880caab225 代码版本=unknown
+[INFO] [1796369347.325251965] [test_moon_jtac_controller]: [配置记录] 来源="(未提供配置来源)" 生成快照摘要="(未提供)" 固定配置=true 参数版本(motion=1, admittance=0, stop=1)
+[INFO] [1796369347.325255999] [test_moon_jtac_controller]: [配置记录] 默认容差 path.default_position=0.10000000000000001
+[INFO] [1796369347.325258684] [test_moon_jtac_controller]: [配置记录] 默认容差 path.per_joint=[]
+[INFO] [1796369347.325260720] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.default_position=0.01
+[INFO] [1796369347.325264959] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.position_per_joint=[]
+[INFO] [1796369347.325266757] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.default_velocity=0.01
+[INFO] [1796369347.325269159] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.velocity_per_joint=[]
+[INFO] [1796369347.325270816] [test_moon_jtac_controller]: [配置记录] 默认容差 following.position=0.10000000000000001
+[INFO] [1796369347.325272503] [test_moon_jtac_controller]: [配置记录] 默认容差 following.per_joint=[]
+[INFO] [1796369347.325274128] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.position=0.02
+[INFO] [1796369347.325275680] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.position_per_joint=[]
+[INFO] [1796369347.325277354] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.velocity=0.01
+[INFO] [1796369347.325278875] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.velocity_per_joint=[]
+[INFO] [1796369347.325280441] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.endpoint_velocity=0.001
+[INFO] [1796369347.325281990] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.goal_completion_timeout=1
+[INFO] [1796369347.325283597] [test_moon_jtac_controller]: [配置记录] 默认容差 start.position=0.10000000000000001
+[INFO] [1796369347.325285171] [test_moon_jtac_controller]: [配置记录] 默认容差 start.velocity=0.10000000000000001
+[INFO] [1796369347.325286695] [test_moon_jtac_controller]: [配置记录] 默认容差 start.lateness=0.10000000000000001
+[INFO] [1796369347.325288855] [test_moon_jtac_controller]: [配置记录] 未设置 configuration_record_dir，本次不落盘；日志中的参数摘要仍对应当前加载值
+[INFO] [1796369347.327218008] [test_moon_jtac_controller]: [配置记录] 激活 名称="未命名配置" 会话=test_moon_jtac_controller-20261204T072907.325094Z-12396-1 参数摘要=fnv1a64:0da4eb880caab225 来源="(未提供配置来源)" 代码版本=unknown
+[WARN] [1796369347.327297739] [test_moon_jtac_controller]: 拒绝目标: trajectory.points: 轨迹至少需要一个轨迹点
+[WARN] [1796369347.327329114] [test_moon_jtac_controller]: 控制器当前执行状态不接受新目标
+[       OK ] MoonJtacControllerTest.activate_holds_without_goal_and_exports_no_references (13 ms)
+[ RUN      ] MoonJtacControllerTest.ros_full_update_latency_is_reported_separately
+[INFO] [1796369347.337317190] [test_moon_jtac_controller]: [配置记录] 名称="测试配置" 控制器=test_moon_jtac_controller 会话=test_moon_jtac_controller-20261204T072907.337229Z-12396-2 参数摘要=fnv1a64:2c5976b4d0b39bfa 代码版本=unknown
+[INFO] [1796369347.337354288] [test_moon_jtac_controller]: [配置记录] 来源="tests/test_moon_jtac_controller.cpp#arms.test" 生成快照摘要="(未提供)" 固定配置=false 参数版本(motion=1, admittance=0, stop=1)
+[INFO] [1796369347.337359252] [test_moon_jtac_controller]: [配置记录] 默认容差 path.default_position=0.10000000000000001
+[INFO] [1796369347.337362107] [test_moon_jtac_controller]: [配置记录] 默认容差 path.per_joint=[]
+[INFO] [1796369347.337364468] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.default_position=0.01
+[INFO] [1796369347.337396667] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.position_per_joint=[]
+[INFO] [1796369347.337399176] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.default_velocity=0.01
+[INFO] [1796369347.337401405] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.velocity_per_joint=[]
+[INFO] [1796369347.337403286] [test_moon_jtac_controller]: [配置记录] 默认容差 following.position=0.10000000000000001
+[INFO] [1796369347.337405634] [test_moon_jtac_controller]: [配置记录] 默认容差 following.per_joint=[]
+[INFO] [1796369347.337407805] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.position=0.02
+[INFO] [1796369347.337409993] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.position_per_joint=[]
+[INFO] [1796369347.337412203] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.velocity=0.01
+[INFO] [1796369347.337414173] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.velocity_per_joint=[]
+[INFO] [1796369347.337415933] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.endpoint_velocity=0.001
+[INFO] [1796369347.337418100] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.goal_completion_timeout=1
+[INFO] [1796369347.337420060] [test_moon_jtac_controller]: [配置记录] 默认容差 start.position=0.10000000000000001
+[INFO] [1796369347.337421953] [test_moon_jtac_controller]: [配置记录] 默认容差 start.velocity=0.10000000000000001
+[INFO] [1796369347.337423830] [test_moon_jtac_controller]: [配置记录] 默认容差 start.lateness=0.10000000000000001
+[INFO] [1796369347.337425742] [test_moon_jtac_controller]: [配置记录] 未设置 configuration_record_dir，本次不落盘；日志中的参数摘要仍对应当前加载值
+[INFO] [1796369347.337794857] [test_moon_jtac_controller]: [配置记录] 激活 名称="测试配置" 会话=test_moon_jtac_controller-20261204T072907.337229Z-12396-2 参数摘要=fnv1a64:2c5976b4d0b39bfa 来源="tests/test_moon_jtac_controller.cpp#arms.test" 代码版本=unknown
+[ros-rt] full_update n=200 mean_us=0.54445 p50_us=0.577 p99_us=1.479 max_us=3.764 overruns=0
+[       OK ] MoonJtacControllerTest.ros_full_update_latency_is_reported_separately (10 ms)
+[----------] 2 tests from MoonJtacControllerTest (23 ms total)
+
+[----------] Global test environment tear-down
+[==========] 2 tests from 1 test suite ran. (23 ms total)
+[  PASSED  ] 2 tests.
+run=4 version=current
+Note: Google Test filter = MoonJtacControllerTest.ros_full_update_latency_is_reported_separately:MoonJtacControllerTest.activate_holds_without_goal_and_exports_no_references
+[==========] Running 2 tests from 1 test suite.
+[----------] Global test environment set-up.
+[----------] 2 tests from MoonJtacControllerTest
+[ RUN      ] MoonJtacControllerTest.activate_holds_without_goal_and_exports_no_references
+[WARN] [1796369347.975473102] [test_moon_jtac_controller]: [配置记录] configuration_name 为空，本次运行使用占位名称；正式入口必须提供配置名称
+[INFO] [1796369347.975565398] [test_moon_jtac_controller]: [配置记录] 名称="未命名配置" 控制器=test_moon_jtac_controller 会话=test_moon_jtac_controller-20261204T072907.975393Z-12426-1 参数摘要=fnv1a64:0da4eb880caab225 代码版本=25006d8b78a4cf7bd42f2521ba90aa9cc9d21582
+[INFO] [1796369347.975571923] [test_moon_jtac_controller]: [配置记录] 来源="(未提供配置来源)" 生成快照摘要="(未提供)" 固定配置=true 参数版本(motion=1, admittance=0, stop=1)
+[INFO] [1796369347.975575857] [test_moon_jtac_controller]: [配置记录] 默认容差 path.default_position=0.10000000000000001
+[INFO] [1796369347.975578560] [test_moon_jtac_controller]: [配置记录] 默认容差 path.per_joint=[]
+[INFO] [1796369347.975583720] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.default_position=0.01
+[INFO] [1796369347.975585960] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.position_per_joint=[]
+[INFO] [1796369347.975587941] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.default_velocity=0.01
+[INFO] [1796369347.975589733] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.velocity_per_joint=[]
+[INFO] [1796369347.975591520] [test_moon_jtac_controller]: [配置记录] 默认容差 following.position=0.10000000000000001
+[INFO] [1796369347.975593576] [test_moon_jtac_controller]: [配置记录] 默认容差 following.per_joint=[]
+[INFO] [1796369347.975595543] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.position=0.02
+[INFO] [1796369347.975597478] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.position_per_joint=[]
+[INFO] [1796369347.975599325] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.velocity=0.01
+[INFO] [1796369347.975601053] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.velocity_per_joint=[]
+[INFO] [1796369347.975602828] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.endpoint_velocity=0.001
+[INFO] [1796369347.975604736] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.goal_completion_timeout=1
+[INFO] [1796369347.975607605] [test_moon_jtac_controller]: [配置记录] 默认容差 start.position=0.10000000000000001
+[INFO] [1796369347.975609481] [test_moon_jtac_controller]: [配置记录] 默认容差 start.velocity=0.10000000000000001
+[INFO] [1796369347.975611236] [test_moon_jtac_controller]: [配置记录] 默认容差 start.lateness=0.10000000000000001
+[INFO] [1796369347.975613635] [test_moon_jtac_controller]: [配置记录] 未设置 configuration_record_dir，本次不落盘；日志中的参数摘要仍对应当前加载值
+[INFO] [1796369347.977503600] [test_moon_jtac_controller]: [配置记录] 激活 名称="未命名配置" 会话=test_moon_jtac_controller-20261204T072907.975393Z-12426-1 参数摘要=fnv1a64:0da4eb880caab225 来源="(未提供配置来源)" 代码版本=25006d8b78a4cf7bd42f2521ba90aa9cc9d21582
+[WARN] [1796369347.977584661] [test_moon_jtac_controller]: 拒绝目标: trajectory.points: 轨迹至少需要一个轨迹点
+[WARN] [1796369347.977614646] [test_moon_jtac_controller]: 控制器当前执行状态不接受新目标
+[       OK ] MoonJtacControllerTest.activate_holds_without_goal_and_exports_no_references (11 ms)
+[ RUN      ] MoonJtacControllerTest.ros_full_update_latency_is_reported_separately
+[INFO] [1796369347.987258712] [test_moon_jtac_controller]: [配置记录] 名称="测试配置" 控制器=test_moon_jtac_controller 会话=test_moon_jtac_controller-20261204T072907.987178Z-12426-2 参数摘要=fnv1a64:2c5976b4d0b39bfa 代码版本=25006d8b78a4cf7bd42f2521ba90aa9cc9d21582
+[INFO] [1796369347.987287386] [test_moon_jtac_controller]: [配置记录] 来源="tests/test_moon_jtac_controller.cpp#arms.test" 生成快照摘要="(未提供)" 固定配置=false 参数版本(motion=1, admittance=0, stop=1)
+[INFO] [1796369347.987291729] [test_moon_jtac_controller]: [配置记录] 默认容差 path.default_position=0.10000000000000001
+[INFO] [1796369347.987294304] [test_moon_jtac_controller]: [配置记录] 默认容差 path.per_joint=[]
+[INFO] [1796369347.987322943] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.default_position=0.01
+[INFO] [1796369347.987328168] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.position_per_joint=[]
+[INFO] [1796369347.987330207] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.default_velocity=0.01
+[INFO] [1796369347.987332235] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.velocity_per_joint=[]
+[INFO] [1796369347.987334325] [test_moon_jtac_controller]: [配置记录] 默认容差 following.position=0.10000000000000001
+[INFO] [1796369347.987336506] [test_moon_jtac_controller]: [配置记录] 默认容差 following.per_joint=[]
+[INFO] [1796369347.987338474] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.position=0.02
+[INFO] [1796369347.987340518] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.position_per_joint=[]
+[INFO] [1796369347.987342415] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.velocity=0.01
+[INFO] [1796369347.987344463] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.velocity_per_joint=[]
+[INFO] [1796369347.987346371] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.endpoint_velocity=0.001
+[INFO] [1796369347.987348352] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.goal_completion_timeout=1
+[INFO] [1796369347.987350474] [test_moon_jtac_controller]: [配置记录] 默认容差 start.position=0.10000000000000001
+[INFO] [1796369347.987352496] [test_moon_jtac_controller]: [配置记录] 默认容差 start.velocity=0.10000000000000001
+[INFO] [1796369347.987354426] [test_moon_jtac_controller]: [配置记录] 默认容差 start.lateness=0.10000000000000001
+[INFO] [1796369347.987356481] [test_moon_jtac_controller]: [配置记录] 未设置 configuration_record_dir，本次不落盘；日志中的参数摘要仍对应当前加载值
+[INFO] [1796369347.987723257] [test_moon_jtac_controller]: [配置记录] 激活 名称="测试配置" 会话=test_moon_jtac_controller-20261204T072907.987178Z-12426-2 参数摘要=fnv1a64:2c5976b4d0b39bfa 来源="tests/test_moon_jtac_controller.cpp#arms.test" 代码版本=25006d8b78a4cf7bd42f2521ba90aa9cc9d21582
+[ros-rt] full_update n=200 mean_us=0.49061 p50_us=0.537 p99_us=0.631 max_us=1.363 overruns=0
+[       OK ] MoonJtacControllerTest.ros_full_update_latency_is_reported_separately (9 ms)
+[----------] 2 tests from MoonJtacControllerTest (20 ms total)
+
+[----------] Global test environment tear-down
+[==========] 2 tests from 1 test suite ran. (20 ms total)
+[  PASSED  ] 2 tests.
+run=5 version=baseline
+Note: Google Test filter = MoonJtacControllerTest.ros_full_update_latency_is_reported_separately:MoonJtacControllerTest.activate_holds_without_goal_and_exports_no_references
+[==========] Running 2 tests from 1 test suite.
+[----------] Global test environment set-up.
+[----------] 2 tests from MoonJtacControllerTest
+[ RUN      ] MoonJtacControllerTest.activate_holds_without_goal_and_exports_no_references
+[WARN] [1796369348.648174544] [test_moon_jtac_controller]: [配置记录] configuration_name 为空，本次运行使用占位名称；正式入口必须提供配置名称
+[INFO] [1796369348.648249804] [test_moon_jtac_controller]: [配置记录] 名称="未命名配置" 控制器=test_moon_jtac_controller 会话=test_moon_jtac_controller-20261204T072908.648106Z-12456-1 参数摘要=fnv1a64:0da4eb880caab225 代码版本=unknown
+[INFO] [1796369348.648255368] [test_moon_jtac_controller]: [配置记录] 来源="(未提供配置来源)" 生成快照摘要="(未提供)" 固定配置=true 参数版本(motion=1, admittance=0, stop=1)
+[INFO] [1796369348.648258981] [test_moon_jtac_controller]: [配置记录] 默认容差 path.default_position=0.10000000000000001
+[INFO] [1796369348.648262678] [test_moon_jtac_controller]: [配置记录] 默认容差 path.per_joint=[]
+[INFO] [1796369348.648264901] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.default_position=0.01
+[INFO] [1796369348.648269753] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.position_per_joint=[]
+[INFO] [1796369348.648272176] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.default_velocity=0.01
+[INFO] [1796369348.648273823] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.velocity_per_joint=[]
+[INFO] [1796369348.648275466] [test_moon_jtac_controller]: [配置记录] 默认容差 following.position=0.10000000000000001
+[INFO] [1796369348.648277231] [test_moon_jtac_controller]: [配置记录] 默认容差 following.per_joint=[]
+[INFO] [1796369348.648279027] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.position=0.02
+[INFO] [1796369348.648280823] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.position_per_joint=[]
+[INFO] [1796369348.648282445] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.velocity=0.01
+[INFO] [1796369348.648283982] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.velocity_per_joint=[]
+[INFO] [1796369348.648285578] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.endpoint_velocity=0.001
+[INFO] [1796369348.648287226] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.goal_completion_timeout=1
+[INFO] [1796369348.648288943] [test_moon_jtac_controller]: [配置记录] 默认容差 start.position=0.10000000000000001
+[INFO] [1796369348.648290611] [test_moon_jtac_controller]: [配置记录] 默认容差 start.velocity=0.10000000000000001
+[INFO] [1796369348.648292322] [test_moon_jtac_controller]: [配置记录] 默认容差 start.lateness=0.10000000000000001
+[INFO] [1796369348.648294485] [test_moon_jtac_controller]: [配置记录] 未设置 configuration_record_dir，本次不落盘；日志中的参数摘要仍对应当前加载值
+[INFO] [1796369348.650033996] [test_moon_jtac_controller]: [配置记录] 激活 名称="未命名配置" 会话=test_moon_jtac_controller-20261204T072908.648106Z-12456-1 参数摘要=fnv1a64:0da4eb880caab225 来源="(未提供配置来源)" 代码版本=unknown
+[WARN] [1796369348.650111844] [test_moon_jtac_controller]: 拒绝目标: trajectory.points: 轨迹至少需要一个轨迹点
+[WARN] [1796369348.650144562] [test_moon_jtac_controller]: 控制器当前执行状态不接受新目标
+[       OK ] MoonJtacControllerTest.activate_holds_without_goal_and_exports_no_references (11 ms)
+[ RUN      ] MoonJtacControllerTest.ros_full_update_latency_is_reported_separately
+[INFO] [1796369348.654735693] [test_moon_jtac_controller]: [配置记录] 名称="测试配置" 控制器=test_moon_jtac_controller 会话=test_moon_jtac_controller-20261204T072908.654670Z-12456-2 参数摘要=fnv1a64:2c5976b4d0b39bfa 代码版本=unknown
+[INFO] [1796369348.654748288] [test_moon_jtac_controller]: [配置记录] 来源="tests/test_moon_jtac_controller.cpp#arms.test" 生成快照摘要="(未提供)" 固定配置=false 参数版本(motion=1, admittance=0, stop=1)
+[INFO] [1796369348.654751827] [test_moon_jtac_controller]: [配置记录] 默认容差 path.default_position=0.10000000000000001
+[INFO] [1796369348.654754045] [test_moon_jtac_controller]: [配置记录] 默认容差 path.per_joint=[]
+[INFO] [1796369348.654755966] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.default_position=0.01
+[INFO] [1796369348.654774552] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.position_per_joint=[]
+[INFO] [1796369348.654776446] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.default_velocity=0.01
+[INFO] [1796369348.654778051] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.velocity_per_joint=[]
+[INFO] [1796369348.654779635] [test_moon_jtac_controller]: [配置记录] 默认容差 following.position=0.10000000000000001
+[INFO] [1796369348.654781469] [test_moon_jtac_controller]: [配置记录] 默认容差 following.per_joint=[]
+[INFO] [1796369348.654783194] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.position=0.02
+[INFO] [1796369348.654784754] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.position_per_joint=[]
+[INFO] [1796369348.654786347] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.velocity=0.01
+[INFO] [1796369348.654788054] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.velocity_per_joint=[]
+[INFO] [1796369348.654789586] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.endpoint_velocity=0.001
+[INFO] [1796369348.654791151] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.goal_completion_timeout=1
+[INFO] [1796369348.654792811] [test_moon_jtac_controller]: [配置记录] 默认容差 start.position=0.10000000000000001
+[INFO] [1796369348.654794438] [test_moon_jtac_controller]: [配置记录] 默认容差 start.velocity=0.10000000000000001
+[INFO] [1796369348.654796018] [test_moon_jtac_controller]: [配置记录] 默认容差 start.lateness=0.10000000000000001
+[INFO] [1796369348.654797578] [test_moon_jtac_controller]: [配置记录] 未设置 configuration_record_dir，本次不落盘；日志中的参数摘要仍对应当前加载值
+[INFO] [1796369348.655017283] [test_moon_jtac_controller]: [配置记录] 激活 名称="测试配置" 会话=test_moon_jtac_controller-20261204T072908.654670Z-12456-2 参数摘要=fnv1a64:2c5976b4d0b39bfa 来源="tests/test_moon_jtac_controller.cpp#arms.test" 代码版本=unknown
+[ros-rt] full_update n=200 mean_us=0.45446 p50_us=0.505 p99_us=0.653 max_us=1.238 overruns=0
+[       OK ] MoonJtacControllerTest.ros_full_update_latency_is_reported_separately (5 ms)
+[----------] 2 tests from MoonJtacControllerTest (16 ms total)
+
+[----------] Global test environment tear-down
+[==========] 2 tests from 1 test suite ran. (16 ms total)
+[  PASSED  ] 2 tests.
+run=5 version=current
+Note: Google Test filter = MoonJtacControllerTest.ros_full_update_latency_is_reported_separately:MoonJtacControllerTest.activate_holds_without_goal_and_exports_no_references
+[==========] Running 2 tests from 1 test suite.
+[----------] Global test environment set-up.
+[----------] 2 tests from MoonJtacControllerTest
+[ RUN      ] MoonJtacControllerTest.activate_holds_without_goal_and_exports_no_references
+[WARN] [1796369349.280691826] [test_moon_jtac_controller]: [配置记录] configuration_name 为空，本次运行使用占位名称；正式入口必须提供配置名称
+[INFO] [1796369349.280764462] [test_moon_jtac_controller]: [配置记录] 名称="未命名配置" 控制器=test_moon_jtac_controller 会话=test_moon_jtac_controller-20261204T072909.280624Z-12486-1 参数摘要=fnv1a64:0da4eb880caab225 代码版本=25006d8b78a4cf7bd42f2521ba90aa9cc9d21582
+[INFO] [1796369349.280770103] [test_moon_jtac_controller]: [配置记录] 来源="(未提供配置来源)" 生成快照摘要="(未提供)" 固定配置=true 参数版本(motion=1, admittance=0, stop=1)
+[INFO] [1796369349.280773428] [test_moon_jtac_controller]: [配置记录] 默认容差 path.default_position=0.10000000000000001
+[INFO] [1796369349.280776004] [test_moon_jtac_controller]: [配置记录] 默认容差 path.per_joint=[]
+[INFO] [1796369349.280780389] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.default_position=0.01
+[INFO] [1796369349.280782297] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.position_per_joint=[]
+[INFO] [1796369349.280784087] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.default_velocity=0.01
+[INFO] [1796369349.280785680] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.velocity_per_joint=[]
+[INFO] [1796369349.280787344] [test_moon_jtac_controller]: [配置记录] 默认容差 following.position=0.10000000000000001
+[INFO] [1796369349.280789126] [test_moon_jtac_controller]: [配置记录] 默认容差 following.per_joint=[]
+[INFO] [1796369349.280790904] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.position=0.02
+[INFO] [1796369349.280792578] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.position_per_joint=[]
+[INFO] [1796369349.280794191] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.velocity=0.01
+[INFO] [1796369349.280795692] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.velocity_per_joint=[]
+[INFO] [1796369349.280797288] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.endpoint_velocity=0.001
+[INFO] [1796369349.280798848] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.goal_completion_timeout=1
+[INFO] [1796369349.280801560] [test_moon_jtac_controller]: [配置记录] 默认容差 start.position=0.10000000000000001
+[INFO] [1796369349.280803267] [test_moon_jtac_controller]: [配置记录] 默认容差 start.velocity=0.10000000000000001
+[INFO] [1796369349.280805829] [test_moon_jtac_controller]: [配置记录] 默认容差 start.lateness=0.10000000000000001
+[INFO] [1796369349.280807858] [test_moon_jtac_controller]: [配置记录] 未设置 configuration_record_dir，本次不落盘；日志中的参数摘要仍对应当前加载值
+[INFO] [1796369349.282412879] [test_moon_jtac_controller]: [配置记录] 激活 名称="未命名配置" 会话=test_moon_jtac_controller-20261204T072909.280624Z-12486-1 参数摘要=fnv1a64:0da4eb880caab225 来源="(未提供配置来源)" 代码版本=25006d8b78a4cf7bd42f2521ba90aa9cc9d21582
+[WARN] [1796369349.282483503] [test_moon_jtac_controller]: 拒绝目标: trajectory.points: 轨迹至少需要一个轨迹点
+[WARN] [1796369349.282510642] [test_moon_jtac_controller]: 控制器当前执行状态不接受新目标
+[       OK ] MoonJtacControllerTest.activate_holds_without_goal_and_exports_no_references (11 ms)
+[ RUN      ] MoonJtacControllerTest.ros_full_update_latency_is_reported_separately
+[INFO] [1796369349.286592683] [test_moon_jtac_controller]: [配置记录] 名称="测试配置" 控制器=test_moon_jtac_controller 会话=test_moon_jtac_controller-20261204T072909.286528Z-12486-2 参数摘要=fnv1a64:2c5976b4d0b39bfa 代码版本=25006d8b78a4cf7bd42f2521ba90aa9cc9d21582
+[INFO] [1796369349.286605296] [test_moon_jtac_controller]: [配置记录] 来源="tests/test_moon_jtac_controller.cpp#arms.test" 生成快照摘要="(未提供)" 固定配置=false 参数版本(motion=1, admittance=0, stop=1)
+[INFO] [1796369349.286608809] [test_moon_jtac_controller]: [配置记录] 默认容差 path.default_position=0.10000000000000001
+[INFO] [1796369349.286611213] [test_moon_jtac_controller]: [配置记录] 默认容差 path.per_joint=[]
+[INFO] [1796369349.286632187] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.default_position=0.01
+[INFO] [1796369349.286634313] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.position_per_joint=[]
+[INFO] [1796369349.286636139] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.default_velocity=0.01
+[INFO] [1796369349.286637931] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.velocity_per_joint=[]
+[INFO] [1796369349.286639690] [test_moon_jtac_controller]: [配置记录] 默认容差 following.position=0.10000000000000001
+[INFO] [1796369349.286641725] [test_moon_jtac_controller]: [配置记录] 默认容差 following.per_joint=[]
+[INFO] [1796369349.286643498] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.position=0.02
+[INFO] [1796369349.286645236] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.position_per_joint=[]
+[INFO] [1796369349.286646892] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.velocity=0.01
+[INFO] [1796369349.286648772] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.velocity_per_joint=[]
+[INFO] [1796369349.286650455] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.endpoint_velocity=0.001
+[INFO] [1796369349.286652233] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.goal_completion_timeout=1
+[INFO] [1796369349.286654085] [test_moon_jtac_controller]: [配置记录] 默认容差 start.position=0.10000000000000001
+[INFO] [1796369349.286655799] [test_moon_jtac_controller]: [配置记录] 默认容差 start.velocity=0.10000000000000001
+[INFO] [1796369349.286657447] [test_moon_jtac_controller]: [配置记录] 默认容差 start.lateness=0.10000000000000001
+[INFO] [1796369349.286659180] [test_moon_jtac_controller]: [配置记录] 未设置 configuration_record_dir，本次不落盘；日志中的参数摘要仍对应当前加载值
+[INFO] [1796369349.286855741] [test_moon_jtac_controller]: [配置记录] 激活 名称="测试配置" 会话=test_moon_jtac_controller-20261204T072909.286528Z-12486-2 参数摘要=fnv1a64:2c5976b4d0b39bfa 来源="tests/test_moon_jtac_controller.cpp#arms.test" 代码版本=25006d8b78a4cf7bd42f2521ba90aa9cc9d21582
+[ros-rt] full_update n=200 mean_us=0.58362 p50_us=0.505 p99_us=1.221 max_us=23.676 overruns=0
+[       OK ] MoonJtacControllerTest.ros_full_update_latency_is_reported_separately (4 ms)
+[----------] 2 tests from MoonJtacControllerTest (15 ms total)
+
+[----------] Global test environment tear-down
+[==========] 2 tests from 1 test suite ran. (15 ms total)
+[  PASSED  ] 2 tests.
+run=6 version=baseline
+Note: Google Test filter = MoonJtacControllerTest.ros_full_update_latency_is_reported_separately:MoonJtacControllerTest.activate_holds_without_goal_and_exports_no_references
+[==========] Running 2 tests from 1 test suite.
+[----------] Global test environment set-up.
+[----------] 2 tests from MoonJtacControllerTest
+[ RUN      ] MoonJtacControllerTest.activate_holds_without_goal_and_exports_no_references
+[WARN] [1796369349.768474853] [test_moon_jtac_controller]: [配置记录] configuration_name 为空，本次运行使用占位名称；正式入口必须提供配置名称
+[INFO] [1796369349.768549422] [test_moon_jtac_controller]: [配置记录] 名称="未命名配置" 控制器=test_moon_jtac_controller 会话=test_moon_jtac_controller-20261204T072909.768405Z-12516-1 参数摘要=fnv1a64:0da4eb880caab225 代码版本=unknown
+[INFO] [1796369349.768554963] [test_moon_jtac_controller]: [配置记录] 来源="(未提供配置来源)" 生成快照摘要="(未提供)" 固定配置=true 参数版本(motion=1, admittance=0, stop=1)
+[INFO] [1796369349.768558390] [test_moon_jtac_controller]: [配置记录] 默认容差 path.default_position=0.10000000000000001
+[INFO] [1796369349.768560793] [test_moon_jtac_controller]: [配置记录] 默认容差 path.per_joint=[]
+[INFO] [1796369349.768562814] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.default_position=0.01
+[INFO] [1796369349.768567104] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.position_per_joint=[]
+[INFO] [1796369349.768568911] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.default_velocity=0.01
+[INFO] [1796369349.768570542] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.velocity_per_joint=[]
+[INFO] [1796369349.768572148] [test_moon_jtac_controller]: [配置记录] 默认容差 following.position=0.10000000000000001
+[INFO] [1796369349.768573842] [test_moon_jtac_controller]: [配置记录] 默认容差 following.per_joint=[]
+[INFO] [1796369349.768575466] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.position=0.02
+[INFO] [1796369349.768577002] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.position_per_joint=[]
+[INFO] [1796369349.768578676] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.velocity=0.01
+[INFO] [1796369349.768580284] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.velocity_per_joint=[]
+[INFO] [1796369349.768581848] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.endpoint_velocity=0.001
+[INFO] [1796369349.768583430] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.goal_completion_timeout=1
+[INFO] [1796369349.768585065] [test_moon_jtac_controller]: [配置记录] 默认容差 start.position=0.10000000000000001
+[INFO] [1796369349.768586625] [test_moon_jtac_controller]: [配置记录] 默认容差 start.velocity=0.10000000000000001
+[INFO] [1796369349.768588148] [test_moon_jtac_controller]: [配置记录] 默认容差 start.lateness=0.10000000000000001
+[INFO] [1796369349.768590290] [test_moon_jtac_controller]: [配置记录] 未设置 configuration_record_dir，本次不落盘；日志中的参数摘要仍对应当前加载值
+[INFO] [1796369349.770506957] [test_moon_jtac_controller]: [配置记录] 激活 名称="未命名配置" 会话=test_moon_jtac_controller-20261204T072909.768405Z-12516-1 参数摘要=fnv1a64:0da4eb880caab225 来源="(未提供配置来源)" 代码版本=unknown
+[WARN] [1796369349.770575802] [test_moon_jtac_controller]: 拒绝目标: trajectory.points: 轨迹至少需要一个轨迹点
+[WARN] [1796369349.770602118] [test_moon_jtac_controller]: 控制器当前执行状态不接受新目标
+[       OK ] MoonJtacControllerTest.activate_holds_without_goal_and_exports_no_references (16 ms)
+[ RUN      ] MoonJtacControllerTest.ros_full_update_latency_is_reported_separately
+[INFO] [1796369349.775124397] [test_moon_jtac_controller]: [配置记录] 名称="测试配置" 控制器=test_moon_jtac_controller 会话=test_moon_jtac_controller-20261204T072909.775052Z-12516-2 参数摘要=fnv1a64:2c5976b4d0b39bfa 代码版本=unknown
+[INFO] [1796369349.775144200] [test_moon_jtac_controller]: [配置记录] 来源="tests/test_moon_jtac_controller.cpp#arms.test" 生成快照摘要="(未提供)" 固定配置=false 参数版本(motion=1, admittance=0, stop=1)
+[INFO] [1796369349.775148014] [test_moon_jtac_controller]: [配置记录] 默认容差 path.default_position=0.10000000000000001
+[INFO] [1796369349.775150862] [test_moon_jtac_controller]: [配置记录] 默认容差 path.per_joint=[]
+[INFO] [1796369349.775153296] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.default_position=0.01
+[INFO] [1796369349.775176403] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.position_per_joint=[]
+[INFO] [1796369349.775178592] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.default_velocity=0.01
+[INFO] [1796369349.775180497] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.velocity_per_joint=[]
+[INFO] [1796369349.775182314] [test_moon_jtac_controller]: [配置记录] 默认容差 following.position=0.10000000000000001
+[INFO] [1796369349.775184344] [test_moon_jtac_controller]: [配置记录] 默认容差 following.per_joint=[]
+[INFO] [1796369349.775186239] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.position=0.02
+[INFO] [1796369349.775188140] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.position_per_joint=[]
+[INFO] [1796369349.775190086] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.velocity=0.01
+[INFO] [1796369349.775191941] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.velocity_per_joint=[]
+[INFO] [1796369349.775193738] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.endpoint_velocity=0.001
+[INFO] [1796369349.775195560] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.goal_completion_timeout=1
+[INFO] [1796369349.775197501] [test_moon_jtac_controller]: [配置记录] 默认容差 start.position=0.10000000000000001
+[INFO] [1796369349.775199317] [test_moon_jtac_controller]: [配置记录] 默认容差 start.velocity=0.10000000000000001
+[INFO] [1796369349.775201035] [test_moon_jtac_controller]: [配置记录] 默认容差 start.lateness=0.10000000000000001
+[INFO] [1796369349.775202881] [test_moon_jtac_controller]: [配置记录] 未设置 configuration_record_dir，本次不落盘；日志中的参数摘要仍对应当前加载值
+[INFO] [1796369349.775522074] [test_moon_jtac_controller]: [配置记录] 激活 名称="测试配置" 会话=test_moon_jtac_controller-20261204T072909.775052Z-12516-2 参数摘要=fnv1a64:2c5976b4d0b39bfa 来源="tests/test_moon_jtac_controller.cpp#arms.test" 代码版本=unknown
+[ros-rt] full_update n=200 mean_us=0.503935 p50_us=0.551 p99_us=0.663 max_us=1.35 overruns=0
+[       OK ] MoonJtacControllerTest.ros_full_update_latency_is_reported_separately (4 ms)
+[----------] 2 tests from MoonJtacControllerTest (20 ms total)
+
+[----------] Global test environment tear-down
+[==========] 2 tests from 1 test suite ran. (20 ms total)
+[  PASSED  ] 2 tests.
+run=6 version=current
+Note: Google Test filter = MoonJtacControllerTest.ros_full_update_latency_is_reported_separately:MoonJtacControllerTest.activate_holds_without_goal_and_exports_no_references
+[==========] Running 2 tests from 1 test suite.
+[----------] Global test environment set-up.
+[----------] 2 tests from MoonJtacControllerTest
+[ RUN      ] MoonJtacControllerTest.activate_holds_without_goal_and_exports_no_references
+[WARN] [1796369350.362996915] [test_moon_jtac_controller]: [配置记录] configuration_name 为空，本次运行使用占位名称；正式入口必须提供配置名称
+[INFO] [1796369350.363068324] [test_moon_jtac_controller]: [配置记录] 名称="未命名配置" 控制器=test_moon_jtac_controller 会话=test_moon_jtac_controller-20261204T072910.362924Z-12546-1 参数摘要=fnv1a64:0da4eb880caab225 代码版本=25006d8b78a4cf7bd42f2521ba90aa9cc9d21582
+[INFO] [1796369350.363073648] [test_moon_jtac_controller]: [配置记录] 来源="(未提供配置来源)" 生成快照摘要="(未提供)" 固定配置=true 参数版本(motion=1, admittance=0, stop=1)
+[INFO] [1796369350.363077172] [test_moon_jtac_controller]: [配置记录] 默认容差 path.default_position=0.10000000000000001
+[INFO] [1796369350.363079341] [test_moon_jtac_controller]: [配置记录] 默认容差 path.per_joint=[]
+[INFO] [1796369350.363083528] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.default_position=0.01
+[INFO] [1796369350.363085479] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.position_per_joint=[]
+[INFO] [1796369350.363087249] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.default_velocity=0.01
+[INFO] [1796369350.363088862] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.velocity_per_joint=[]
+[INFO] [1796369350.363090439] [test_moon_jtac_controller]: [配置记录] 默认容差 following.position=0.10000000000000001
+[INFO] [1796369350.363092169] [test_moon_jtac_controller]: [配置记录] 默认容差 following.per_joint=[]
+[INFO] [1796369350.363093844] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.position=0.02
+[INFO] [1796369350.363095468] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.position_per_joint=[]
+[INFO] [1796369350.363097150] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.velocity=0.01
+[INFO] [1796369350.363098658] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.velocity_per_joint=[]
+[INFO] [1796369350.363100318] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.endpoint_velocity=0.001
+[INFO] [1796369350.363102008] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.goal_completion_timeout=1
+[INFO] [1796369350.363104671] [test_moon_jtac_controller]: [配置记录] 默认容差 start.position=0.10000000000000001
+[INFO] [1796369350.363106279] [test_moon_jtac_controller]: [配置记录] 默认容差 start.velocity=0.10000000000000001
+[INFO] [1796369350.363107860] [test_moon_jtac_controller]: [配置记录] 默认容差 start.lateness=0.10000000000000001
+[INFO] [1796369350.363110042] [test_moon_jtac_controller]: [配置记录] 未设置 configuration_record_dir，本次不落盘；日志中的参数摘要仍对应当前加载值
+[INFO] [1796369350.364718087] [test_moon_jtac_controller]: [配置记录] 激活 名称="未命名配置" 会话=test_moon_jtac_controller-20261204T072910.362924Z-12546-1 参数摘要=fnv1a64:0da4eb880caab225 来源="(未提供配置来源)" 代码版本=25006d8b78a4cf7bd42f2521ba90aa9cc9d21582
+[WARN] [1796369350.364784645] [test_moon_jtac_controller]: 拒绝目标: trajectory.points: 轨迹至少需要一个轨迹点
+[WARN] [1796369350.364817950] [test_moon_jtac_controller]: 控制器当前执行状态不接受新目标
+[       OK ] MoonJtacControllerTest.activate_holds_without_goal_and_exports_no_references (11 ms)
+[ RUN      ] MoonJtacControllerTest.ros_full_update_latency_is_reported_separately
+[INFO] [1796369350.374332559] [test_moon_jtac_controller]: [配置记录] 名称="测试配置" 控制器=test_moon_jtac_controller 会话=test_moon_jtac_controller-20261204T072910.374248Z-12546-2 参数摘要=fnv1a64:2c5976b4d0b39bfa 代码版本=25006d8b78a4cf7bd42f2521ba90aa9cc9d21582
+[INFO] [1796369350.374360655] [test_moon_jtac_controller]: [配置记录] 来源="tests/test_moon_jtac_controller.cpp#arms.test" 生成快照摘要="(未提供)" 固定配置=false 参数版本(motion=1, admittance=0, stop=1)
+[INFO] [1796369350.374365003] [test_moon_jtac_controller]: [配置记录] 默认容差 path.default_position=0.10000000000000001
+[INFO] [1796369350.374367866] [test_moon_jtac_controller]: [配置记录] 默认容差 path.per_joint=[]
+[INFO] [1796369350.374398606] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.default_position=0.01
+[INFO] [1796369350.374401979] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.position_per_joint=[]
+[INFO] [1796369350.374404247] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.default_velocity=0.01
+[INFO] [1796369350.374406166] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.velocity_per_joint=[]
+[INFO] [1796369350.374408400] [test_moon_jtac_controller]: [配置记录] 默认容差 following.position=0.10000000000000001
+[INFO] [1796369350.374410646] [test_moon_jtac_controller]: [配置记录] 默认容差 following.per_joint=[]
+[INFO] [1796369350.374412848] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.position=0.02
+[INFO] [1796369350.374414965] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.position_per_joint=[]
+[INFO] [1796369350.374417007] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.velocity=0.01
+[INFO] [1796369350.374419004] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.velocity_per_joint=[]
+[INFO] [1796369350.374421312] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.endpoint_velocity=0.001
+[INFO] [1796369350.374423646] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.goal_completion_timeout=1
+[INFO] [1796369350.374425899] [test_moon_jtac_controller]: [配置记录] 默认容差 start.position=0.10000000000000001
+[INFO] [1796369350.374427956] [test_moon_jtac_controller]: [配置记录] 默认容差 start.velocity=0.10000000000000001
+[INFO] [1796369350.374429941] [test_moon_jtac_controller]: [配置记录] 默认容差 start.lateness=0.10000000000000001
+[INFO] [1796369350.374432006] [test_moon_jtac_controller]: [配置记录] 未设置 configuration_record_dir，本次不落盘；日志中的参数摘要仍对应当前加载值
+[INFO] [1796369350.374678197] [test_moon_jtac_controller]: [配置记录] 激活 名称="测试配置" 会话=test_moon_jtac_controller-20261204T072910.374248Z-12546-2 参数摘要=fnv1a64:2c5976b4d0b39bfa 来源="tests/test_moon_jtac_controller.cpp#arms.test" 代码版本=25006d8b78a4cf7bd42f2521ba90aa9cc9d21582
+[ros-rt] full_update n=200 mean_us=0.556875 p50_us=0.611 p99_us=0.772 max_us=1.513 overruns=0
+[       OK ] MoonJtacControllerTest.ros_full_update_latency_is_reported_separately (10 ms)
+[----------] 2 tests from MoonJtacControllerTest (21 ms total)
+
+[----------] Global test environment tear-down
+[==========] 2 tests from 1 test suite ran. (21 ms total)
+[  PASSED  ] 2 tests.
+run=7 version=baseline
+Note: Google Test filter = MoonJtacControllerTest.ros_full_update_latency_is_reported_separately:MoonJtacControllerTest.activate_holds_without_goal_and_exports_no_references
+[==========] Running 2 tests from 1 test suite.
+[----------] Global test environment set-up.
+[----------] 2 tests from MoonJtacControllerTest
+[ RUN      ] MoonJtacControllerTest.activate_holds_without_goal_and_exports_no_references
+[WARN] [1796369350.901525823] [test_moon_jtac_controller]: [配置记录] configuration_name 为空，本次运行使用占位名称；正式入口必须提供配置名称
+[INFO] [1796369350.901605687] [test_moon_jtac_controller]: [配置记录] 名称="未命名配置" 控制器=test_moon_jtac_controller 会话=test_moon_jtac_controller-20261204T072910.901453Z-12576-1 参数摘要=fnv1a64:0da4eb880caab225 代码版本=unknown
+[INFO] [1796369350.901611530] [test_moon_jtac_controller]: [配置记录] 来源="(未提供配置来源)" 生成快照摘要="(未提供)" 固定配置=true 参数版本(motion=1, admittance=0, stop=1)
+[INFO] [1796369350.901615148] [test_moon_jtac_controller]: [配置记录] 默认容差 path.default_position=0.10000000000000001
+[INFO] [1796369350.901617981] [test_moon_jtac_controller]: [配置记录] 默认容差 path.per_joint=[]
+[INFO] [1796369350.901620156] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.default_position=0.01
+[INFO] [1796369350.901624475] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.position_per_joint=[]
+[INFO] [1796369350.901626429] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.default_velocity=0.01
+[INFO] [1796369350.901627978] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.velocity_per_joint=[]
+[INFO] [1796369350.901629671] [test_moon_jtac_controller]: [配置记录] 默认容差 following.position=0.10000000000000001
+[INFO] [1796369350.901631383] [test_moon_jtac_controller]: [配置记录] 默认容差 following.per_joint=[]
+[INFO] [1796369350.901633262] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.position=0.02
+[INFO] [1796369350.901634898] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.position_per_joint=[]
+[INFO] [1796369350.901636631] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.velocity=0.01
+[INFO] [1796369350.901638259] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.velocity_per_joint=[]
+[INFO] [1796369350.901640001] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.endpoint_velocity=0.001
+[INFO] [1796369350.901641597] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.goal_completion_timeout=1
+[INFO] [1796369350.901643246] [test_moon_jtac_controller]: [配置记录] 默认容差 start.position=0.10000000000000001
+[INFO] [1796369350.901644917] [test_moon_jtac_controller]: [配置记录] 默认容差 start.velocity=0.10000000000000001
+[INFO] [1796369350.901646546] [test_moon_jtac_controller]: [配置记录] 默认容差 start.lateness=0.10000000000000001
+[INFO] [1796369350.901648567] [test_moon_jtac_controller]: [配置记录] 未设置 configuration_record_dir，本次不落盘；日志中的参数摘要仍对应当前加载值
+[INFO] [1796369350.903414893] [test_moon_jtac_controller]: [配置记录] 激活 名称="未命名配置" 会话=test_moon_jtac_controller-20261204T072910.901453Z-12576-1 参数摘要=fnv1a64:0da4eb880caab225 来源="(未提供配置来源)" 代码版本=unknown
+[WARN] [1796369350.903498069] [test_moon_jtac_controller]: 拒绝目标: trajectory.points: 轨迹至少需要一个轨迹点
+[WARN] [1796369350.903529085] [test_moon_jtac_controller]: 控制器当前执行状态不接受新目标
+[       OK ] MoonJtacControllerTest.activate_holds_without_goal_and_exports_no_references (12 ms)
+[ RUN      ] MoonJtacControllerTest.ros_full_update_latency_is_reported_separately
+[INFO] [1796369350.912810604] [test_moon_jtac_controller]: [配置记录] 名称="测试配置" 控制器=test_moon_jtac_controller 会话=test_moon_jtac_controller-20261204T072910.912736Z-12576-2 参数摘要=fnv1a64:2c5976b4d0b39bfa 代码版本=unknown
+[INFO] [1796369350.912833685] [test_moon_jtac_controller]: [配置记录] 来源="tests/test_moon_jtac_controller.cpp#arms.test" 生成快照摘要="(未提供)" 固定配置=false 参数版本(motion=1, admittance=0, stop=1)
+[INFO] [1796369350.912837463] [test_moon_jtac_controller]: [配置记录] 默认容差 path.default_position=0.10000000000000001
+[INFO] [1796369350.912839855] [test_moon_jtac_controller]: [配置记录] 默认容差 path.per_joint=[]
+[INFO] [1796369350.912842006] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.default_position=0.01
+[INFO] [1796369350.912872778] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.position_per_joint=[]
+[INFO] [1796369350.912874845] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.default_velocity=0.01
+[INFO] [1796369350.912876499] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.velocity_per_joint=[]
+[INFO] [1796369350.912878173] [test_moon_jtac_controller]: [配置记录] 默认容差 following.position=0.10000000000000001
+[INFO] [1796369350.912880064] [test_moon_jtac_controller]: [配置记录] 默认容差 following.per_joint=[]
+[INFO] [1796369350.912881883] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.position=0.02
+[INFO] [1796369350.912883569] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.position_per_joint=[]
+[INFO] [1796369350.912885342] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.velocity=0.01
+[INFO] [1796369350.912887093] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.velocity_per_joint=[]
+[INFO] [1796369350.912888724] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.endpoint_velocity=0.001
+[INFO] [1796369350.912890521] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.goal_completion_timeout=1
+[INFO] [1796369350.912892444] [test_moon_jtac_controller]: [配置记录] 默认容差 start.position=0.10000000000000001
+[INFO] [1796369350.912894178] [test_moon_jtac_controller]: [配置记录] 默认容差 start.velocity=0.10000000000000001
+[INFO] [1796369350.912895784] [test_moon_jtac_controller]: [配置记录] 默认容差 start.lateness=0.10000000000000001
+[INFO] [1796369350.912897507] [test_moon_jtac_controller]: [配置记录] 未设置 configuration_record_dir，本次不落盘；日志中的参数摘要仍对应当前加载值
+[INFO] [1796369350.913128394] [test_moon_jtac_controller]: [配置记录] 激活 名称="测试配置" 会话=test_moon_jtac_controller-20261204T072910.912736Z-12576-2 参数摘要=fnv1a64:2c5976b4d0b39bfa 来源="tests/test_moon_jtac_controller.cpp#arms.test" 代码版本=unknown
+[ros-rt] full_update n=200 mean_us=0.524305 p50_us=0.573 p99_us=0.71 max_us=1.414 overruns=0
+[       OK ] MoonJtacControllerTest.ros_full_update_latency_is_reported_separately (9 ms)
+[----------] 2 tests from MoonJtacControllerTest (21 ms total)
+
+[----------] Global test environment tear-down
+[==========] 2 tests from 1 test suite ran. (21 ms total)
+[  PASSED  ] 2 tests.
+run=7 version=current
+Note: Google Test filter = MoonJtacControllerTest.ros_full_update_latency_is_reported_separately:MoonJtacControllerTest.activate_holds_without_goal_and_exports_no_references
+[==========] Running 2 tests from 1 test suite.
+[----------] Global test environment set-up.
+[----------] 2 tests from MoonJtacControllerTest
+[ RUN      ] MoonJtacControllerTest.activate_holds_without_goal_and_exports_no_references
+[WARN] [1796369351.534040234] [test_moon_jtac_controller]: [配置记录] configuration_name 为空，本次运行使用占位名称；正式入口必须提供配置名称
+[INFO] [1796369351.534133854] [test_moon_jtac_controller]: [配置记录] 名称="未命名配置" 控制器=test_moon_jtac_controller 会话=test_moon_jtac_controller-20261204T072911.533948Z-12606-1 参数摘要=fnv1a64:0da4eb880caab225 代码版本=25006d8b78a4cf7bd42f2521ba90aa9cc9d21582
+[INFO] [1796369351.534140268] [test_moon_jtac_controller]: [配置记录] 来源="(未提供配置来源)" 生成快照摘要="(未提供)" 固定配置=true 参数版本(motion=1, admittance=0, stop=1)
+[INFO] [1796369351.534147829] [test_moon_jtac_controller]: [配置记录] 默认容差 path.default_position=0.10000000000000001
+[INFO] [1796369351.534150068] [test_moon_jtac_controller]: [配置记录] 默认容差 path.per_joint=[]
+[INFO] [1796369351.534154935] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.default_position=0.01
+[INFO] [1796369351.534156785] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.position_per_joint=[]
+[INFO] [1796369351.534158468] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.default_velocity=0.01
+[INFO] [1796369351.534160319] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.velocity_per_joint=[]
+[INFO] [1796369351.534161948] [test_moon_jtac_controller]: [配置记录] 默认容差 following.position=0.10000000000000001
+[INFO] [1796369351.534163822] [test_moon_jtac_controller]: [配置记录] 默认容差 following.per_joint=[]
+[INFO] [1796369351.534165531] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.position=0.02
+[INFO] [1796369351.534167548] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.position_per_joint=[]
+[INFO] [1796369351.534169187] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.velocity=0.01
+[INFO] [1796369351.534170711] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.velocity_per_joint=[]
+[INFO] [1796369351.534172331] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.endpoint_velocity=0.001
+[INFO] [1796369351.534174014] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.goal_completion_timeout=1
+[INFO] [1796369351.534176579] [test_moon_jtac_controller]: [配置记录] 默认容差 start.position=0.10000000000000001
+[INFO] [1796369351.534178274] [test_moon_jtac_controller]: [配置记录] 默认容差 start.velocity=0.10000000000000001
+[INFO] [1796369351.534179839] [test_moon_jtac_controller]: [配置记录] 默认容差 start.lateness=0.10000000000000001
+[INFO] [1796369351.534182202] [test_moon_jtac_controller]: [配置记录] 未设置 configuration_record_dir，本次不落盘；日志中的参数摘要仍对应当前加载值
+[INFO] [1796369351.536127967] [test_moon_jtac_controller]: [配置记录] 激活 名称="未命名配置" 会话=test_moon_jtac_controller-20261204T072911.533948Z-12606-1 参数摘要=fnv1a64:0da4eb880caab225 来源="(未提供配置来源)" 代码版本=25006d8b78a4cf7bd42f2521ba90aa9cc9d21582
+[WARN] [1796369351.536231188] [test_moon_jtac_controller]: 拒绝目标: trajectory.points: 轨迹至少需要一个轨迹点
+[WARN] [1796369351.536270409] [test_moon_jtac_controller]: 控制器当前执行状态不接受新目标
+[       OK ] MoonJtacControllerTest.activate_holds_without_goal_and_exports_no_references (16 ms)
+[ RUN      ] MoonJtacControllerTest.ros_full_update_latency_is_reported_separately
+[INFO] [1796369351.546500671] [test_moon_jtac_controller]: [配置记录] 名称="测试配置" 控制器=test_moon_jtac_controller 会话=test_moon_jtac_controller-20261204T072911.546424Z-12606-2 参数摘要=fnv1a64:2c5976b4d0b39bfa 代码版本=25006d8b78a4cf7bd42f2521ba90aa9cc9d21582
+[INFO] [1796369351.546537244] [test_moon_jtac_controller]: [配置记录] 来源="tests/test_moon_jtac_controller.cpp#arms.test" 生成快照摘要="(未提供)" 固定配置=false 参数版本(motion=1, admittance=0, stop=1)
+[INFO] [1796369351.546541429] [test_moon_jtac_controller]: [配置记录] 默认容差 path.default_position=0.10000000000000001
+[INFO] [1796369351.546543979] [test_moon_jtac_controller]: [配置记录] 默认容差 path.per_joint=[]
+[INFO] [1796369351.546573726] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.default_position=0.01
+[INFO] [1796369351.546576172] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.position_per_joint=[]
+[INFO] [1796369351.546603139] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.default_velocity=0.01
+[INFO] [1796369351.546604999] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.velocity_per_joint=[]
+[INFO] [1796369351.546606886] [test_moon_jtac_controller]: [配置记录] 默认容差 following.position=0.10000000000000001
+[INFO] [1796369351.546609178] [test_moon_jtac_controller]: [配置记录] 默认容差 following.per_joint=[]
+[INFO] [1796369351.546611147] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.position=0.02
+[INFO] [1796369351.546612947] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.position_per_joint=[]
+[INFO] [1796369351.546614726] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.velocity=0.01
+[INFO] [1796369351.546616408] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.velocity_per_joint=[]
+[INFO] [1796369351.546618489] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.endpoint_velocity=0.001
+[INFO] [1796369351.546620413] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.goal_completion_timeout=1
+[INFO] [1796369351.546622723] [test_moon_jtac_controller]: [配置记录] 默认容差 start.position=0.10000000000000001
+[INFO] [1796369351.546624537] [test_moon_jtac_controller]: [配置记录] 默认容差 start.velocity=0.10000000000000001
+[INFO] [1796369351.546626275] [test_moon_jtac_controller]: [配置记录] 默认容差 start.lateness=0.10000000000000001
+[INFO] [1796369351.546628301] [test_moon_jtac_controller]: [配置记录] 未设置 configuration_record_dir，本次不落盘；日志中的参数摘要仍对应当前加载值
+[INFO] [1796369351.547035617] [test_moon_jtac_controller]: [配置记录] 激活 名称="测试配置" 会话=test_moon_jtac_controller-20261204T072911.546424Z-12606-2 参数摘要=fnv1a64:2c5976b4d0b39bfa 来源="tests/test_moon_jtac_controller.cpp#arms.test" 代码版本=25006d8b78a4cf7bd42f2521ba90aa9cc9d21582
+[ros-rt] full_update n=200 mean_us=0.49127 p50_us=0.532 p99_us=0.654 max_us=1.564 overruns=0
+[       OK ] MoonJtacControllerTest.ros_full_update_latency_is_reported_separately (6 ms)
+[----------] 2 tests from MoonJtacControllerTest (22 ms total)
+
+[----------] Global test environment tear-down
+[==========] 2 tests from 1 test suite ran. (22 ms total)
+[  PASSED  ] 2 tests.
+run=8 version=baseline
+Note: Google Test filter = MoonJtacControllerTest.ros_full_update_latency_is_reported_separately:MoonJtacControllerTest.activate_holds_without_goal_and_exports_no_references
+[==========] Running 2 tests from 1 test suite.
+[----------] Global test environment set-up.
+[----------] 2 tests from MoonJtacControllerTest
+[ RUN      ] MoonJtacControllerTest.activate_holds_without_goal_and_exports_no_references
+[WARN] [1796369352.018961793] [test_moon_jtac_controller]: [配置记录] configuration_name 为空，本次运行使用占位名称；正式入口必须提供配置名称
+[INFO] [1796369352.019153224] [test_moon_jtac_controller]: [配置记录] 名称="未命名配置" 控制器=test_moon_jtac_controller 会话=test_moon_jtac_controller-20261204T072912.018751Z-12636-1 参数摘要=fnv1a64:0da4eb880caab225 代码版本=unknown
+[INFO] [1796369352.019162963] [test_moon_jtac_controller]: [配置记录] 来源="(未提供配置来源)" 生成快照摘要="(未提供)" 固定配置=true 参数版本(motion=1, admittance=0, stop=1)
+[INFO] [1796369352.019168613] [test_moon_jtac_controller]: [配置记录] 默认容差 path.default_position=0.10000000000000001
+[INFO] [1796369352.019172808] [test_moon_jtac_controller]: [配置记录] 默认容差 path.per_joint=[]
+[INFO] [1796369352.019176518] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.default_position=0.01
+[INFO] [1796369352.019191313] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.position_per_joint=[]
+[INFO] [1796369352.019196265] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.default_velocity=0.01
+[INFO] [1796369352.019199862] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.velocity_per_joint=[]
+[INFO] [1796369352.019203827] [test_moon_jtac_controller]: [配置记录] 默认容差 following.position=0.10000000000000001
+[INFO] [1796369352.019208519] [test_moon_jtac_controller]: [配置记录] 默认容差 following.per_joint=[]
+[INFO] [1796369352.019213235] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.position=0.02
+[INFO] [1796369352.019216791] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.position_per_joint=[]
+[INFO] [1796369352.019220324] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.velocity=0.01
+[INFO] [1796369352.019224001] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.velocity_per_joint=[]
+[INFO] [1796369352.019227805] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.endpoint_velocity=0.001
+[INFO] [1796369352.019231356] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.goal_completion_timeout=1
+[INFO] [1796369352.019236171] [test_moon_jtac_controller]: [配置记录] 默认容差 start.position=0.10000000000000001
+[INFO] [1796369352.019242077] [test_moon_jtac_controller]: [配置记录] 默认容差 start.velocity=0.10000000000000001
+[INFO] [1796369352.019247572] [test_moon_jtac_controller]: [配置记录] 默认容差 start.lateness=0.10000000000000001
+[INFO] [1796369352.019251708] [test_moon_jtac_controller]: [配置记录] 未设置 configuration_record_dir，本次不落盘；日志中的参数摘要仍对应当前加载值
+[INFO] [1796369352.021635860] [test_moon_jtac_controller]: [配置记录] 激活 名称="未命名配置" 会话=test_moon_jtac_controller-20261204T072912.018751Z-12636-1 参数摘要=fnv1a64:0da4eb880caab225 来源="(未提供配置来源)" 代码版本=unknown
+[WARN] [1796369352.021729917] [test_moon_jtac_controller]: 拒绝目标: trajectory.points: 轨迹至少需要一个轨迹点
+[WARN] [1796369352.021757876] [test_moon_jtac_controller]: 控制器当前执行状态不接受新目标
+[       OK ] MoonJtacControllerTest.activate_holds_without_goal_and_exports_no_references (16 ms)
+[ RUN      ] MoonJtacControllerTest.ros_full_update_latency_is_reported_separately
+[INFO] [1796369352.026347465] [test_moon_jtac_controller]: [配置记录] 名称="测试配置" 控制器=test_moon_jtac_controller 会话=test_moon_jtac_controller-20261204T072912.026279Z-12636-2 参数摘要=fnv1a64:2c5976b4d0b39bfa 代码版本=unknown
+[INFO] [1796369352.026364583] [test_moon_jtac_controller]: [配置记录] 来源="tests/test_moon_jtac_controller.cpp#arms.test" 生成快照摘要="(未提供)" 固定配置=false 参数版本(motion=1, admittance=0, stop=1)
+[INFO] [1796369352.026368103] [test_moon_jtac_controller]: [配置记录] 默认容差 path.default_position=0.10000000000000001
+[INFO] [1796369352.026370428] [test_moon_jtac_controller]: [配置记录] 默认容差 path.per_joint=[]
+[INFO] [1796369352.026372368] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.default_position=0.01
+[INFO] [1796369352.026391785] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.position_per_joint=[]
+[INFO] [1796369352.026393704] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.default_velocity=0.01
+[INFO] [1796369352.026395383] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.velocity_per_joint=[]
+[INFO] [1796369352.026397049] [test_moon_jtac_controller]: [配置记录] 默认容差 following.position=0.10000000000000001
+[INFO] [1796369352.026398908] [test_moon_jtac_controller]: [配置记录] 默认容差 following.per_joint=[]
+[INFO] [1796369352.026400500] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.position=0.02
+[INFO] [1796369352.026402098] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.position_per_joint=[]
+[INFO] [1796369352.026403781] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.velocity=0.01
+[INFO] [1796369352.026405381] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.velocity_per_joint=[]
+[INFO] [1796369352.026406895] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.endpoint_velocity=0.001
+[INFO] [1796369352.026408509] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.goal_completion_timeout=1
+[INFO] [1796369352.026410194] [test_moon_jtac_controller]: [配置记录] 默认容差 start.position=0.10000000000000001
+[INFO] [1796369352.026411765] [test_moon_jtac_controller]: [配置记录] 默认容差 start.velocity=0.10000000000000001
+[INFO] [1796369352.026413259] [test_moon_jtac_controller]: [配置记录] 默认容差 start.lateness=0.10000000000000001
+[INFO] [1796369352.026414843] [test_moon_jtac_controller]: [配置记录] 未设置 configuration_record_dir，本次不落盘；日志中的参数摘要仍对应当前加载值
+[INFO] [1796369352.026709728] [test_moon_jtac_controller]: [配置记录] 激活 名称="测试配置" 会话=test_moon_jtac_controller-20261204T072912.026279Z-12636-2 参数摘要=fnv1a64:2c5976b4d0b39bfa 来源="tests/test_moon_jtac_controller.cpp#arms.test" 代码版本=unknown
+[ros-rt] full_update n=200 mean_us=0.432335 p50_us=0.471 p99_us=0.968 max_us=1.153 overruns=0
+[       OK ] MoonJtacControllerTest.ros_full_update_latency_is_reported_separately (4 ms)
+[----------] 2 tests from MoonJtacControllerTest (20 ms total)
+
+[----------] Global test environment tear-down
+[==========] 2 tests from 1 test suite ran. (20 ms total)
+[  PASSED  ] 2 tests.
+run=8 version=current
+Note: Google Test filter = MoonJtacControllerTest.ros_full_update_latency_is_reported_separately:MoonJtacControllerTest.activate_holds_without_goal_and_exports_no_references
+[==========] Running 2 tests from 1 test suite.
+[----------] Global test environment set-up.
+[----------] 2 tests from MoonJtacControllerTest
+[ RUN      ] MoonJtacControllerTest.activate_holds_without_goal_and_exports_no_references
+[WARN] [1796369352.616795144] [test_moon_jtac_controller]: [配置记录] configuration_name 为空，本次运行使用占位名称；正式入口必须提供配置名称
+[INFO] [1796369352.616866602] [test_moon_jtac_controller]: [配置记录] 名称="未命名配置" 控制器=test_moon_jtac_controller 会话=test_moon_jtac_controller-20261204T072912.616724Z-12666-1 参数摘要=fnv1a64:0da4eb880caab225 代码版本=25006d8b78a4cf7bd42f2521ba90aa9cc9d21582
+[INFO] [1796369352.616872081] [test_moon_jtac_controller]: [配置记录] 来源="(未提供配置来源)" 生成快照摘要="(未提供)" 固定配置=true 参数版本(motion=1, admittance=0, stop=1)
+[INFO] [1796369352.616875811] [test_moon_jtac_controller]: [配置记录] 默认容差 path.default_position=0.10000000000000001
+[INFO] [1796369352.616878460] [test_moon_jtac_controller]: [配置记录] 默认容差 path.per_joint=[]
+[INFO] [1796369352.616882972] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.default_position=0.01
+[INFO] [1796369352.616884893] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.position_per_joint=[]
+[INFO] [1796369352.616886673] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.default_velocity=0.01
+[INFO] [1796369352.616888311] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.velocity_per_joint=[]
+[INFO] [1796369352.616890193] [test_moon_jtac_controller]: [配置记录] 默认容差 following.position=0.10000000000000001
+[INFO] [1796369352.616892020] [test_moon_jtac_controller]: [配置记录] 默认容差 following.per_joint=[]
+[INFO] [1796369352.616893938] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.position=0.02
+[INFO] [1796369352.616895597] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.position_per_joint=[]
+[INFO] [1796369352.616897653] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.velocity=0.01
+[INFO] [1796369352.616899644] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.velocity_per_joint=[]
+[INFO] [1796369352.616901682] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.endpoint_velocity=0.001
+[INFO] [1796369352.616903347] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.goal_completion_timeout=1
+[INFO] [1796369352.616906301] [test_moon_jtac_controller]: [配置记录] 默认容差 start.position=0.10000000000000001
+[INFO] [1796369352.616907955] [test_moon_jtac_controller]: [配置记录] 默认容差 start.velocity=0.10000000000000001
+[INFO] [1796369352.616909567] [test_moon_jtac_controller]: [配置记录] 默认容差 start.lateness=0.10000000000000001
+[INFO] [1796369352.616912481] [test_moon_jtac_controller]: [配置记录] 未设置 configuration_record_dir，本次不落盘；日志中的参数摘要仍对应当前加载值
+[INFO] [1796369352.623489544] [test_moon_jtac_controller]: [配置记录] 激活 名称="未命名配置" 会话=test_moon_jtac_controller-20261204T072912.616724Z-12666-1 参数摘要=fnv1a64:0da4eb880caab225 来源="(未提供配置来源)" 代码版本=25006d8b78a4cf7bd42f2521ba90aa9cc9d21582
+[WARN] [1796369352.623612627] [test_moon_jtac_controller]: 拒绝目标: trajectory.points: 轨迹至少需要一个轨迹点
+[WARN] [1796369352.623645249] [test_moon_jtac_controller]: 控制器当前执行状态不接受新目标
+[       OK ] MoonJtacControllerTest.activate_holds_without_goal_and_exports_no_references (16 ms)
+[ RUN      ] MoonJtacControllerTest.ros_full_update_latency_is_reported_separately
+[INFO] [1796369352.628157334] [test_moon_jtac_controller]: [配置记录] 名称="测试配置" 控制器=test_moon_jtac_controller 会话=test_moon_jtac_controller-20261204T072912.628091Z-12666-2 参数摘要=fnv1a64:2c5976b4d0b39bfa 代码版本=25006d8b78a4cf7bd42f2521ba90aa9cc9d21582
+[INFO] [1796369352.628197050] [test_moon_jtac_controller]: [配置记录] 来源="tests/test_moon_jtac_controller.cpp#arms.test" 生成快照摘要="(未提供)" 固定配置=false 参数版本(motion=1, admittance=0, stop=1)
+[INFO] [1796369352.628203947] [test_moon_jtac_controller]: [配置记录] 默认容差 path.default_position=0.10000000000000001
+[INFO] [1796369352.628206357] [test_moon_jtac_controller]: [配置记录] 默认容差 path.per_joint=[]
+[INFO] [1796369352.628228857] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.default_position=0.01
+[INFO] [1796369352.628233326] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.position_per_joint=[]
+[INFO] [1796369352.628235075] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.default_velocity=0.01
+[INFO] [1796369352.628236829] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.velocity_per_joint=[]
+[INFO] [1796369352.628238763] [test_moon_jtac_controller]: [配置记录] 默认容差 following.position=0.10000000000000001
+[INFO] [1796369352.628240968] [test_moon_jtac_controller]: [配置记录] 默认容差 following.per_joint=[]
+[INFO] [1796369352.628252869] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.position=0.02
+[INFO] [1796369352.628254725] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.position_per_joint=[]
+[INFO] [1796369352.628256869] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.velocity=0.01
+[INFO] [1796369352.628268802] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.velocity_per_joint=[]
+[INFO] [1796369352.628270648] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.endpoint_velocity=0.001
+[INFO] [1796369352.628272701] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.goal_completion_timeout=1
+[INFO] [1796369352.628281885] [test_moon_jtac_controller]: [配置记录] 默认容差 start.position=0.10000000000000001
+[INFO] [1796369352.628288787] [test_moon_jtac_controller]: [配置记录] 默认容差 start.velocity=0.10000000000000001
+[INFO] [1796369352.628291070] [test_moon_jtac_controller]: [配置记录] 默认容差 start.lateness=0.10000000000000001
+[INFO] [1796369352.628298284] [test_moon_jtac_controller]: [配置记录] 未设置 configuration_record_dir，本次不落盘；日志中的参数摘要仍对应当前加载值
+[INFO] [1796369352.628617987] [test_moon_jtac_controller]: [配置记录] 激活 名称="测试配置" 会话=test_moon_jtac_controller-20261204T072912.628091Z-12666-2 参数摘要=fnv1a64:2c5976b4d0b39bfa 来源="tests/test_moon_jtac_controller.cpp#arms.test" 代码版本=25006d8b78a4cf7bd42f2521ba90aa9cc9d21582
+[ros-rt] full_update n=200 mean_us=0.45398 p50_us=0.474 p99_us=1.03 max_us=3.947 overruns=0
+[       OK ] MoonJtacControllerTest.ros_full_update_latency_is_reported_separately (4 ms)
+[----------] 2 tests from MoonJtacControllerTest (20 ms total)
+
+[----------] Global test environment tear-down
+[==========] 2 tests from 1 test suite ran. (20 ms total)
+[  PASSED  ] 2 tests.
+run=9 version=baseline
+Note: Google Test filter = MoonJtacControllerTest.ros_full_update_latency_is_reported_separately:MoonJtacControllerTest.activate_holds_without_goal_and_exports_no_references
+[==========] Running 2 tests from 1 test suite.
+[----------] Global test environment set-up.
+[----------] 2 tests from MoonJtacControllerTest
+[ RUN      ] MoonJtacControllerTest.activate_holds_without_goal_and_exports_no_references
+[WARN] [1796369353.184660236] [test_moon_jtac_controller]: [配置记录] configuration_name 为空，本次运行使用占位名称；正式入口必须提供配置名称
+[INFO] [1796369353.184732666] [test_moon_jtac_controller]: [配置记录] 名称="未命名配置" 控制器=test_moon_jtac_controller 会话=test_moon_jtac_controller-20261204T072913.184591Z-12696-1 参数摘要=fnv1a64:0da4eb880caab225 代码版本=unknown
+[INFO] [1796369353.184738099] [test_moon_jtac_controller]: [配置记录] 来源="(未提供配置来源)" 生成快照摘要="(未提供)" 固定配置=true 参数版本(motion=1, admittance=0, stop=1)
+[INFO] [1796369353.184741323] [test_moon_jtac_controller]: [配置记录] 默认容差 path.default_position=0.10000000000000001
+[INFO] [1796369353.184743482] [test_moon_jtac_controller]: [配置记录] 默认容差 path.per_joint=[]
+[INFO] [1796369353.184745283] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.default_position=0.01
+[INFO] [1796369353.184749282] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.position_per_joint=[]
+[INFO] [1796369353.184750980] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.default_velocity=0.01
+[INFO] [1796369353.184752491] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.velocity_per_joint=[]
+[INFO] [1796369353.184753991] [test_moon_jtac_controller]: [配置记录] 默认容差 following.position=0.10000000000000001
+[INFO] [1796369353.184755721] [test_moon_jtac_controller]: [配置记录] 默认容差 following.per_joint=[]
+[INFO] [1796369353.184757268] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.position=0.02
+[INFO] [1796369353.184758741] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.position_per_joint=[]
+[INFO] [1796369353.184760274] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.velocity=0.01
+[INFO] [1796369353.184761767] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.velocity_per_joint=[]
+[INFO] [1796369353.184763321] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.endpoint_velocity=0.001
+[INFO] [1796369353.184764959] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.goal_completion_timeout=1
+[INFO] [1796369353.184766608] [test_moon_jtac_controller]: [配置记录] 默认容差 start.position=0.10000000000000001
+[INFO] [1796369353.184768091] [test_moon_jtac_controller]: [配置记录] 默认容差 start.velocity=0.10000000000000001
+[INFO] [1796369353.184769513] [test_moon_jtac_controller]: [配置记录] 默认容差 start.lateness=0.10000000000000001
+[INFO] [1796369353.184771367] [test_moon_jtac_controller]: [配置记录] 未设置 configuration_record_dir，本次不落盘；日志中的参数摘要仍对应当前加载值
+[INFO] [1796369353.186760606] [test_moon_jtac_controller]: [配置记录] 激活 名称="未命名配置" 会话=test_moon_jtac_controller-20261204T072913.184591Z-12696-1 参数摘要=fnv1a64:0da4eb880caab225 来源="(未提供配置来源)" 代码版本=unknown
+[WARN] [1796369353.186832289] [test_moon_jtac_controller]: 拒绝目标: trajectory.points: 轨迹至少需要一个轨迹点
+[WARN] [1796369353.186863065] [test_moon_jtac_controller]: 控制器当前执行状态不接受新目标
+[       OK ] MoonJtacControllerTest.activate_holds_without_goal_and_exports_no_references (12 ms)
+[ RUN      ] MoonJtacControllerTest.ros_full_update_latency_is_reported_separately
+[INFO] [1796369353.196662733] [test_moon_jtac_controller]: [配置记录] 名称="测试配置" 控制器=test_moon_jtac_controller 会话=test_moon_jtac_controller-20261204T072913.196592Z-12696-2 参数摘要=fnv1a64:2c5976b4d0b39bfa 代码版本=unknown
+[INFO] [1796369353.196688112] [test_moon_jtac_controller]: [配置记录] 来源="tests/test_moon_jtac_controller.cpp#arms.test" 生成快照摘要="(未提供)" 固定配置=false 参数版本(motion=1, admittance=0, stop=1)
+[INFO] [1796369353.196691829] [test_moon_jtac_controller]: [配置记录] 默认容差 path.default_position=0.10000000000000001
+[INFO] [1796369353.196694377] [test_moon_jtac_controller]: [配置记录] 默认容差 path.per_joint=[]
+[INFO] [1796369353.196696511] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.default_position=0.01
+[INFO] [1796369353.196724127] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.position_per_joint=[]
+[INFO] [1796369353.196726228] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.default_velocity=0.01
+[INFO] [1796369353.196727903] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.velocity_per_joint=[]
+[INFO] [1796369353.196729551] [test_moon_jtac_controller]: [配置记录] 默认容差 following.position=0.10000000000000001
+[INFO] [1796369353.196731271] [test_moon_jtac_controller]: [配置记录] 默认容差 following.per_joint=[]
+[INFO] [1796369353.196732941] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.position=0.02
+[INFO] [1796369353.196734571] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.position_per_joint=[]
+[INFO] [1796369353.196736189] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.velocity=0.01
+[INFO] [1796369353.196737922] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.velocity_per_joint=[]
+[INFO] [1796369353.196739476] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.endpoint_velocity=0.001
+[INFO] [1796369353.196741288] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.goal_completion_timeout=1
+[INFO] [1796369353.196742910] [test_moon_jtac_controller]: [配置记录] 默认容差 start.position=0.10000000000000001
+[INFO] [1796369353.196744494] [test_moon_jtac_controller]: [配置记录] 默认容差 start.velocity=0.10000000000000001
+[INFO] [1796369353.196746141] [test_moon_jtac_controller]: [配置记录] 默认容差 start.lateness=0.10000000000000001
+[INFO] [1796369353.196747859] [test_moon_jtac_controller]: [配置记录] 未设置 configuration_record_dir，本次不落盘；日志中的参数摘要仍对应当前加载值
+[INFO] [1796369353.197114776] [test_moon_jtac_controller]: [配置记录] 激活 名称="测试配置" 会话=test_moon_jtac_controller-20261204T072913.196592Z-12696-2 参数摘要=fnv1a64:2c5976b4d0b39bfa 来源="tests/test_moon_jtac_controller.cpp#arms.test" 代码版本=unknown
+[ros-rt] full_update n=200 mean_us=0.46723 p50_us=0.512 p99_us=0.657 max_us=1.368 overruns=0
+[       OK ] MoonJtacControllerTest.ros_full_update_latency_is_reported_separately (10 ms)
+[----------] 2 tests from MoonJtacControllerTest (22 ms total)
+
+[----------] Global test environment tear-down
+[==========] 2 tests from 1 test suite ran. (22 ms total)
+[  PASSED  ] 2 tests.
+run=9 version=current
+Note: Google Test filter = MoonJtacControllerTest.ros_full_update_latency_is_reported_separately:MoonJtacControllerTest.activate_holds_without_goal_and_exports_no_references
+[==========] Running 2 tests from 1 test suite.
+[----------] Global test environment set-up.
+[----------] 2 tests from MoonJtacControllerTest
+[ RUN      ] MoonJtacControllerTest.activate_holds_without_goal_and_exports_no_references
+[WARN] [1796369353.712769524] [test_moon_jtac_controller]: [配置记录] configuration_name 为空，本次运行使用占位名称；正式入口必须提供配置名称
+[INFO] [1796369353.712842026] [test_moon_jtac_controller]: [配置记录] 名称="未命名配置" 控制器=test_moon_jtac_controller 会话=test_moon_jtac_controller-20261204T072913.712700Z-12726-1 参数摘要=fnv1a64:0da4eb880caab225 代码版本=25006d8b78a4cf7bd42f2521ba90aa9cc9d21582
+[INFO] [1796369353.712849368] [test_moon_jtac_controller]: [配置记录] 来源="(未提供配置来源)" 生成快照摘要="(未提供)" 固定配置=true 参数版本(motion=1, admittance=0, stop=1)
+[INFO] [1796369353.712853004] [test_moon_jtac_controller]: [配置记录] 默认容差 path.default_position=0.10000000000000001
+[INFO] [1796369353.712855181] [test_moon_jtac_controller]: [配置记录] 默认容差 path.per_joint=[]
+[INFO] [1796369353.712859526] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.default_position=0.01
+[INFO] [1796369353.712861509] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.position_per_joint=[]
+[INFO] [1796369353.712863202] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.default_velocity=0.01
+[INFO] [1796369353.712864801] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.velocity_per_joint=[]
+[INFO] [1796369353.712866648] [test_moon_jtac_controller]: [配置记录] 默认容差 following.position=0.10000000000000001
+[INFO] [1796369353.712869108] [test_moon_jtac_controller]: [配置记录] 默认容差 following.per_joint=[]
+[INFO] [1796369353.712871443] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.position=0.02
+[INFO] [1796369353.712873273] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.position_per_joint=[]
+[INFO] [1796369353.712875497] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.velocity=0.01
+[INFO] [1796369353.712877217] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.velocity_per_joint=[]
+[INFO] [1796369353.712879168] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.endpoint_velocity=0.001
+[INFO] [1796369353.712880761] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.goal_completion_timeout=1
+[INFO] [1796369353.712883495] [test_moon_jtac_controller]: [配置记录] 默认容差 start.position=0.10000000000000001
+[INFO] [1796369353.712885261] [test_moon_jtac_controller]: [配置记录] 默认容差 start.velocity=0.10000000000000001
+[INFO] [1796369353.712887731] [test_moon_jtac_controller]: [配置记录] 默认容差 start.lateness=0.10000000000000001
+[INFO] [1796369353.712890293] [test_moon_jtac_controller]: [配置记录] 未设置 configuration_record_dir，本次不落盘；日志中的参数摘要仍对应当前加载值
+[INFO] [1796369353.714502914] [test_moon_jtac_controller]: [配置记录] 激活 名称="未命名配置" 会话=test_moon_jtac_controller-20261204T072913.712700Z-12726-1 参数摘要=fnv1a64:0da4eb880caab225 来源="(未提供配置来源)" 代码版本=25006d8b78a4cf7bd42f2521ba90aa9cc9d21582
+[WARN] [1796369353.714571878] [test_moon_jtac_controller]: 拒绝目标: trajectory.points: 轨迹至少需要一个轨迹点
+[WARN] [1796369353.714599477] [test_moon_jtac_controller]: 控制器当前执行状态不接受新目标
+[       OK ] MoonJtacControllerTest.activate_holds_without_goal_and_exports_no_references (11 ms)
+[ RUN      ] MoonJtacControllerTest.ros_full_update_latency_is_reported_separately
+[INFO] [1796369353.718507615] [test_moon_jtac_controller]: [配置记录] 名称="测试配置" 控制器=test_moon_jtac_controller 会话=test_moon_jtac_controller-20261204T072913.718443Z-12726-2 参数摘要=fnv1a64:2c5976b4d0b39bfa 代码版本=25006d8b78a4cf7bd42f2521ba90aa9cc9d21582
+[INFO] [1796369353.718519479] [test_moon_jtac_controller]: [配置记录] 来源="tests/test_moon_jtac_controller.cpp#arms.test" 生成快照摘要="(未提供)" 固定配置=false 参数版本(motion=1, admittance=0, stop=1)
+[INFO] [1796369353.718523207] [test_moon_jtac_controller]: [配置记录] 默认容差 path.default_position=0.10000000000000001
+[INFO] [1796369353.718525518] [test_moon_jtac_controller]: [配置记录] 默认容差 path.per_joint=[]
+[INFO] [1796369353.718546288] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.default_position=0.01
+[INFO] [1796369353.718548551] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.position_per_joint=[]
+[INFO] [1796369353.718550394] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.default_velocity=0.01
+[INFO] [1796369353.718552189] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.velocity_per_joint=[]
+[INFO] [1796369353.718553889] [test_moon_jtac_controller]: [配置记录] 默认容差 following.position=0.10000000000000001
+[INFO] [1796369353.718555717] [test_moon_jtac_controller]: [配置记录] 默认容差 following.per_joint=[]
+[INFO] [1796369353.718557453] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.position=0.02
+[INFO] [1796369353.718559098] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.position_per_joint=[]
+[INFO] [1796369353.718560758] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.velocity=0.01
+[INFO] [1796369353.718562422] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.velocity_per_joint=[]
+[INFO] [1796369353.718564039] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.endpoint_velocity=0.001
+[INFO] [1796369353.718565783] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.goal_completion_timeout=1
+[INFO] [1796369353.718567592] [test_moon_jtac_controller]: [配置记录] 默认容差 start.position=0.10000000000000001
+[INFO] [1796369353.718569367] [test_moon_jtac_controller]: [配置记录] 默认容差 start.velocity=0.10000000000000001
+[INFO] [1796369353.718570942] [test_moon_jtac_controller]: [配置记录] 默认容差 start.lateness=0.10000000000000001
+[INFO] [1796369353.718572747] [test_moon_jtac_controller]: [配置记录] 未设置 configuration_record_dir，本次不落盘；日志中的参数摘要仍对应当前加载值
+[INFO] [1796369353.718764534] [test_moon_jtac_controller]: [配置记录] 激活 名称="测试配置" 会话=test_moon_jtac_controller-20261204T072913.718443Z-12726-2 参数摘要=fnv1a64:2c5976b4d0b39bfa 来源="tests/test_moon_jtac_controller.cpp#arms.test" 代码版本=25006d8b78a4cf7bd42f2521ba90aa9cc9d21582
+[ros-rt] full_update n=200 mean_us=0.453135 p50_us=0.496 p99_us=0.584 max_us=1.3 overruns=0
+[       OK ] MoonJtacControllerTest.ros_full_update_latency_is_reported_separately (8 ms)
+[----------] 2 tests from MoonJtacControllerTest (19 ms total)
+
+[----------] Global test environment tear-down
+[==========] 2 tests from 1 test suite ran. (19 ms total)
+[  PASSED  ] 2 tests.
+run=10 version=baseline
+Note: Google Test filter = MoonJtacControllerTest.ros_full_update_latency_is_reported_separately:MoonJtacControllerTest.activate_holds_without_goal_and_exports_no_references
+[==========] Running 2 tests from 1 test suite.
+[----------] Global test environment set-up.
+[----------] 2 tests from MoonJtacControllerTest
+[ RUN      ] MoonJtacControllerTest.activate_holds_without_goal_and_exports_no_references
+[WARN] [1796369354.227638692] [test_moon_jtac_controller]: [配置记录] configuration_name 为空，本次运行使用占位名称；正式入口必须提供配置名称
+[INFO] [1796369354.227710143] [test_moon_jtac_controller]: [配置记录] 名称="未命名配置" 控制器=test_moon_jtac_controller 会话=test_moon_jtac_controller-20261204T072914.227566Z-12756-1 参数摘要=fnv1a64:0da4eb880caab225 代码版本=unknown
+[INFO] [1796369354.227715201] [test_moon_jtac_controller]: [配置记录] 来源="(未提供配置来源)" 生成快照摘要="(未提供)" 固定配置=true 参数版本(motion=1, admittance=0, stop=1)
+[INFO] [1796369354.227718436] [test_moon_jtac_controller]: [配置记录] 默认容差 path.default_position=0.10000000000000001
+[INFO] [1796369354.227720655] [test_moon_jtac_controller]: [配置记录] 默认容差 path.per_joint=[]
+[INFO] [1796369354.227722661] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.default_position=0.01
+[INFO] [1796369354.227727193] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.position_per_joint=[]
+[INFO] [1796369354.227728949] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.default_velocity=0.01
+[INFO] [1796369354.227730507] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.velocity_per_joint=[]
+[INFO] [1796369354.227732034] [test_moon_jtac_controller]: [配置记录] 默认容差 following.position=0.10000000000000001
+[INFO] [1796369354.227733757] [test_moon_jtac_controller]: [配置记录] 默认容差 following.per_joint=[]
+[INFO] [1796369354.227735532] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.position=0.02
+[INFO] [1796369354.227737211] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.position_per_joint=[]
+[INFO] [1796369354.227738875] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.velocity=0.01
+[INFO] [1796369354.227740428] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.velocity_per_joint=[]
+[INFO] [1796369354.227742285] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.endpoint_velocity=0.001
+[INFO] [1796369354.227743908] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.goal_completion_timeout=1
+[INFO] [1796369354.227745583] [test_moon_jtac_controller]: [配置记录] 默认容差 start.position=0.10000000000000001
+[INFO] [1796369354.227747183] [test_moon_jtac_controller]: [配置记录] 默认容差 start.velocity=0.10000000000000001
+[INFO] [1796369354.227748658] [test_moon_jtac_controller]: [配置记录] 默认容差 start.lateness=0.10000000000000001
+[INFO] [1796369354.227750538] [test_moon_jtac_controller]: [配置记录] 未设置 configuration_record_dir，本次不落盘；日志中的参数摘要仍对应当前加载值
+[INFO] [1796369354.229398914] [test_moon_jtac_controller]: [配置记录] 激活 名称="未命名配置" 会话=test_moon_jtac_controller-20261204T072914.227566Z-12756-1 参数摘要=fnv1a64:0da4eb880caab225 来源="(未提供配置来源)" 代码版本=unknown
+[WARN] [1796369354.229477332] [test_moon_jtac_controller]: 拒绝目标: trajectory.points: 轨迹至少需要一个轨迹点
+[WARN] [1796369354.229515713] [test_moon_jtac_controller]: 控制器当前执行状态不接受新目标
+[       OK ] MoonJtacControllerTest.activate_holds_without_goal_and_exports_no_references (16 ms)
+[ RUN      ] MoonJtacControllerTest.ros_full_update_latency_is_reported_separately
+[INFO] [1796369354.234239236] [test_moon_jtac_controller]: [配置记录] 名称="测试配置" 控制器=test_moon_jtac_controller 会话=test_moon_jtac_controller-20261204T072914.234176Z-12756-2 参数摘要=fnv1a64:2c5976b4d0b39bfa 代码版本=unknown
+[INFO] [1796369354.234251969] [test_moon_jtac_controller]: [配置记录] 来源="tests/test_moon_jtac_controller.cpp#arms.test" 生成快照摘要="(未提供)" 固定配置=false 参数版本(motion=1, admittance=0, stop=1)
+[INFO] [1796369354.234255225] [test_moon_jtac_controller]: [配置记录] 默认容差 path.default_position=0.10000000000000001
+[INFO] [1796369354.234257523] [test_moon_jtac_controller]: [配置记录] 默认容差 path.per_joint=[]
+[INFO] [1796369354.234259710] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.default_position=0.01
+[INFO] [1796369354.234277606] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.position_per_joint=[]
+[INFO] [1796369354.234279457] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.default_velocity=0.01
+[INFO] [1796369354.234281115] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.velocity_per_joint=[]
+[INFO] [1796369354.234282708] [test_moon_jtac_controller]: [配置记录] 默认容差 following.position=0.10000000000000001
+[INFO] [1796369354.234284508] [test_moon_jtac_controller]: [配置记录] 默认容差 following.per_joint=[]
+[INFO] [1796369354.234286088] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.position=0.02
+[INFO] [1796369354.234287763] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.position_per_joint=[]
+[INFO] [1796369354.234289319] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.velocity=0.01
+[INFO] [1796369354.234290930] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.velocity_per_joint=[]
+[INFO] [1796369354.234292634] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.endpoint_velocity=0.001
+[INFO] [1796369354.234294219] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.goal_completion_timeout=1
+[INFO] [1796369354.234295908] [test_moon_jtac_controller]: [配置记录] 默认容差 start.position=0.10000000000000001
+[INFO] [1796369354.234297534] [test_moon_jtac_controller]: [配置记录] 默认容差 start.velocity=0.10000000000000001
+[INFO] [1796369354.234299062] [test_moon_jtac_controller]: [配置记录] 默认容差 start.lateness=0.10000000000000001
+[INFO] [1796369354.234300626] [test_moon_jtac_controller]: [配置记录] 未设置 configuration_record_dir，本次不落盘；日志中的参数摘要仍对应当前加载值
+[INFO] [1796369354.234620049] [test_moon_jtac_controller]: [配置记录] 激活 名称="测试配置" 会话=test_moon_jtac_controller-20261204T072914.234176Z-12756-2 参数摘要=fnv1a64:2c5976b4d0b39bfa 来源="tests/test_moon_jtac_controller.cpp#arms.test" 代码版本=unknown
+[ros-rt] full_update n=200 mean_us=0.442195 p50_us=0.478 p99_us=1.021 max_us=2.105 overruns=0
+[       OK ] MoonJtacControllerTest.ros_full_update_latency_is_reported_separately (4 ms)
+[----------] 2 tests from MoonJtacControllerTest (20 ms total)
+
+[----------] Global test environment tear-down
+[==========] 2 tests from 1 test suite ran. (20 ms total)
+[  PASSED  ] 2 tests.
+run=10 version=current
+Note: Google Test filter = MoonJtacControllerTest.ros_full_update_latency_is_reported_separately:MoonJtacControllerTest.activate_holds_without_goal_and_exports_no_references
+[==========] Running 2 tests from 1 test suite.
+[----------] Global test environment set-up.
+[----------] 2 tests from MoonJtacControllerTest
+[ RUN      ] MoonJtacControllerTest.activate_holds_without_goal_and_exports_no_references
+[WARN] [1796369354.739755080] [test_moon_jtac_controller]: [配置记录] configuration_name 为空，本次运行使用占位名称；正式入口必须提供配置名称
+[INFO] [1796369354.739833187] [test_moon_jtac_controller]: [配置记录] 名称="未命名配置" 控制器=test_moon_jtac_controller 会话=test_moon_jtac_controller-20261204T072914.739683Z-12786-1 参数摘要=fnv1a64:0da4eb880caab225 代码版本=25006d8b78a4cf7bd42f2521ba90aa9cc9d21582
+[INFO] [1796369354.739838644] [test_moon_jtac_controller]: [配置记录] 来源="(未提供配置来源)" 生成快照摘要="(未提供)" 固定配置=true 参数版本(motion=1, admittance=0, stop=1)
+[INFO] [1796369354.739842321] [test_moon_jtac_controller]: [配置记录] 默认容差 path.default_position=0.10000000000000001
+[INFO] [1796369354.739844440] [test_moon_jtac_controller]: [配置记录] 默认容差 path.per_joint=[]
+[INFO] [1796369354.739848705] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.default_position=0.01
+[INFO] [1796369354.739850529] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.position_per_joint=[]
+[INFO] [1796369354.739852229] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.default_velocity=0.01
+[INFO] [1796369354.739853864] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.velocity_per_joint=[]
+[INFO] [1796369354.739855420] [test_moon_jtac_controller]: [配置记录] 默认容差 following.position=0.10000000000000001
+[INFO] [1796369354.739857239] [test_moon_jtac_controller]: [配置记录] 默认容差 following.per_joint=[]
+[INFO] [1796369354.739858866] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.position=0.02
+[INFO] [1796369354.739860535] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.position_per_joint=[]
+[INFO] [1796369354.739862082] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.velocity=0.01
+[INFO] [1796369354.739863624] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.velocity_per_joint=[]
+[INFO] [1796369354.739865157] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.endpoint_velocity=0.001
+[INFO] [1796369354.739866718] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.goal_completion_timeout=1
+[INFO] [1796369354.739869366] [test_moon_jtac_controller]: [配置记录] 默认容差 start.position=0.10000000000000001
+[INFO] [1796369354.739870986] [test_moon_jtac_controller]: [配置记录] 默认容差 start.velocity=0.10000000000000001
+[INFO] [1796369354.739872491] [test_moon_jtac_controller]: [配置记录] 默认容差 start.lateness=0.10000000000000001
+[INFO] [1796369354.739874504] [test_moon_jtac_controller]: [配置记录] 未设置 configuration_record_dir，本次不落盘；日志中的参数摘要仍对应当前加载值
+[INFO] [1796369354.741643504] [test_moon_jtac_controller]: [配置记录] 激活 名称="未命名配置" 会话=test_moon_jtac_controller-20261204T072914.739683Z-12786-1 参数摘要=fnv1a64:0da4eb880caab225 来源="(未提供配置来源)" 代码版本=25006d8b78a4cf7bd42f2521ba90aa9cc9d21582
+[WARN] [1796369354.741715614] [test_moon_jtac_controller]: 拒绝目标: trajectory.points: 轨迹至少需要一个轨迹点
+[WARN] [1796369354.741743006] [test_moon_jtac_controller]: 控制器当前执行状态不接受新目标
+[       OK ] MoonJtacControllerTest.activate_holds_without_goal_and_exports_no_references (16 ms)
+[ RUN      ] MoonJtacControllerTest.ros_full_update_latency_is_reported_separately
+[INFO] [1796369354.751402222] [test_moon_jtac_controller]: [配置记录] 名称="测试配置" 控制器=test_moon_jtac_controller 会话=test_moon_jtac_controller-20261204T072914.751333Z-12786-2 参数摘要=fnv1a64:2c5976b4d0b39bfa 代码版本=25006d8b78a4cf7bd42f2521ba90aa9cc9d21582
+[INFO] [1796369354.751429479] [test_moon_jtac_controller]: [配置记录] 来源="tests/test_moon_jtac_controller.cpp#arms.test" 生成快照摘要="(未提供)" 固定配置=false 参数版本(motion=1, admittance=0, stop=1)
+[INFO] [1796369354.751433541] [test_moon_jtac_controller]: [配置记录] 默认容差 path.default_position=0.10000000000000001
+[INFO] [1796369354.751436095] [test_moon_jtac_controller]: [配置记录] 默认容差 path.per_joint=[]
+[INFO] [1796369354.751461630] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.default_position=0.01
+[INFO] [1796369354.751463848] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.position_per_joint=[]
+[INFO] [1796369354.751465726] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.default_velocity=0.01
+[INFO] [1796369354.751467560] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.velocity_per_joint=[]
+[INFO] [1796369354.751469150] [test_moon_jtac_controller]: [配置记录] 默认容差 following.position=0.10000000000000001
+[INFO] [1796369354.751471087] [test_moon_jtac_controller]: [配置记录] 默认容差 following.per_joint=[]
+[INFO] [1796369354.751472901] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.position=0.02
+[INFO] [1796369354.751474545] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.position_per_joint=[]
+[INFO] [1796369354.751476157] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.velocity=0.01
+[INFO] [1796369354.751477894] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.velocity_per_joint=[]
+[INFO] [1796369354.751479373] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.endpoint_velocity=0.001
+[INFO] [1796369354.751480943] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.goal_completion_timeout=1
+[INFO] [1796369354.751482654] [test_moon_jtac_controller]: [配置记录] 默认容差 start.position=0.10000000000000001
+[INFO] [1796369354.751484250] [test_moon_jtac_controller]: [配置记录] 默认容差 start.velocity=0.10000000000000001
+[INFO] [1796369354.751486006] [test_moon_jtac_controller]: [配置记录] 默认容差 start.lateness=0.10000000000000001
+[INFO] [1796369354.751487820] [test_moon_jtac_controller]: [配置记录] 未设置 configuration_record_dir，本次不落盘；日志中的参数摘要仍对应当前加载值
+[INFO] [1796369354.752887642] [test_moon_jtac_controller]: [配置记录] 激活 名称="测试配置" 会话=test_moon_jtac_controller-20261204T072914.751333Z-12786-2 参数摘要=fnv1a64:2c5976b4d0b39bfa 来源="tests/test_moon_jtac_controller.cpp#arms.test" 代码版本=25006d8b78a4cf7bd42f2521ba90aa9cc9d21582
+[ros-rt] full_update n=200 mean_us=0.455315 p50_us=0.494 p99_us=0.593 max_us=1.387 overruns=0
+[       OK ] MoonJtacControllerTest.ros_full_update_latency_is_reported_separately (7 ms)
+[----------] 2 tests from MoonJtacControllerTest (23 ms total)
+
+[----------] Global test environment tear-down
+[==========] 2 tests from 1 test suite ran. (23 ms total)
+[  PASSED  ] 2 tests.
+run=11 version=baseline
+Note: Google Test filter = MoonJtacControllerTest.ros_full_update_latency_is_reported_separately:MoonJtacControllerTest.activate_holds_without_goal_and_exports_no_references
+[==========] Running 2 tests from 1 test suite.
+[----------] Global test environment set-up.
+[----------] 2 tests from MoonJtacControllerTest
+[ RUN      ] MoonJtacControllerTest.activate_holds_without_goal_and_exports_no_references
+[WARN] [1796369355.258963822] [test_moon_jtac_controller]: [配置记录] configuration_name 为空，本次运行使用占位名称；正式入口必须提供配置名称
+[INFO] [1796369355.259053733] [test_moon_jtac_controller]: [配置记录] 名称="未命名配置" 控制器=test_moon_jtac_controller 会话=test_moon_jtac_controller-20261204T072915.258872Z-12816-1 参数摘要=fnv1a64:0da4eb880caab225 代码版本=unknown
+[INFO] [1796369355.259060086] [test_moon_jtac_controller]: [配置记录] 来源="(未提供配置来源)" 生成快照摘要="(未提供)" 固定配置=true 参数版本(motion=1, admittance=0, stop=1)
+[INFO] [1796369355.259063877] [test_moon_jtac_controller]: [配置记录] 默认容差 path.default_position=0.10000000000000001
+[INFO] [1796369355.259066842] [test_moon_jtac_controller]: [配置记录] 默认容差 path.per_joint=[]
+[INFO] [1796369355.259069317] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.default_position=0.01
+[INFO] [1796369355.259074240] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.position_per_joint=[]
+[INFO] [1796369355.259076320] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.default_velocity=0.01
+[INFO] [1796369355.259078139] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.velocity_per_joint=[]
+[INFO] [1796369355.259080055] [test_moon_jtac_controller]: [配置记录] 默认容差 following.position=0.10000000000000001
+[INFO] [1796369355.259082000] [test_moon_jtac_controller]: [配置记录] 默认容差 following.per_joint=[]
+[INFO] [1796369355.259083997] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.position=0.02
+[INFO] [1796369355.259085823] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.position_per_joint=[]
+[INFO] [1796369355.259087818] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.velocity=0.01
+[INFO] [1796369355.259089566] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.velocity_per_joint=[]
+[INFO] [1796369355.259091459] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.endpoint_velocity=0.001
+[INFO] [1796369355.259093212] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.goal_completion_timeout=1
+[INFO] [1796369355.259094997] [test_moon_jtac_controller]: [配置记录] 默认容差 start.position=0.10000000000000001
+[INFO] [1796369355.259096801] [test_moon_jtac_controller]: [配置记录] 默认容差 start.velocity=0.10000000000000001
+[INFO] [1796369355.259098637] [test_moon_jtac_controller]: [配置记录] 默认容差 start.lateness=0.10000000000000001
+[INFO] [1796369355.259100749] [test_moon_jtac_controller]: [配置记录] 未设置 configuration_record_dir，本次不落盘；日志中的参数摘要仍对应当前加载值
+[INFO] [1796369355.261247565] [test_moon_jtac_controller]: [配置记录] 激活 名称="未命名配置" 会话=test_moon_jtac_controller-20261204T072915.258872Z-12816-1 参数摘要=fnv1a64:0da4eb880caab225 来源="(未提供配置来源)" 代码版本=unknown
+[WARN] [1796369355.261323307] [test_moon_jtac_controller]: 拒绝目标: trajectory.points: 轨迹至少需要一个轨迹点
+[WARN] [1796369355.261358338] [test_moon_jtac_controller]: 控制器当前执行状态不接受新目标
+[       OK ] MoonJtacControllerTest.activate_holds_without_goal_and_exports_no_references (17 ms)
+[ RUN      ] MoonJtacControllerTest.ros_full_update_latency_is_reported_separately
+[INFO] [1796369355.266165809] [test_moon_jtac_controller]: [配置记录] 名称="测试配置" 控制器=test_moon_jtac_controller 会话=test_moon_jtac_controller-20261204T072915.266100Z-12816-2 参数摘要=fnv1a64:2c5976b4d0b39bfa 代码版本=unknown
+[INFO] [1796369355.266179038] [test_moon_jtac_controller]: [配置记录] 来源="tests/test_moon_jtac_controller.cpp#arms.test" 生成快照摘要="(未提供)" 固定配置=false 参数版本(motion=1, admittance=0, stop=1)
+[INFO] [1796369355.266182538] [test_moon_jtac_controller]: [配置记录] 默认容差 path.default_position=0.10000000000000001
+[INFO] [1796369355.266184952] [test_moon_jtac_controller]: [配置记录] 默认容差 path.per_joint=[]
+[INFO] [1796369355.266187123] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.default_position=0.01
+[INFO] [1796369355.266217982] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.position_per_joint=[]
+[INFO] [1796369355.266219896] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.default_velocity=0.01
+[INFO] [1796369355.266221587] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.velocity_per_joint=[]
+[INFO] [1796369355.266223205] [test_moon_jtac_controller]: [配置记录] 默认容差 following.position=0.10000000000000001
+[INFO] [1796369355.266225082] [test_moon_jtac_controller]: [配置记录] 默认容差 following.per_joint=[]
+[INFO] [1796369355.266226832] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.position=0.02
+[INFO] [1796369355.266228540] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.position_per_joint=[]
+[INFO] [1796369355.266230390] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.velocity=0.01
+[INFO] [1796369355.266231957] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.velocity_per_joint=[]
+[INFO] [1796369355.266233515] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.endpoint_velocity=0.001
+[INFO] [1796369355.266235243] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.goal_completion_timeout=1
+[INFO] [1796369355.266237059] [test_moon_jtac_controller]: [配置记录] 默认容差 start.position=0.10000000000000001
+[INFO] [1796369355.266238831] [test_moon_jtac_controller]: [配置记录] 默认容差 start.velocity=0.10000000000000001
+[INFO] [1796369355.266240422] [test_moon_jtac_controller]: [配置记录] 默认容差 start.lateness=0.10000000000000001
+[INFO] [1796369355.266242253] [test_moon_jtac_controller]: [配置记录] 未设置 configuration_record_dir，本次不落盘；日志中的参数摘要仍对应当前加载值
+[INFO] [1796369355.266440474] [test_moon_jtac_controller]: [配置记录] 激活 名称="测试配置" 会话=test_moon_jtac_controller-20261204T072915.266100Z-12816-2 参数摘要=fnv1a64:2c5976b4d0b39bfa 来源="tests/test_moon_jtac_controller.cpp#arms.test" 代码版本=unknown
+[ros-rt] full_update n=200 mean_us=0.458435 p50_us=0.497 p99_us=0.619 max_us=1.235 overruns=0
+[       OK ] MoonJtacControllerTest.ros_full_update_latency_is_reported_separately (4 ms)
+[----------] 2 tests from MoonJtacControllerTest (21 ms total)
+
+[----------] Global test environment tear-down
+[==========] 2 tests from 1 test suite ran. (21 ms total)
+[  PASSED  ] 2 tests.
+run=11 version=current
+Note: Google Test filter = MoonJtacControllerTest.ros_full_update_latency_is_reported_separately:MoonJtacControllerTest.activate_holds_without_goal_and_exports_no_references
+[==========] Running 2 tests from 1 test suite.
+[----------] Global test environment set-up.
+[----------] 2 tests from MoonJtacControllerTest
+[ RUN      ] MoonJtacControllerTest.activate_holds_without_goal_and_exports_no_references
+[WARN] [1796369355.769982391] [test_moon_jtac_controller]: [配置记录] configuration_name 为空，本次运行使用占位名称；正式入口必须提供配置名称
+[INFO] [1796369355.770047709] [test_moon_jtac_controller]: [配置记录] 名称="未命名配置" 控制器=test_moon_jtac_controller 会话=test_moon_jtac_controller-20261204T072915.769858Z-12846-1 参数摘要=fnv1a64:0da4eb880caab225 代码版本=25006d8b78a4cf7bd42f2521ba90aa9cc9d21582
+[INFO] [1796369355.770054678] [test_moon_jtac_controller]: [配置记录] 来源="(未提供配置来源)" 生成快照摘要="(未提供)" 固定配置=true 参数版本(motion=1, admittance=0, stop=1)
+[INFO] [1796369355.770058310] [test_moon_jtac_controller]: [配置记录] 默认容差 path.default_position=0.10000000000000001
+[INFO] [1796369355.770060469] [test_moon_jtac_controller]: [配置记录] 默认容差 path.per_joint=[]
+[INFO] [1796369355.770065334] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.default_position=0.01
+[INFO] [1796369355.770067549] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.position_per_joint=[]
+[INFO] [1796369355.770069291] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.default_velocity=0.01
+[INFO] [1796369355.770070904] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.velocity_per_joint=[]
+[INFO] [1796369355.770072474] [test_moon_jtac_controller]: [配置记录] 默认容差 following.position=0.10000000000000001
+[INFO] [1796369355.770074425] [test_moon_jtac_controller]: [配置记录] 默认容差 following.per_joint=[]
+[INFO] [1796369355.770076131] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.position=0.02
+[INFO] [1796369355.770077723] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.position_per_joint=[]
+[INFO] [1796369355.770079656] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.velocity=0.01
+[INFO] [1796369355.770081712] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.velocity_per_joint=[]
+[INFO] [1796369355.770083972] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.endpoint_velocity=0.001
+[INFO] [1796369355.770085768] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.goal_completion_timeout=1
+[INFO] [1796369355.770088618] [test_moon_jtac_controller]: [配置记录] 默认容差 start.position=0.10000000000000001
+[INFO] [1796369355.770090771] [test_moon_jtac_controller]: [配置记录] 默认容差 start.velocity=0.10000000000000001
+[INFO] [1796369355.770092500] [test_moon_jtac_controller]: [配置记录] 默认容差 start.lateness=0.10000000000000001
+[INFO] [1796369355.770094400] [test_moon_jtac_controller]: [配置记录] 未设置 configuration_record_dir，本次不落盘；日志中的参数摘要仍对应当前加载值
+[       OK ] MoonJtacControllerTest.activate_holds_without_goal_and_exports_no_references (10 ms)
+[ RUN      ] MoonJtacControllerTest.ros_full_update_latency_is_reported_separately
+[INFO] [1796369355.771778133] [test_moon_jtac_controller]: [配置记录] 激活 名称="未命名配置" 会话=test_moon_jtac_controller-20261204T072915.769858Z-12846-1 参数摘要=fnv1a64:0da4eb880caab225 来源="(未提供配置来源)" 代码版本=25006d8b78a4cf7bd42f2521ba90aa9cc9d21582
+[WARN] [1796369355.771849881] [test_moon_jtac_controller]: 拒绝目标: trajectory.points: 轨迹至少需要一个轨迹点
+[WARN] [1796369355.771881605] [test_moon_jtac_controller]: 控制器当前执行状态不接受新目标
+[INFO] [1796369355.776039292] [test_moon_jtac_controller]: [配置记录] 名称="测试配置" 控制器=test_moon_jtac_controller 会话=test_moon_jtac_controller-20261204T072915.775972Z-12846-2 参数摘要=fnv1a64:2c5976b4d0b39bfa 代码版本=25006d8b78a4cf7bd42f2521ba90aa9cc9d21582
+[INFO] [1796369355.776055603] [test_moon_jtac_controller]: [配置记录] 来源="tests/test_moon_jtac_controller.cpp#arms.test" 生成快照摘要="(未提供)" 固定配置=false 参数版本(motion=1, admittance=0, stop=1)
+[INFO] [1796369355.776059189] [test_moon_jtac_controller]: [配置记录] 默认容差 path.default_position=0.10000000000000001
+[INFO] [1796369355.776061332] [test_moon_jtac_controller]: [配置记录] 默认容差 path.per_joint=[]
+[INFO] [1796369355.776082333] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.default_position=0.01
+[INFO] [1796369355.776086775] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.position_per_joint=[]
+[INFO] [1796369355.776088583] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.default_velocity=0.01
+[INFO] [1796369355.776090396] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.velocity_per_joint=[]
+[INFO] [1796369355.776091967] [test_moon_jtac_controller]: [配置记录] 默认容差 following.position=0.10000000000000001
+[INFO] [1796369355.776093672] [test_moon_jtac_controller]: [配置记录] 默认容差 following.per_joint=[]
+[INFO] [1796369355.776095336] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.position=0.02
+[INFO] [1796369355.776097017] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.position_per_joint=[]
+[INFO] [1796369355.776099003] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.velocity=0.01
+[INFO] [1796369355.776100575] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.velocity_per_joint=[]
+[INFO] [1796369355.776102362] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.endpoint_velocity=0.001
+[INFO] [1796369355.776104631] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.goal_completion_timeout=1
+[INFO] [1796369355.776107022] [test_moon_jtac_controller]: [配置记录] 默认容差 start.position=0.10000000000000001
+[INFO] [1796369355.776109614] [test_moon_jtac_controller]: [配置记录] 默认容差 start.velocity=0.10000000000000001
+[INFO] [1796369355.776111641] [test_moon_jtac_controller]: [配置记录] 默认容差 start.lateness=0.10000000000000001
+[INFO] [1796369355.776114146] [test_moon_jtac_controller]: [配置记录] 未设置 configuration_record_dir，本次不落盘；日志中的参数摘要仍对应当前加载值
+[INFO] [1796369355.776422268] [test_moon_jtac_controller]: [配置记录] 激活 名称="测试配置" 会话=test_moon_jtac_controller-20261204T072915.775972Z-12846-2 参数摘要=fnv1a64:2c5976b4d0b39bfa 来源="tests/test_moon_jtac_controller.cpp#arms.test" 代码版本=25006d8b78a4cf7bd42f2521ba90aa9cc9d21582
+[ros-rt] full_update n=200 mean_us=1.59311 p50_us=1.459 p99_us=4.694 max_us=5.516 overruns=0
+[       OK ] MoonJtacControllerTest.ros_full_update_latency_is_reported_separately (9 ms)
+[----------] 2 tests from MoonJtacControllerTest (19 ms total)
+
+[----------] Global test environment tear-down
+[==========] 2 tests from 1 test suite ran. (19 ms total)
+[  PASSED  ] 2 tests.
+run=12 version=baseline
+Note: Google Test filter = MoonJtacControllerTest.ros_full_update_latency_is_reported_separately:MoonJtacControllerTest.activate_holds_without_goal_and_exports_no_references
+[==========] Running 2 tests from 1 test suite.
+[----------] Global test environment set-up.
+[----------] 2 tests from MoonJtacControllerTest
+[ RUN      ] MoonJtacControllerTest.activate_holds_without_goal_and_exports_no_references
+[WARN] [1796369356.299766074] [test_moon_jtac_controller]: [配置记录] configuration_name 为空，本次运行使用占位名称；正式入口必须提供配置名称
+[INFO] [1796369356.299838312] [test_moon_jtac_controller]: [配置记录] 名称="未命名配置" 控制器=test_moon_jtac_controller 会话=test_moon_jtac_controller-20261204T072916.299695Z-12876-1 参数摘要=fnv1a64:0da4eb880caab225 代码版本=unknown
+[INFO] [1796369356.299843646] [test_moon_jtac_controller]: [配置记录] 来源="(未提供配置来源)" 生成快照摘要="(未提供)" 固定配置=true 参数版本(motion=1, admittance=0, stop=1)
+[INFO] [1796369356.299846980] [test_moon_jtac_controller]: [配置记录] 默认容差 path.default_position=0.10000000000000001
+[INFO] [1796369356.299849253] [test_moon_jtac_controller]: [配置记录] 默认容差 path.per_joint=[]
+[INFO] [1796369356.299851258] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.default_position=0.01
+[INFO] [1796369356.299855270] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.position_per_joint=[]
+[INFO] [1796369356.299857047] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.default_velocity=0.01
+[INFO] [1796369356.299858666] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.velocity_per_joint=[]
+[INFO] [1796369356.299860188] [test_moon_jtac_controller]: [配置记录] 默认容差 following.position=0.10000000000000001
+[INFO] [1796369356.299861973] [test_moon_jtac_controller]: [配置记录] 默认容差 following.per_joint=[]
+[INFO] [1796369356.299863592] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.position=0.02
+[INFO] [1796369356.299865093] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.position_per_joint=[]
+[INFO] [1796369356.299866628] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.velocity=0.01
+[INFO] [1796369356.299868128] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.velocity_per_joint=[]
+[INFO] [1796369356.299869650] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.endpoint_velocity=0.001
+[INFO] [1796369356.299871172] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.goal_completion_timeout=1
+[INFO] [1796369356.299872848] [test_moon_jtac_controller]: [配置记录] 默认容差 start.position=0.10000000000000001
+[INFO] [1796369356.299874423] [test_moon_jtac_controller]: [配置记录] 默认容差 start.velocity=0.10000000000000001
+[INFO] [1796369356.299875952] [test_moon_jtac_controller]: [配置记录] 默认容差 start.lateness=0.10000000000000001
+[INFO] [1796369356.299877791] [test_moon_jtac_controller]: [配置记录] 未设置 configuration_record_dir，本次不落盘；日志中的参数摘要仍对应当前加载值
+[INFO] [1796369356.301605216] [test_moon_jtac_controller]: [配置记录] 激活 名称="未命名配置" 会话=test_moon_jtac_controller-20261204T072916.299695Z-12876-1 参数摘要=fnv1a64:0da4eb880caab225 来源="(未提供配置来源)" 代码版本=unknown
+[WARN] [1796369356.301668308] [test_moon_jtac_controller]: 拒绝目标: trajectory.points: 轨迹至少需要一个轨迹点
+[WARN] [1796369356.301696130] [test_moon_jtac_controller]: 控制器当前执行状态不接受新目标
+[       OK ] MoonJtacControllerTest.activate_holds_without_goal_and_exports_no_references (16 ms)
+[ RUN      ] MoonJtacControllerTest.ros_full_update_latency_is_reported_separately
+[INFO] [1796369356.305471400] [test_moon_jtac_controller]: [配置记录] 名称="测试配置" 控制器=test_moon_jtac_controller 会话=test_moon_jtac_controller-20261204T072916.305407Z-12876-2 参数摘要=fnv1a64:2c5976b4d0b39bfa 代码版本=unknown
+[INFO] [1796369356.305483854] [test_moon_jtac_controller]: [配置记录] 来源="tests/test_moon_jtac_controller.cpp#arms.test" 生成快照摘要="(未提供)" 固定配置=false 参数版本(motion=1, admittance=0, stop=1)
+[INFO] [1796369356.305487340] [test_moon_jtac_controller]: [配置记录] 默认容差 path.default_position=0.10000000000000001
+[INFO] [1796369356.305489508] [test_moon_jtac_controller]: [配置记录] 默认容差 path.per_joint=[]
+[INFO] [1796369356.305491411] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.default_position=0.01
+[INFO] [1796369356.305512283] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.position_per_joint=[]
+[INFO] [1796369356.305514205] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.default_velocity=0.01
+[INFO] [1796369356.305515802] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.velocity_per_joint=[]
+[INFO] [1796369356.305517329] [test_moon_jtac_controller]: [配置记录] 默认容差 following.position=0.10000000000000001
+[INFO] [1796369356.305519058] [test_moon_jtac_controller]: [配置记录] 默认容差 following.per_joint=[]
+[INFO] [1796369356.305520640] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.position=0.02
+[INFO] [1796369356.305522204] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.position_per_joint=[]
+[INFO] [1796369356.305523861] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.velocity=0.01
+[INFO] [1796369356.305525527] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.velocity_per_joint=[]
+[INFO] [1796369356.305527083] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.endpoint_velocity=0.001
+[INFO] [1796369356.305528632] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.goal_completion_timeout=1
+[INFO] [1796369356.305530217] [test_moon_jtac_controller]: [配置记录] 默认容差 start.position=0.10000000000000001
+[INFO] [1796369356.305531842] [test_moon_jtac_controller]: [配置记录] 默认容差 start.velocity=0.10000000000000001
+[INFO] [1796369356.305533419] [test_moon_jtac_controller]: [配置记录] 默认容差 start.lateness=0.10000000000000001
+[INFO] [1796369356.305535074] [test_moon_jtac_controller]: [配置记录] 未设置 configuration_record_dir，本次不落盘；日志中的参数摘要仍对应当前加载值
+[INFO] [1796369356.305728809] [test_moon_jtac_controller]: [配置记录] 激活 名称="测试配置" 会话=test_moon_jtac_controller-20261204T072916.305407Z-12876-2 参数摘要=fnv1a64:2c5976b4d0b39bfa 来源="tests/test_moon_jtac_controller.cpp#arms.test" 代码版本=unknown
+[ros-rt] full_update n=200 mean_us=0.43863 p50_us=0.481 p99_us=0.595 max_us=1.174 overruns=0
+[       OK ] MoonJtacControllerTest.ros_full_update_latency_is_reported_separately (3 ms)
+[----------] 2 tests from MoonJtacControllerTest (19 ms total)
+
+[----------] Global test environment tear-down
+[==========] 2 tests from 1 test suite ran. (19 ms total)
+[  PASSED  ] 2 tests.
+run=12 version=current
+Note: Google Test filter = MoonJtacControllerTest.ros_full_update_latency_is_reported_separately:MoonJtacControllerTest.activate_holds_without_goal_and_exports_no_references
+[==========] Running 2 tests from 1 test suite.
+[----------] Global test environment set-up.
+[----------] 2 tests from MoonJtacControllerTest
+[ RUN      ] MoonJtacControllerTest.activate_holds_without_goal_and_exports_no_references
+[WARN] [1796369356.885102452] [test_moon_jtac_controller]: [配置记录] configuration_name 为空，本次运行使用占位名称；正式入口必须提供配置名称
+[INFO] [1796369356.885177701] [test_moon_jtac_controller]: [配置记录] 名称="未命名配置" 控制器=test_moon_jtac_controller 会话=test_moon_jtac_controller-20261204T072916.885031Z-12906-1 参数摘要=fnv1a64:0da4eb880caab225 代码版本=25006d8b78a4cf7bd42f2521ba90aa9cc9d21582
+[INFO] [1796369356.885183275] [test_moon_jtac_controller]: [配置记录] 来源="(未提供配置来源)" 生成快照摘要="(未提供)" 固定配置=true 参数版本(motion=1, admittance=0, stop=1)
+[INFO] [1796369356.885186903] [test_moon_jtac_controller]: [配置记录] 默认容差 path.default_position=0.10000000000000001
+[INFO] [1796369356.885189083] [test_moon_jtac_controller]: [配置记录] 默认容差 path.per_joint=[]
+[INFO] [1796369356.885193494] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.default_position=0.01
+[INFO] [1796369356.885195368] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.position_per_joint=[]
+[INFO] [1796369356.885197083] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.default_velocity=0.01
+[INFO] [1796369356.885198727] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.velocity_per_joint=[]
+[INFO] [1796369356.885200395] [test_moon_jtac_controller]: [配置记录] 默认容差 following.position=0.10000000000000001
+[INFO] [1796369356.885202212] [test_moon_jtac_controller]: [配置记录] 默认容差 following.per_joint=[]
+[INFO] [1796369356.885203831] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.position=0.02
+[INFO] [1796369356.885205507] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.position_per_joint=[]
+[INFO] [1796369356.885207249] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.velocity=0.01
+[INFO] [1796369356.885208747] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.velocity_per_joint=[]
+[INFO] [1796369356.885210445] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.endpoint_velocity=0.001
+[INFO] [1796369356.885212073] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.goal_completion_timeout=1
+[INFO] [1796369356.885214800] [test_moon_jtac_controller]: [配置记录] 默认容差 start.position=0.10000000000000001
+[INFO] [1796369356.885216443] [test_moon_jtac_controller]: [配置记录] 默认容差 start.velocity=0.10000000000000001
+[INFO] [1796369356.885218047] [test_moon_jtac_controller]: [配置记录] 默认容差 start.lateness=0.10000000000000001
+[INFO] [1796369356.885220089] [test_moon_jtac_controller]: [配置记录] 未设置 configuration_record_dir，本次不落盘；日志中的参数摘要仍对应当前加载值
+[INFO] [1796369356.887087267] [test_moon_jtac_controller]: [配置记录] 激活 名称="未命名配置" 会话=test_moon_jtac_controller-20261204T072916.885031Z-12906-1 参数摘要=fnv1a64:0da4eb880caab225 来源="(未提供配置来源)" 代码版本=25006d8b78a4cf7bd42f2521ba90aa9cc9d21582
+[WARN] [1796369356.887156304] [test_moon_jtac_controller]: 拒绝目标: trajectory.points: 轨迹至少需要一个轨迹点
+[WARN] [1796369356.887187876] [test_moon_jtac_controller]: 控制器当前执行状态不接受新目标
+[       OK ] MoonJtacControllerTest.activate_holds_without_goal_and_exports_no_references (17 ms)
+[ RUN      ] MoonJtacControllerTest.ros_full_update_latency_is_reported_separately
+[INFO] [1796369356.897992512] [test_moon_jtac_controller]: [配置记录] 名称="测试配置" 控制器=test_moon_jtac_controller 会话=test_moon_jtac_controller-20261204T072916.897625Z-12906-2 参数摘要=fnv1a64:2c5976b4d0b39bfa 代码版本=25006d8b78a4cf7bd42f2521ba90aa9cc9d21582
+[INFO] [1796369356.898021255] [test_moon_jtac_controller]: [配置记录] 来源="tests/test_moon_jtac_controller.cpp#arms.test" 生成快照摘要="(未提供)" 固定配置=false 参数版本(motion=1, admittance=0, stop=1)
+[INFO] [1796369356.898025012] [test_moon_jtac_controller]: [配置记录] 默认容差 path.default_position=0.10000000000000001
+[INFO] [1796369356.898027218] [test_moon_jtac_controller]: [配置记录] 默认容差 path.per_joint=[]
+[INFO] [1796369356.898049882] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.default_position=0.01
+[INFO] [1796369356.898052082] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.position_per_joint=[]
+[INFO] [1796369356.898053852] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.default_velocity=0.01
+[INFO] [1796369356.898055500] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.velocity_per_joint=[]
+[INFO] [1796369356.898057056] [test_moon_jtac_controller]: [配置记录] 默认容差 following.position=0.10000000000000001
+[INFO] [1796369356.898059092] [test_moon_jtac_controller]: [配置记录] 默认容差 following.per_joint=[]
+[INFO] [1796369356.898060808] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.position=0.02
+[INFO] [1796369356.898062445] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.position_per_joint=[]
+[INFO] [1796369356.898064098] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.velocity=0.01
+[INFO] [1796369356.898065752] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.velocity_per_joint=[]
+[INFO] [1796369356.898067336] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.endpoint_velocity=0.001
+[INFO] [1796369356.898068990] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.goal_completion_timeout=1
+[INFO] [1796369356.898070646] [test_moon_jtac_controller]: [配置记录] 默认容差 start.position=0.10000000000000001
+[INFO] [1796369356.898072285] [test_moon_jtac_controller]: [配置记录] 默认容差 start.velocity=0.10000000000000001
+[INFO] [1796369356.898073829] [test_moon_jtac_controller]: [配置记录] 默认容差 start.lateness=0.10000000000000001
+[INFO] [1796369356.898075423] [test_moon_jtac_controller]: [配置记录] 未设置 configuration_record_dir，本次不落盘；日志中的参数摘要仍对应当前加载值
+[INFO] [1796369356.898445125] [test_moon_jtac_controller]: [配置记录] 激活 名称="测试配置" 会话=test_moon_jtac_controller-20261204T072916.897625Z-12906-2 参数摘要=fnv1a64:2c5976b4d0b39bfa 来源="tests/test_moon_jtac_controller.cpp#arms.test" 代码版本=25006d8b78a4cf7bd42f2521ba90aa9cc9d21582
+[ros-rt] full_update n=200 mean_us=0.52711 p50_us=0.582 p99_us=0.755 max_us=1.423 overruns=0
+[       OK ] MoonJtacControllerTest.ros_full_update_latency_is_reported_separately (5 ms)
+[----------] 2 tests from MoonJtacControllerTest (22 ms total)
+
+[----------] Global test environment tear-down
+[==========] 2 tests from 1 test suite ran. (22 ms total)
+[  PASSED  ] 2 tests.
+run=13 version=baseline
+Note: Google Test filter = MoonJtacControllerTest.ros_full_update_latency_is_reported_separately:MoonJtacControllerTest.activate_holds_without_goal_and_exports_no_references
+[==========] Running 2 tests from 1 test suite.
+[----------] Global test environment set-up.
+[----------] 2 tests from MoonJtacControllerTest
+[ RUN      ] MoonJtacControllerTest.activate_holds_without_goal_and_exports_no_references
+[WARN] [1796369357.350922302] [test_moon_jtac_controller]: [配置记录] configuration_name 为空，本次运行使用占位名称；正式入口必须提供配置名称
+[INFO] [1796369357.351010235] [test_moon_jtac_controller]: [配置记录] 名称="未命名配置" 控制器=test_moon_jtac_controller 会话=test_moon_jtac_controller-20261204T072917.350850Z-12936-1 参数摘要=fnv1a64:0da4eb880caab225 代码版本=unknown
+[INFO] [1796369357.351015762] [test_moon_jtac_controller]: [配置记录] 来源="(未提供配置来源)" 生成快照摘要="(未提供)" 固定配置=true 参数版本(motion=1, admittance=0, stop=1)
+[INFO] [1796369357.351019345] [test_moon_jtac_controller]: [配置记录] 默认容差 path.default_position=0.10000000000000001
+[INFO] [1796369357.351021792] [test_moon_jtac_controller]: [配置记录] 默认容差 path.per_joint=[]
+[INFO] [1796369357.351023932] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.default_position=0.01
+[INFO] [1796369357.351027942] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.position_per_joint=[]
+[INFO] [1796369357.351029725] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.default_velocity=0.01
+[INFO] [1796369357.351031512] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.velocity_per_joint=[]
+[INFO] [1796369357.351033207] [test_moon_jtac_controller]: [配置记录] 默认容差 following.position=0.10000000000000001
+[INFO] [1796369357.351035014] [test_moon_jtac_controller]: [配置记录] 默认容差 following.per_joint=[]
+[INFO] [1796369357.351036730] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.position=0.02
+[INFO] [1796369357.351038301] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.position_per_joint=[]
+[INFO] [1796369357.351039962] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.velocity=0.01
+[INFO] [1796369357.351041611] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.velocity_per_joint=[]
+[INFO] [1796369357.351043211] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.endpoint_velocity=0.001
+[INFO] [1796369357.351044787] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.goal_completion_timeout=1
+[INFO] [1796369357.351046566] [test_moon_jtac_controller]: [配置记录] 默认容差 start.position=0.10000000000000001
+[INFO] [1796369357.351048175] [test_moon_jtac_controller]: [配置记录] 默认容差 start.velocity=0.10000000000000001
+[INFO] [1796369357.351049685] [test_moon_jtac_controller]: [配置记录] 默认容差 start.lateness=0.10000000000000001
+[INFO] [1796369357.351051619] [test_moon_jtac_controller]: [配置记录] 未设置 configuration_record_dir，本次不落盘；日志中的参数摘要仍对应当前加载值
+[INFO] [1796369357.352726745] [test_moon_jtac_controller]: [配置记录] 激活 名称="未命名配置" 会话=test_moon_jtac_controller-20261204T072917.350850Z-12936-1 参数摘要=fnv1a64:0da4eb880caab225 来源="(未提供配置来源)" 代码版本=unknown
+[WARN] [1796369357.352813753] [test_moon_jtac_controller]: 拒绝目标: trajectory.points: 轨迹至少需要一个轨迹点
+[WARN] [1796369357.352841424] [test_moon_jtac_controller]: 控制器当前执行状态不接受新目标
+[       OK ] MoonJtacControllerTest.activate_holds_without_goal_and_exports_no_references (16 ms)
+[ RUN      ] MoonJtacControllerTest.ros_full_update_latency_is_reported_separately
+[INFO] [1796369357.357476211] [test_moon_jtac_controller]: [配置记录] 名称="测试配置" 控制器=test_moon_jtac_controller 会话=test_moon_jtac_controller-20261204T072917.357414Z-12936-2 参数摘要=fnv1a64:2c5976b4d0b39bfa 代码版本=unknown
+[INFO] [1796369357.357493501] [test_moon_jtac_controller]: [配置记录] 来源="tests/test_moon_jtac_controller.cpp#arms.test" 生成快照摘要="(未提供)" 固定配置=false 参数版本(motion=1, admittance=0, stop=1)
+[INFO] [1796369357.357497017] [test_moon_jtac_controller]: [配置记录] 默认容差 path.default_position=0.10000000000000001
+[INFO] [1796369357.357499160] [test_moon_jtac_controller]: [配置记录] 默认容差 path.per_joint=[]
+[INFO] [1796369357.357501097] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.default_position=0.01
+[INFO] [1796369357.357518674] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.position_per_joint=[]
+[INFO] [1796369357.357520564] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.default_velocity=0.01
+[INFO] [1796369357.357522191] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.velocity_per_joint=[]
+[INFO] [1796369357.357523763] [test_moon_jtac_controller]: [配置记录] 默认容差 following.position=0.10000000000000001
+[INFO] [1796369357.357525605] [test_moon_jtac_controller]: [配置记录] 默认容差 following.per_joint=[]
+[INFO] [1796369357.357527278] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.position=0.02
+[INFO] [1796369357.357528849] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.position_per_joint=[]
+[INFO] [1796369357.357530512] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.velocity=0.01
+[INFO] [1796369357.357532175] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.velocity_per_joint=[]
+[INFO] [1796369357.357533797] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.endpoint_velocity=0.001
+[INFO] [1796369357.357535410] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.goal_completion_timeout=1
+[INFO] [1796369357.357537013] [test_moon_jtac_controller]: [配置记录] 默认容差 start.position=0.10000000000000001
+[INFO] [1796369357.357538604] [test_moon_jtac_controller]: [配置记录] 默认容差 start.velocity=0.10000000000000001
+[INFO] [1796369357.357540136] [test_moon_jtac_controller]: [配置记录] 默认容差 start.lateness=0.10000000000000001
+[INFO] [1796369357.357541717] [test_moon_jtac_controller]: [配置记录] 未设置 configuration_record_dir，本次不落盘；日志中的参数摘要仍对应当前加载值
+[INFO] [1796369357.357846146] [test_moon_jtac_controller]: [配置记录] 激活 名称="测试配置" 会话=test_moon_jtac_controller-20261204T072917.357414Z-12936-2 参数摘要=fnv1a64:2c5976b4d0b39bfa 来源="tests/test_moon_jtac_controller.cpp#arms.test" 代码版本=unknown
+[ros-rt] full_update n=200 mean_us=0.54917 p50_us=0.476 p99_us=1.082 max_us=22.576 overruns=0
+[       OK ] MoonJtacControllerTest.ros_full_update_latency_is_reported_separately (4 ms)
+[----------] 2 tests from MoonJtacControllerTest (20 ms total)
+
+[----------] Global test environment tear-down
+[==========] 2 tests from 1 test suite ran. (20 ms total)
+[  PASSED  ] 2 tests.
+run=13 version=current
+Note: Google Test filter = MoonJtacControllerTest.ros_full_update_latency_is_reported_separately:MoonJtacControllerTest.activate_holds_without_goal_and_exports_no_references
+[==========] Running 2 tests from 1 test suite.
+[----------] Global test environment set-up.
+[----------] 2 tests from MoonJtacControllerTest
+[ RUN      ] MoonJtacControllerTest.activate_holds_without_goal_and_exports_no_references
+[WARN] [1796369357.886365565] [test_moon_jtac_controller]: [配置记录] configuration_name 为空，本次运行使用占位名称；正式入口必须提供配置名称
+[INFO] [1796369357.886451824] [test_moon_jtac_controller]: [配置记录] 名称="未命名配置" 控制器=test_moon_jtac_controller 会话=test_moon_jtac_controller-20261204T072917.886282Z-12966-1 参数摘要=fnv1a64:0da4eb880caab225 代码版本=25006d8b78a4cf7bd42f2521ba90aa9cc9d21582
+[INFO] [1796369357.886458410] [test_moon_jtac_controller]: [配置记录] 来源="(未提供配置来源)" 生成快照摘要="(未提供)" 固定配置=true 参数版本(motion=1, admittance=0, stop=1)
+[INFO] [1796369357.886463203] [test_moon_jtac_controller]: [配置记录] 默认容差 path.default_position=0.10000000000000001
+[INFO] [1796369357.886465945] [test_moon_jtac_controller]: [配置记录] 默认容差 path.per_joint=[]
+[INFO] [1796369357.886471365] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.default_position=0.01
+[INFO] [1796369357.886473880] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.position_per_joint=[]
+[INFO] [1796369357.886476033] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.default_velocity=0.01
+[INFO] [1796369357.886478084] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.velocity_per_joint=[]
+[INFO] [1796369357.886479987] [test_moon_jtac_controller]: [配置记录] 默认容差 following.position=0.10000000000000001
+[INFO] [1796369357.886482424] [test_moon_jtac_controller]: [配置记录] 默认容差 following.per_joint=[]
+[INFO] [1796369357.886484500] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.position=0.02
+[INFO] [1796369357.886486528] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.position_per_joint=[]
+[INFO] [1796369357.886488553] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.velocity=0.01
+[INFO] [1796369357.886490480] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.velocity_per_joint=[]
+[INFO] [1796369357.886492492] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.endpoint_velocity=0.001
+[INFO] [1796369357.886494479] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.goal_completion_timeout=1
+[INFO] [1796369357.886497752] [test_moon_jtac_controller]: [配置记录] 默认容差 start.position=0.10000000000000001
+[INFO] [1796369357.886499778] [test_moon_jtac_controller]: [配置记录] 默认容差 start.velocity=0.10000000000000001
+[INFO] [1796369357.886501945] [test_moon_jtac_controller]: [配置记录] 默认容差 start.lateness=0.10000000000000001
+[INFO] [1796369357.886504527] [test_moon_jtac_controller]: [配置记录] 未设置 configuration_record_dir，本次不落盘；日志中的参数摘要仍对应当前加载值
+[INFO] [1796369357.888574784] [test_moon_jtac_controller]: [配置记录] 激活 名称="未命名配置" 会话=test_moon_jtac_controller-20261204T072917.886282Z-12966-1 参数摘要=fnv1a64:0da4eb880caab225 来源="(未提供配置来源)" 代码版本=25006d8b78a4cf7bd42f2521ba90aa9cc9d21582
+[WARN] [1796369357.888648147] [test_moon_jtac_controller]: 拒绝目标: trajectory.points: 轨迹至少需要一个轨迹点
+[WARN] [1796369357.888677817] [test_moon_jtac_controller]: 控制器当前执行状态不接受新目标
+[       OK ] MoonJtacControllerTest.activate_holds_without_goal_and_exports_no_references (12 ms)
+[ RUN      ] MoonJtacControllerTest.ros_full_update_latency_is_reported_separately
+[INFO] [1796369357.897889700] [test_moon_jtac_controller]: [配置记录] 名称="测试配置" 控制器=test_moon_jtac_controller 会话=test_moon_jtac_controller-20261204T072917.897814Z-12966-2 参数摘要=fnv1a64:2c5976b4d0b39bfa 代码版本=25006d8b78a4cf7bd42f2521ba90aa9cc9d21582
+[INFO] [1796369357.897913144] [test_moon_jtac_controller]: [配置记录] 来源="tests/test_moon_jtac_controller.cpp#arms.test" 生成快照摘要="(未提供)" 固定配置=false 参数版本(motion=1, admittance=0, stop=1)
+[INFO] [1796369357.897917438] [test_moon_jtac_controller]: [配置记录] 默认容差 path.default_position=0.10000000000000001
+[INFO] [1796369357.897920159] [test_moon_jtac_controller]: [配置记录] 默认容差 path.per_joint=[]
+[INFO] [1796369357.898068896] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.default_position=0.01
+[INFO] [1796369357.898072866] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.position_per_joint=[]
+[INFO] [1796369357.898075121] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.default_velocity=0.01
+[INFO] [1796369357.898077194] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.velocity_per_joint=[]
+[INFO] [1796369357.898079315] [test_moon_jtac_controller]: [配置记录] 默认容差 following.position=0.10000000000000001
+[INFO] [1796369357.898081500] [test_moon_jtac_controller]: [配置记录] 默认容差 following.per_joint=[]
+[INFO] [1796369357.898083637] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.position=0.02
+[INFO] [1796369357.898085685] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.position_per_joint=[]
+[INFO] [1796369357.898087729] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.velocity=0.01
+[INFO] [1796369357.898089781] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.velocity_per_joint=[]
+[INFO] [1796369357.898091809] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.endpoint_velocity=0.001
+[INFO] [1796369357.898093803] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.goal_completion_timeout=1
+[INFO] [1796369357.898095871] [test_moon_jtac_controller]: [配置记录] 默认容差 start.position=0.10000000000000001
+[INFO] [1796369357.898097894] [test_moon_jtac_controller]: [配置记录] 默认容差 start.velocity=0.10000000000000001
+[INFO] [1796369357.898099768] [test_moon_jtac_controller]: [配置记录] 默认容差 start.lateness=0.10000000000000001
+[INFO] [1796369357.898101721] [test_moon_jtac_controller]: [配置记录] 未设置 configuration_record_dir，本次不落盘；日志中的参数摘要仍对应当前加载值
+[INFO] [1796369357.898461510] [test_moon_jtac_controller]: [配置记录] 激活 名称="测试配置" 会话=test_moon_jtac_controller-20261204T072917.897814Z-12966-2 参数摘要=fnv1a64:2c5976b4d0b39bfa 来源="tests/test_moon_jtac_controller.cpp#arms.test" 代码版本=25006d8b78a4cf7bd42f2521ba90aa9cc9d21582
+[ros-rt] full_update n=200 mean_us=1.25353 p50_us=0.516 p99_us=1.437 max_us=154.812 overruns=0
+[       OK ] MoonJtacControllerTest.ros_full_update_latency_is_reported_separately (9 ms)
+[----------] 2 tests from MoonJtacControllerTest (21 ms total)
+
+[----------] Global test environment tear-down
+[==========] 2 tests from 1 test suite ran. (21 ms total)
+[  PASSED  ] 2 tests.
+run=14 version=baseline
+Note: Google Test filter = MoonJtacControllerTest.ros_full_update_latency_is_reported_separately:MoonJtacControllerTest.activate_holds_without_goal_and_exports_no_references
+[==========] Running 2 tests from 1 test suite.
+[----------] Global test environment set-up.
+[----------] 2 tests from MoonJtacControllerTest
+[ RUN      ] MoonJtacControllerTest.activate_holds_without_goal_and_exports_no_references
+[WARN] [1796369358.314007209] [test_moon_jtac_controller]: [配置记录] configuration_name 为空，本次运行使用占位名称；正式入口必须提供配置名称
+[INFO] [1796369358.314081991] [test_moon_jtac_controller]: [配置记录] 名称="未命名配置" 控制器=test_moon_jtac_controller 会话=test_moon_jtac_controller-20261204T072918.313937Z-12996-1 参数摘要=fnv1a64:0da4eb880caab225 代码版本=unknown
+[INFO] [1796369358.314087734] [test_moon_jtac_controller]: [配置记录] 来源="(未提供配置来源)" 生成快照摘要="(未提供)" 固定配置=true 参数版本(motion=1, admittance=0, stop=1)
+[INFO] [1796369358.314091060] [test_moon_jtac_controller]: [配置记录] 默认容差 path.default_position=0.10000000000000001
+[INFO] [1796369358.314093568] [test_moon_jtac_controller]: [配置记录] 默认容差 path.per_joint=[]
+[INFO] [1796369358.314095910] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.default_position=0.01
+[INFO] [1796369358.314100246] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.position_per_joint=[]
+[INFO] [1796369358.314101995] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.default_velocity=0.01
+[INFO] [1796369358.314103648] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.velocity_per_joint=[]
+[INFO] [1796369358.314105231] [test_moon_jtac_controller]: [配置记录] 默认容差 following.position=0.10000000000000001
+[INFO] [1796369358.314107066] [test_moon_jtac_controller]: [配置记录] 默认容差 following.per_joint=[]
+[INFO] [1796369358.314108872] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.position=0.02
+[INFO] [1796369358.314110477] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.position_per_joint=[]
+[INFO] [1796369358.314112096] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.velocity=0.01
+[INFO] [1796369358.314113689] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.velocity_per_joint=[]
+[INFO] [1796369358.314115288] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.endpoint_velocity=0.001
+[INFO] [1796369358.314116871] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.goal_completion_timeout=1
+[INFO] [1796369358.314118898] [test_moon_jtac_controller]: [配置记录] 默认容差 start.position=0.10000000000000001
+[INFO] [1796369358.314120711] [test_moon_jtac_controller]: [配置记录] 默认容差 start.velocity=0.10000000000000001
+[INFO] [1796369358.314122452] [test_moon_jtac_controller]: [配置记录] 默认容差 start.lateness=0.10000000000000001
+[INFO] [1796369358.314124881] [test_moon_jtac_controller]: [配置记录] 未设置 configuration_record_dir，本次不落盘；日志中的参数摘要仍对应当前加载值
+[INFO] [1796369358.316057166] [test_moon_jtac_controller]: [配置记录] 激活 名称="未命名配置" 会话=test_moon_jtac_controller-20261204T072918.313937Z-12996-1 参数摘要=fnv1a64:0da4eb880caab225 来源="(未提供配置来源)" 代码版本=unknown
+[WARN] [1796369358.316133779] [test_moon_jtac_controller]: 拒绝目标: trajectory.points: 轨迹至少需要一个轨迹点
+[WARN] [1796369358.316161665] [test_moon_jtac_controller]: 控制器当前执行状态不接受新目标
+[       OK ] MoonJtacControllerTest.activate_holds_without_goal_and_exports_no_references (11 ms)
+[ RUN      ] MoonJtacControllerTest.ros_full_update_latency_is_reported_separately
+[INFO] [1796369358.320897989] [test_moon_jtac_controller]: [配置记录] 名称="测试配置" 控制器=test_moon_jtac_controller 会话=test_moon_jtac_controller-20261204T072918.320834Z-12996-2 参数摘要=fnv1a64:2c5976b4d0b39bfa 代码版本=unknown
+[INFO] [1796369358.320916918] [test_moon_jtac_controller]: [配置记录] 来源="tests/test_moon_jtac_controller.cpp#arms.test" 生成快照摘要="(未提供)" 固定配置=false 参数版本(motion=1, admittance=0, stop=1)
+[INFO] [1796369358.320920439] [test_moon_jtac_controller]: [配置记录] 默认容差 path.default_position=0.10000000000000001
+[INFO] [1796369358.320923082] [test_moon_jtac_controller]: [配置记录] 默认容差 path.per_joint=[]
+[INFO] [1796369358.320925261] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.default_position=0.01
+[INFO] [1796369358.321011491] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.position_per_joint=[]
+[INFO] [1796369358.321014389] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.default_velocity=0.01
+[INFO] [1796369358.321016122] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.velocity_per_joint=[]
+[INFO] [1796369358.321017939] [test_moon_jtac_controller]: [配置记录] 默认容差 following.position=0.10000000000000001
+[INFO] [1796369358.321019668] [test_moon_jtac_controller]: [配置记录] 默认容差 following.per_joint=[]
+[INFO] [1796369358.321021362] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.position=0.02
+[INFO] [1796369358.321023009] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.position_per_joint=[]
+[INFO] [1796369358.321024859] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.velocity=0.01
+[INFO] [1796369358.321026662] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.velocity_per_joint=[]
+[INFO] [1796369358.321028325] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.endpoint_velocity=0.001
+[INFO] [1796369358.321030268] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.goal_completion_timeout=1
+[INFO] [1796369358.321032030] [test_moon_jtac_controller]: [配置记录] 默认容差 start.position=0.10000000000000001
+[INFO] [1796369358.321033691] [test_moon_jtac_controller]: [配置记录] 默认容差 start.velocity=0.10000000000000001
+[INFO] [1796369358.321035362] [test_moon_jtac_controller]: [配置记录] 默认容差 start.lateness=0.10000000000000001
+[INFO] [1796369358.321037034] [test_moon_jtac_controller]: [配置记录] 未设置 configuration_record_dir，本次不落盘；日志中的参数摘要仍对应当前加载值
+[INFO] [1796369358.321374470] [test_moon_jtac_controller]: [配置记录] 激活 名称="测试配置" 会话=test_moon_jtac_controller-20261204T072918.320834Z-12996-2 参数摘要=fnv1a64:2c5976b4d0b39bfa 来源="tests/test_moon_jtac_controller.cpp#arms.test" 代码版本=unknown
+[ros-rt] full_update n=200 mean_us=0.439805 p50_us=0.484 p99_us=0.575 max_us=1.196 overruns=0
+[       OK ] MoonJtacControllerTest.ros_full_update_latency_is_reported_separately (9 ms)
+[----------] 2 tests from MoonJtacControllerTest (20 ms total)
+
+[----------] Global test environment tear-down
+[==========] 2 tests from 1 test suite ran. (20 ms total)
+[  PASSED  ] 2 tests.
+run=14 version=current
+Note: Google Test filter = MoonJtacControllerTest.ros_full_update_latency_is_reported_separately:MoonJtacControllerTest.activate_holds_without_goal_and_exports_no_references
+[==========] Running 2 tests from 1 test suite.
+[----------] Global test environment set-up.
+[----------] 2 tests from MoonJtacControllerTest
+[ RUN      ] MoonJtacControllerTest.activate_holds_without_goal_and_exports_no_references
+[WARN] [1796369358.804362693] [test_moon_jtac_controller]: [配置记录] configuration_name 为空，本次运行使用占位名称；正式入口必须提供配置名称
+[INFO] [1796369358.804440123] [test_moon_jtac_controller]: [配置记录] 名称="未命名配置" 控制器=test_moon_jtac_controller 会话=test_moon_jtac_controller-20261204T072918.804291Z-13026-1 参数摘要=fnv1a64:0da4eb880caab225 代码版本=25006d8b78a4cf7bd42f2521ba90aa9cc9d21582
+[INFO] [1796369358.804445363] [test_moon_jtac_controller]: [配置记录] 来源="(未提供配置来源)" 生成快照摘要="(未提供)" 固定配置=true 参数版本(motion=1, admittance=0, stop=1)
+[INFO] [1796369358.804448820] [test_moon_jtac_controller]: [配置记录] 默认容差 path.default_position=0.10000000000000001
+[INFO] [1796369358.804451034] [test_moon_jtac_controller]: [配置记录] 默认容差 path.per_joint=[]
+[INFO] [1796369358.804455763] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.default_position=0.01
+[INFO] [1796369358.804457604] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.position_per_joint=[]
+[INFO] [1796369358.804459233] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.default_velocity=0.01
+[INFO] [1796369358.804460782] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.velocity_per_joint=[]
+[INFO] [1796369358.804462361] [test_moon_jtac_controller]: [配置记录] 默认容差 following.position=0.10000000000000001
+[INFO] [1796369358.804464042] [test_moon_jtac_controller]: [配置记录] 默认容差 following.per_joint=[]
+[INFO] [1796369358.804465681] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.position=0.02
+[INFO] [1796369358.804467248] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.position_per_joint=[]
+[INFO] [1796369358.804468865] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.velocity=0.01
+[INFO] [1796369358.804470372] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.velocity_per_joint=[]
+[INFO] [1796369358.804471918] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.endpoint_velocity=0.001
+[INFO] [1796369358.804473547] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.goal_completion_timeout=1
+[INFO] [1796369358.804476117] [test_moon_jtac_controller]: [配置记录] 默认容差 start.position=0.10000000000000001
+[INFO] [1796369358.804477709] [test_moon_jtac_controller]: [配置记录] 默认容差 start.velocity=0.10000000000000001
+[INFO] [1796369358.804479155] [test_moon_jtac_controller]: [配置记录] 默认容差 start.lateness=0.10000000000000001
+[INFO] [1796369358.804481224] [test_moon_jtac_controller]: [配置记录] 未设置 configuration_record_dir，本次不落盘；日志中的参数摘要仍对应当前加载值
+[INFO] [1796369358.806165667] [test_moon_jtac_controller]: [配置记录] 激活 名称="未命名配置" 会话=test_moon_jtac_controller-20261204T072918.804291Z-13026-1 参数摘要=fnv1a64:0da4eb880caab225 来源="(未提供配置来源)" 代码版本=25006d8b78a4cf7bd42f2521ba90aa9cc9d21582
+[WARN] [1796369358.806239767] [test_moon_jtac_controller]: 拒绝目标: trajectory.points: 轨迹至少需要一个轨迹点
+[WARN] [1796369358.806270775] [test_moon_jtac_controller]: 控制器当前执行状态不接受新目标
+[       OK ] MoonJtacControllerTest.activate_holds_without_goal_and_exports_no_references (11 ms)
+[ RUN      ] MoonJtacControllerTest.ros_full_update_latency_is_reported_separately
+[INFO] [1796369358.810876905] [test_moon_jtac_controller]: [配置记录] 名称="测试配置" 控制器=test_moon_jtac_controller 会话=test_moon_jtac_controller-20261204T072918.810811Z-13026-2 参数摘要=fnv1a64:2c5976b4d0b39bfa 代码版本=25006d8b78a4cf7bd42f2521ba90aa9cc9d21582
+[INFO] [1796369358.810895110] [test_moon_jtac_controller]: [配置记录] 来源="tests/test_moon_jtac_controller.cpp#arms.test" 生成快照摘要="(未提供)" 固定配置=false 参数版本(motion=1, admittance=0, stop=1)
+[INFO] [1796369358.810898918] [test_moon_jtac_controller]: [配置记录] 默认容差 path.default_position=0.10000000000000001
+[INFO] [1796369358.810901133] [test_moon_jtac_controller]: [配置记录] 默认容差 path.per_joint=[]
+[INFO] [1796369358.810920039] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.default_position=0.01
+[INFO] [1796369358.810922068] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.position_per_joint=[]
+[INFO] [1796369358.810923855] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.default_velocity=0.01
+[INFO] [1796369358.810925473] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.velocity_per_joint=[]
+[INFO] [1796369358.810926998] [test_moon_jtac_controller]: [配置记录] 默认容差 following.position=0.10000000000000001
+[INFO] [1796369358.810991802] [test_moon_jtac_controller]: [配置记录] 默认容差 following.per_joint=[]
+[INFO] [1796369358.810994129] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.position=0.02
+[INFO] [1796369358.810995811] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.position_per_joint=[]
+[INFO] [1796369358.810997548] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.velocity=0.01
+[INFO] [1796369358.810999166] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.velocity_per_joint=[]
+[INFO] [1796369358.811000776] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.endpoint_velocity=0.001
+[INFO] [1796369358.811002399] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.goal_completion_timeout=1
+[INFO] [1796369358.811004132] [test_moon_jtac_controller]: [配置记录] 默认容差 start.position=0.10000000000000001
+[INFO] [1796369358.811005815] [test_moon_jtac_controller]: [配置记录] 默认容差 start.velocity=0.10000000000000001
+[INFO] [1796369358.811007386] [test_moon_jtac_controller]: [配置记录] 默认容差 start.lateness=0.10000000000000001
+[INFO] [1796369358.811009112] [test_moon_jtac_controller]: [配置记录] 未设置 configuration_record_dir，本次不落盘；日志中的参数摘要仍对应当前加载值
+[INFO] [1796369358.811353613] [test_moon_jtac_controller]: [配置记录] 激活 名称="测试配置" 会话=test_moon_jtac_controller-20261204T072918.810811Z-13026-2 参数摘要=fnv1a64:2c5976b4d0b39bfa 来源="tests/test_moon_jtac_controller.cpp#arms.test" 代码版本=25006d8b78a4cf7bd42f2521ba90aa9cc9d21582
+[ros-rt] full_update n=200 mean_us=0.486405 p50_us=0.54 p99_us=0.657 max_us=1.274 overruns=0
+[       OK ] MoonJtacControllerTest.ros_full_update_latency_is_reported_separately (10 ms)
+[----------] 2 tests from MoonJtacControllerTest (21 ms total)
+
+[----------] Global test environment tear-down
+[==========] 2 tests from 1 test suite ran. (21 ms total)
+[  PASSED  ] 2 tests.
+run=15 version=baseline
+Note: Google Test filter = MoonJtacControllerTest.ros_full_update_latency_is_reported_separately:MoonJtacControllerTest.activate_holds_without_goal_and_exports_no_references
+[==========] Running 2 tests from 1 test suite.
+[----------] Global test environment set-up.
+[----------] 2 tests from MoonJtacControllerTest
+[ RUN      ] MoonJtacControllerTest.activate_holds_without_goal_and_exports_no_references
+[WARN] [1796369359.349463314] [test_moon_jtac_controller]: [配置记录] configuration_name 为空，本次运行使用占位名称；正式入口必须提供配置名称
+[INFO] [1796369359.349571717] [test_moon_jtac_controller]: [配置记录] 名称="未命名配置" 控制器=test_moon_jtac_controller 会话=test_moon_jtac_controller-20261204T072919.349368Z-13056-1 参数摘要=fnv1a64:0da4eb880caab225 代码版本=unknown
+[INFO] [1796369359.349579655] [test_moon_jtac_controller]: [配置记录] 来源="(未提供配置来源)" 生成快照摘要="(未提供)" 固定配置=true 参数版本(motion=1, admittance=0, stop=1)
+[INFO] [1796369359.349583937] [test_moon_jtac_controller]: [配置记录] 默认容差 path.default_position=0.10000000000000001
+[INFO] [1796369359.349586989] [test_moon_jtac_controller]: [配置记录] 默认容差 path.per_joint=[]
+[INFO] [1796369359.349589391] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.default_position=0.01
+[INFO] [1796369359.349594822] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.position_per_joint=[]
+[INFO] [1796369359.349596930] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.default_velocity=0.01
+[INFO] [1796369359.349598826] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.velocity_per_joint=[]
+[INFO] [1796369359.349601087] [test_moon_jtac_controller]: [配置记录] 默认容差 following.position=0.10000000000000001
+[INFO] [1796369359.349603175] [test_moon_jtac_controller]: [配置记录] 默认容差 following.per_joint=[]
+[INFO] [1796369359.349605187] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.position=0.02
+[INFO] [1796369359.349607100] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.position_per_joint=[]
+[INFO] [1796369359.349609027] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.velocity=0.01
+[INFO] [1796369359.349610947] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.velocity_per_joint=[]
+[INFO] [1796369359.349612905] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.endpoint_velocity=0.001
+[INFO] [1796369359.349614792] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.goal_completion_timeout=1
+[INFO] [1796369359.349616712] [test_moon_jtac_controller]: [配置记录] 默认容差 start.position=0.10000000000000001
+[INFO] [1796369359.349618607] [test_moon_jtac_controller]: [配置记录] 默认容差 start.velocity=0.10000000000000001
+[INFO] [1796369359.349620434] [test_moon_jtac_controller]: [配置记录] 默认容差 start.lateness=0.10000000000000001
+[INFO] [1796369359.349622816] [test_moon_jtac_controller]: [配置记录] 未设置 configuration_record_dir，本次不落盘；日志中的参数摘要仍对应当前加载值
+[INFO] [1796369359.351575281] [test_moon_jtac_controller]: [配置记录] 激活 名称="未命名配置" 会话=test_moon_jtac_controller-20261204T072919.349368Z-13056-1 参数摘要=fnv1a64:0da4eb880caab225 来源="(未提供配置来源)" 代码版本=unknown
+[WARN] [1796369359.351677536] [test_moon_jtac_controller]: 拒绝目标: trajectory.points: 轨迹至少需要一个轨迹点
+[WARN] [1796369359.351717652] [test_moon_jtac_controller]: 控制器当前执行状态不接受新目标
+[       OK ] MoonJtacControllerTest.activate_holds_without_goal_and_exports_no_references (22 ms)
+[ RUN      ] MoonJtacControllerTest.ros_full_update_latency_is_reported_separately
+[INFO] [1796369359.361587842] [test_moon_jtac_controller]: [配置记录] 名称="测试配置" 控制器=test_moon_jtac_controller 会话=test_moon_jtac_controller-20261204T072919.361515Z-13056-2 参数摘要=fnv1a64:2c5976b4d0b39bfa 代码版本=unknown
+[INFO] [1796369359.361616800] [test_moon_jtac_controller]: [配置记录] 来源="tests/test_moon_jtac_controller.cpp#arms.test" 生成快照摘要="(未提供)" 固定配置=false 参数版本(motion=1, admittance=0, stop=1)
+[INFO] [1796369359.361620544] [test_moon_jtac_controller]: [配置记录] 默认容差 path.default_position=0.10000000000000001
+[INFO] [1796369359.361622818] [test_moon_jtac_controller]: [配置记录] 默认容差 path.per_joint=[]
+[INFO] [1796369359.361624833] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.default_position=0.01
+[INFO] [1796369359.361650722] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.position_per_joint=[]
+[INFO] [1796369359.361652590] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.default_velocity=0.01
+[INFO] [1796369359.361654173] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.velocity_per_joint=[]
+[INFO] [1796369359.361655840] [test_moon_jtac_controller]: [配置记录] 默认容差 following.position=0.10000000000000001
+[INFO] [1796369359.361657537] [test_moon_jtac_controller]: [配置记录] 默认容差 following.per_joint=[]
+[INFO] [1796369359.361659246] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.position=0.02
+[INFO] [1796369359.361660812] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.position_per_joint=[]
+[INFO] [1796369359.361662349] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.velocity=0.01
+[INFO] [1796369359.361664080] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.velocity_per_joint=[]
+[INFO] [1796369359.361665669] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.endpoint_velocity=0.001
+[INFO] [1796369359.361667466] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.goal_completion_timeout=1
+[INFO] [1796369359.361669194] [test_moon_jtac_controller]: [配置记录] 默认容差 start.position=0.10000000000000001
+[INFO] [1796369359.361670844] [test_moon_jtac_controller]: [配置记录] 默认容差 start.velocity=0.10000000000000001
+[INFO] [1796369359.361672381] [test_moon_jtac_controller]: [配置记录] 默认容差 start.lateness=0.10000000000000001
+[INFO] [1796369359.361674211] [test_moon_jtac_controller]: [配置记录] 未设置 configuration_record_dir，本次不落盘；日志中的参数摘要仍对应当前加载值
+[INFO] [1796369359.362085289] [test_moon_jtac_controller]: [配置记录] 激活 名称="测试配置" 会话=test_moon_jtac_controller-20261204T072919.361515Z-13056-2 参数摘要=fnv1a64:2c5976b4d0b39bfa 来源="tests/test_moon_jtac_controller.cpp#arms.test" 代码版本=unknown
+[ros-rt] full_update n=200 mean_us=0.45923 p50_us=0.504 p99_us=0.633 max_us=1.544 overruns=0
+[       OK ] MoonJtacControllerTest.ros_full_update_latency_is_reported_separately (5 ms)
+[----------] 2 tests from MoonJtacControllerTest (27 ms total)
+
+[----------] Global test environment tear-down
+[==========] 2 tests from 1 test suite ran. (27 ms total)
+[  PASSED  ] 2 tests.
+run=15 version=current
+Note: Google Test filter = MoonJtacControllerTest.ros_full_update_latency_is_reported_separately:MoonJtacControllerTest.activate_holds_without_goal_and_exports_no_references
+[==========] Running 2 tests from 1 test suite.
+[----------] Global test environment set-up.
+[----------] 2 tests from MoonJtacControllerTest
+[ RUN      ] MoonJtacControllerTest.activate_holds_without_goal_and_exports_no_references
+[WARN] [1796369359.808614505] [test_moon_jtac_controller]: [配置记录] configuration_name 为空，本次运行使用占位名称；正式入口必须提供配置名称
+[INFO] [1796369359.808695992] [test_moon_jtac_controller]: [配置记录] 名称="未命名配置" 控制器=test_moon_jtac_controller 会话=test_moon_jtac_controller-20261204T072919.808537Z-13086-1 参数摘要=fnv1a64:0da4eb880caab225 代码版本=25006d8b78a4cf7bd42f2521ba90aa9cc9d21582
+[INFO] [1796369359.808701819] [test_moon_jtac_controller]: [配置记录] 来源="(未提供配置来源)" 生成快照摘要="(未提供)" 固定配置=true 参数版本(motion=1, admittance=0, stop=1)
+[INFO] [1796369359.808705462] [test_moon_jtac_controller]: [配置记录] 默认容差 path.default_position=0.10000000000000001
+[INFO] [1796369359.808707660] [test_moon_jtac_controller]: [配置记录] 默认容差 path.per_joint=[]
+[INFO] [1796369359.808712205] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.default_position=0.01
+[INFO] [1796369359.808714077] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.position_per_joint=[]
+[INFO] [1796369359.808715780] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.default_velocity=0.01
+[INFO] [1796369359.808717461] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.velocity_per_joint=[]
+[INFO] [1796369359.808719173] [test_moon_jtac_controller]: [配置记录] 默认容差 following.position=0.10000000000000001
+[INFO] [1796369359.808720992] [test_moon_jtac_controller]: [配置记录] 默认容差 following.per_joint=[]
+[INFO] [1796369359.808722666] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.position=0.02
+[INFO] [1796369359.808724256] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.position_per_joint=[]
+[INFO] [1796369359.808726107] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.velocity=0.01
+[INFO] [1796369359.808727674] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.velocity_per_joint=[]
+[INFO] [1796369359.808729421] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.endpoint_velocity=0.001
+[INFO] [1796369359.808731142] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.goal_completion_timeout=1
+[INFO] [1796369359.808733941] [test_moon_jtac_controller]: [配置记录] 默认容差 start.position=0.10000000000000001
+[INFO] [1796369359.808735668] [test_moon_jtac_controller]: [配置记录] 默认容差 start.velocity=0.10000000000000001
+[INFO] [1796369359.808737208] [test_moon_jtac_controller]: [配置记录] 默认容差 start.lateness=0.10000000000000001
+[INFO] [1796369359.808739166] [test_moon_jtac_controller]: [配置记录] 未设置 configuration_record_dir，本次不落盘；日志中的参数摘要仍对应当前加载值
+[INFO] [1796369359.810669004] [test_moon_jtac_controller]: [配置记录] 激活 名称="未命名配置" 会话=test_moon_jtac_controller-20261204T072919.808537Z-13086-1 参数摘要=fnv1a64:0da4eb880caab225 来源="(未提供配置来源)" 代码版本=25006d8b78a4cf7bd42f2521ba90aa9cc9d21582
+[WARN] [1796369359.810768751] [test_moon_jtac_controller]: 拒绝目标: trajectory.points: 轨迹至少需要一个轨迹点
+[WARN] [1796369359.810805488] [test_moon_jtac_controller]: 控制器当前执行状态不接受新目标
+[       OK ] MoonJtacControllerTest.activate_holds_without_goal_and_exports_no_references (13 ms)
+[ RUN      ] MoonJtacControllerTest.ros_full_update_latency_is_reported_separately
+[INFO] [1796369359.821563694] [test_moon_jtac_controller]: [配置记录] 名称="测试配置" 控制器=test_moon_jtac_controller 会话=test_moon_jtac_controller-20261204T072919.821491Z-13086-2 参数摘要=fnv1a64:2c5976b4d0b39bfa 代码版本=25006d8b78a4cf7bd42f2521ba90aa9cc9d21582
+[INFO] [1796369359.821590686] [test_moon_jtac_controller]: [配置记录] 来源="tests/test_moon_jtac_controller.cpp#arms.test" 生成快照摘要="(未提供)" 固定配置=false 参数版本(motion=1, admittance=0, stop=1)
+[INFO] [1796369359.821594759] [test_moon_jtac_controller]: [配置记录] 默认容差 path.default_position=0.10000000000000001
+[INFO] [1796369359.821597482] [test_moon_jtac_controller]: [配置记录] 默认容差 path.per_joint=[]
+[INFO] [1796369359.821624312] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.default_position=0.01
+[INFO] [1796369359.821626614] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.position_per_joint=[]
+[INFO] [1796369359.821628567] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.default_velocity=0.01
+[INFO] [1796369359.821630419] [test_moon_jtac_controller]: [配置记录] 默认容差 goal.velocity_per_joint=[]
+[INFO] [1796369359.821632161] [test_moon_jtac_controller]: [配置记录] 默认容差 following.position=0.10000000000000001
+[INFO] [1796369359.821634146] [test_moon_jtac_controller]: [配置记录] 默认容差 following.per_joint=[]
+[INFO] [1796369359.821635969] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.position=0.02
+[INFO] [1796369359.821637720] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.position_per_joint=[]
+[INFO] [1796369359.821639474] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.velocity=0.01
+[INFO] [1796369359.821641100] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.velocity_per_joint=[]
+[INFO] [1796369359.821642896] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.endpoint_velocity=0.001
+[INFO] [1796369359.821644657] [test_moon_jtac_controller]: [配置记录] 默认容差 completion.goal_completion_timeout=1
+[INFO] [1796369359.821646526] [test_moon_jtac_controller]: [配置记录] 默认容差 start.position=0.10000000000000001
+[INFO] [1796369359.821648163] [test_moon_jtac_controller]: [配置记录] 默认容差 start.velocity=0.10000000000000001
+[INFO] [1796369359.821649746] [test_moon_jtac_controller]: [配置记录] 默认容差 start.lateness=0.10000000000000001
+[INFO] [1796369359.821651406] [test_moon_jtac_controller]: [配置记录] 未设置 configuration_record_dir，本次不落盘；日志中的参数摘要仍对应当前加载值
+[INFO] [1796369359.822131577] [test_moon_jtac_controller]: [配置记录] 激活 名称="测试配置" 会话=test_moon_jtac_controller-20261204T072919.821491Z-13086-2 参数摘要=fnv1a64:2c5976b4d0b39bfa 来源="tests/test_moon_jtac_controller.cpp#arms.test" 代码版本=25006d8b78a4cf7bd42f2521ba90aa9cc9d21582
+[ros-rt] full_update n=200 mean_us=0.45095 p50_us=0.491 p99_us=0.597 max_us=1.485 overruns=0
+[       OK ] MoonJtacControllerTest.ros_full_update_latency_is_reported_separately (11 ms)
+[----------] 2 tests from MoonJtacControllerTest (24 ms total)
+
+[----------] Global test environment tear-down
+[==========] 2 tests from 1 test suite ran. (24 ms total)
+[  PASSED  ] 2 tests.

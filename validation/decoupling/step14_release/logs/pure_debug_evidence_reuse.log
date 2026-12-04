@@ -1,0 +1,6 @@
+Prior ASan/UBSan source: 25006d8; final source: d993bb6. Only these tracked files differ:
+src/moon_jtac_controller/cmake/RosTests.cmake
+src/moon_jtac_controller/src/ros/moon_jtac_controller.cpp
+src/moon_jtac_controller/test/test_manager_integration.cpp
+src/moon_jtac_controller/test/test_moon_jtac_controller.cpp
+All pure implementation/header/test/build inputs unchanged; compile-time source version string differs. ROS fixes are covered by final ROS tests.

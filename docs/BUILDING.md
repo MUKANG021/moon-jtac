@@ -84,3 +84,5 @@ ROS 消费者查找 `moon_jtac_controller`，使用 ament 导出的 `moon_jtac_c
 ## 可追溯的源码交付
 
 `python3 tools/export_release_source.py <新的输出目录> --ref <提交号>` 从指定 Git 提交导出源码树、压缩包及逐文件哈希清单。输出不包含未跟踪文件或构建产物，包内 `SOURCE_VERSION` 记录完整提交号；普通 CMake 与 ROS 构建均读取它，并在安装目录 `share/MoonJtac/` 或 `share/moon_jtac_controller/` 中保留版本文件。源码包无需 `.git` 即可标识实际来源。开发工作树继续使用原 Git 版本识别方式。
+
+发布验证还需执行 `python3 tools/check_release_version.py <纯安装前缀> <完整提交号>`，该工具编译安装消费者并比较版本文件与实际 `configuration_code_version()` 返回值，防止只有构建日志有版本、运行库仍为 `unknown`。

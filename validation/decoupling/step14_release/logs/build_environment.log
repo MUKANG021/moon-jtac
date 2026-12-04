@@ -1,0 +1,7 @@
+Linux mk021 6.8.0-138-generic #138~22.04.1-Ubuntu SMP PREEMPT_DYNAMIC Fri Aug  7 13:43:15 UTC  x86_64 x86_64 x86_64 GNU/Linux
+g++ (Ubuntu 11.4.0-1ubuntu1~22.04.3) 11.4.0
+cmake version 3.22.1
+model name	: Intel(R) Core(TM) Ultra 7 255HX
+NO_OPT_ROS
+libeigen3-dev	3.4.0-2ubuntu2
+libgtest-dev:amd64	1.11.0-3

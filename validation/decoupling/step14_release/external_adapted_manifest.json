@@ -1,0 +1,17 @@
+{
+  "changes": [
+    {
+      "path": "moon_moveit_config/moon_moveit_config/jtac_mode.py",
+      "sha256": "5a52ce21ec03ef66bf4705c2f55194373679951ab3931e1439ad61a19006aa56"
+    },
+    {
+      "path": "moon_moveit_config/package.xml",
+      "sha256": "d6ad884b911502e14d5209c0273869b96a4e5adb65367ef266d51549dd1e480c"
+    }
+  ],
+  "patches": [
+    "external_package_migration.patch",
+    "external_snapshot_fix.patch",
+    "external_lock_diagnostic.patch"
+  ]
+}

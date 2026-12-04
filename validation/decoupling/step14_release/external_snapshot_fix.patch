@@ -1,0 +1,13 @@
+--- a/moon_moveit_config/jtac_mode.py
++++ b/moon_moveit_config/jtac_mode.py
+@@ -1023,7 +1023,9 @@
+                 target in snapshot):
+             allow_names = (target,)
+             try:
+-                parameters = list_controller_parameters(target + ".")
++                parameters = list_controller_parameters(target)
++                if parameters.get(target + ".type") != snapshot[target].get("type"):
++                    raise RuntimeError("原控制器类型未完整读入参数快照")
+             except Exception as exc:  # noqa: BLE001 - 快照失败不得触碰原 JTC
+                 raise ControllerConflictError(
+                     f"无法保存原 JTC {target} 的参数快照，保持原状：{exc}") from exc

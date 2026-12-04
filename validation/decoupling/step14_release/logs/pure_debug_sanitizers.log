@@ -1,0 +1,852 @@
+-- The CXX compiler identification is GNU 11.4.0
+-- Detecting CXX compiler ABI info
+-- Detecting CXX compiler ABI info - done
+-- Check for working CXX compiler: /usr/bin/c++ - skipped
+-- Detecting CXX compile features
+-- Detecting CXX compile features - done
+-- moon_jtac_controller code version: b2448864569638f6a46d2c76be14e264580f2d2b
+-- Found GTest: /usr/lib/x86_64-linux-gnu/cmake/GTest/GTestConfig.cmake (found version "1.11.0")  
+-- Found Threads: TRUE  
+-- Configuring done
+-- Generating done
+-- Build files have been written to: /work/step14_debug
+[  1%] Building CXX object CMakeFiles/jtac_portable_admittance.dir/src/admittance/admittance_core.cpp.o
+[  3%] Building CXX object CMakeFiles/jtac_pure_types_compile_check.dir/test/pure_types_compile_check.cpp.o
+[  3%] Built target jtac_pure_types_compile_check
+[  5%] Building CXX object CMakeFiles/jtac_portable_admittance.dir/src/admittance/wrench_processor.cpp.o
+[  7%] Linking CXX static library libjtac_portable_admittance.a
+[  7%] Built target jtac_portable_admittance
+[  9%] Building CXX object CMakeFiles/jtac_portable_execution.dir/src/execution/stop_generator.cpp.o
+[ 11%] Building CXX object CMakeFiles/jtac_portable_execution.dir/src/execution/execution_state_machine.cpp.o
+[ 13%] Building CXX object CMakeFiles/jtac_portable_execution.dir/src/execution/command_history.cpp.o
+[ 15%] Building CXX object CMakeFiles/jtac_portable_execution.dir/src/execution/kinematics_contract.cpp.o
+[ 17%] Building CXX object CMakeFiles/jtac_portable_execution.dir/src/admittance/admittance_runtime.cpp.o
+[ 19%] Building CXX object CMakeFiles/jtac_portable_execution.dir/src/execution/brake_feasibility.cpp.o
+[ 21%] Linking CXX static library libjtac_portable_execution.a
+[ 21%] Built target jtac_portable_execution
+[ 23%] Building CXX object CMakeFiles/test_admittance_core.dir/test/test_admittance_core.cpp.o
+[ 25%] Building CXX object CMakeFiles/jtac_portable_trajectory.dir/src/trajectory/trajectory_validator.cpp.o
+[ 27%] Building CXX object CMakeFiles/jtac_portable_trajectory.dir/src/trajectory/trajectory_tolerances.cpp.o
+[ 29%] Building CXX object CMakeFiles/jtac_portable_trajectory.dir/src/trajectory/trajectory_sampler.cpp.o
+[ 31%] Building CXX object CMakeFiles/jtac_portable_trajectory.dir/src/trajectory/goal_management.cpp.o
+[ 33%] Building CXX object CMakeFiles/jtac_portable_trajectory.dir/src/types/configuration_record.cpp.o
+[ 35%] Building CXX object CMakeFiles/jtac_portable_trajectory.dir/src/core/goal_ledger.cpp.o
+[ 37%] Linking CXX executable test_admittance_core
+[ 39%] Building CXX object CMakeFiles/jtac_portable_trajectory.dir/src/core/parameter_snapshot.cpp.o
+[ 39%] Built target test_admittance_core
+[ 41%] Building CXX object CMakeFiles/test_admittance_equivalence.dir/test/test_admittance_equivalence.cpp.o
+[ 43%] Building CXX object CMakeFiles/jtac_portable_trajectory.dir/src/core/feedback_snapshot.cpp.o
+[ 45%] Building CXX object CMakeFiles/jtac_portable_trajectory.dir/src/types/jtac_configuration.cpp.o
+[ 47%] Building CXX object CMakeFiles/jtac_portable_trajectory.dir/src/types/cycle_clock.cpp.o
+[ 49%] Building CXX object CMakeFiles/jtac_portable_trajectory.dir/src/core/admittance_runtime_adapter.cpp.o
+[ 50%] Linking CXX static library libjtac_portable_trajectory.a
+[ 50%] Built target jtac_portable_trajectory
+[ 52%] Building CXX object CMakeFiles/test_admittance_runtime.dir/test/test_admittance_runtime.cpp.o
+[ 54%] Linking CXX executable test_admittance_equivalence
+[ 54%] Built target test_admittance_equivalence
+[ 56%] Building CXX object CMakeFiles/test_stop_generator.dir/test/test_stop_generator.cpp.o
+[ 58%] Linking CXX executable test_stop_generator
+[ 58%] Built target test_stop_generator
+[ 60%] Building CXX object CMakeFiles/test_execution_state_machine.dir/test/test_execution_state_machine.cpp.o
+[ 62%] Linking CXX executable test_execution_state_machine
+[ 62%] Built target test_execution_state_machine
+[ 64%] Building CXX object CMakeFiles/test_execution_common.dir/test/test_execution_common.cpp.o
+[ 66%] Linking CXX executable test_admittance_runtime
+[ 66%] Built target test_admittance_runtime
+[ 68%] Building CXX object CMakeFiles/test_trajectory_pure.dir/test/test_trajectory_pure.cpp.o
+[ 70%] Linking CXX executable test_execution_common
+[ 70%] Built target test_execution_common
+[ 72%] Building CXX object CMakeFiles/test_configuration_pure.dir/test/test_configuration_pure.cpp.o
+[ 74%] Linking CXX executable test_configuration_pure
+[ 74%] Built target test_configuration_pure
+[ 76%] Building CXX object CMakeFiles/test_goal_management_pure.dir/test/test_goal_management_pure.cpp.o
+[ 78%] Linking CXX executable test_trajectory_pure
+[ 78%] Built target test_trajectory_pure
+[ 80%] Building CXX object CMakeFiles/test_admittance_runtime_adapter.dir/test/test_admittance_runtime_adapter.cpp.o
+[ 82%] Linking CXX executable test_goal_management_pure
+[ 82%] Built target test_goal_management_pure
+[ 84%] Building CXX object CMakeFiles/jtac_portable_core.dir/src/core/jtac_core.cpp.o
+[ 86%] Linking CXX executable test_admittance_runtime_adapter
+[ 86%] Built target test_admittance_runtime_adapter
+[ 88%] Linking CXX static library libjtac_portable_core.a
+[ 88%] Built target jtac_portable_core
+[ 90%] Building CXX object CMakeFiles/pure_jtac_demo.dir/examples/pure_jtac_demo.cpp.o
+[ 92%] Building CXX object CMakeFiles/test_jtac_core_pure.dir/test/test_jtac_core_pure.cpp.o
+[ 94%] Linking CXX executable pure_jtac_demo
+[ 94%] Built target pure_jtac_demo
+[ 96%] Building CXX object CMakeFiles/measure_core_cycle.dir/test/measure_core_cycle.cpp.o
+[ 98%] Linking CXX executable measure_core_cycle
+[ 98%] Built target measure_core_cycle
+[100%] Linking CXX executable test_jtac_core_pure
+[100%] Built target test_jtac_core_pure
+Internal ctest changing into directory: /work/step14_debug
+Test project /work/step14_debug
+      Start  1: pure_jtac_demo
+ 1/12 Test  #1: pure_jtac_demo ...................***Failed    0.18 sec
+normal outcome=1 reason=0 sink_ok=1
+cancel outcome=2 reason=1 stop_cycles=8 cancel_velocity=0.14877 sink_ok=1
+fault outcome=3 reason=1 stop_failure=15 sink_ok=1
+pure JTAC demo passed
+==1088==LeakSanitizer has encountered a fatal error.
+==1088==HINT: For debugging, try setting environment variable LSAN_OPTIONS=verbosity=1:log_threads=1
+==1088==HINT: LeakSanitizer does not work under ptrace (strace, gdb, etc)
+
+      Start  2: admittance_core
+ 2/12 Test  #2: admittance_core ..................***Failed    3.48 sec
+[==========] Running 26 tests from 2 test suites.
+[----------] Global test environment set-up.
+[----------] 20 tests from AdmittanceCoreTest
+[ RUN      ] AdmittanceCoreTest.initializes_state_to_zero
+[       OK ] AdmittanceCoreTest.initializes_state_to_zero (0 ms)
+[ RUN      ] AdmittanceCoreTest.mass_matrix_transformation_consistency
+[       OK ] AdmittanceCoreTest.mass_matrix_transformation_consistency (0 ms)
+[ RUN      ] AdmittanceCoreTest.updates_admittance_position_from_relative_transform
+[       OK ] AdmittanceCoreTest.updates_admittance_position_from_relative_transform (0 ms)
+[ RUN      ] AdmittanceCoreTest.damping_uses_previous_cartesian_velocity
+[       OK ] AdmittanceCoreTest.damping_uses_previous_cartesian_velocity (0 ms)
+[ RUN      ] AdmittanceCoreTest.selected_axes_only_mask_external_force
+[       OK ] AdmittanceCoreTest.selected_axes_only_mask_external_force (0 ms)
+[ RUN      ] AdmittanceCoreTest.joint_damping_applied_every_cycle
+[       OK ] AdmittanceCoreTest.joint_damping_applied_every_cycle (0 ms)
+[ RUN      ] AdmittanceCoreTest.integrates_velocity_before_position
+[       OK ] AdmittanceCoreTest.integrates_velocity_before_position (0 ms)
+[ RUN      ] AdmittanceCoreTest.mass_inverse_is_applied_per_component
+[       OK ] AdmittanceCoreTest.mass_inverse_is_applied_per_component (0 ms)
+[ RUN      ] AdmittanceCoreTest.mass_affects_motion_in_rotated_frame
+[       OK ] AdmittanceCoreTest.mass_affects_motion_in_rotated_frame (0 ms)
+[ RUN      ] AdmittanceCoreTest.returns_failure_codes_without_ros
+[       OK ] AdmittanceCoreTest.returns_failure_codes_without_ros (0 ms)
+[ RUN      ] AdmittanceCoreTest.kinematics_failure_does_not_modify_existing_state
+[       OK ] AdmittanceCoreTest.kinematics_failure_does_not_modify_existing_state (0 ms)
+[ RUN      ] AdmittanceCoreTest.failure_does_not_write_next_or_output
+[       OK ] AdmittanceCoreTest.failure_does_not_write_next_or_output (0 ms)
+[ RUN      ] AdmittanceCoreTest.three_mapping_failures_leave_formal_state_untouched
+[       OK ] AdmittanceCoreTest.three_mapping_failures_leave_formal_state_untouched (0 ms)
+[ RUN      ] AdmittanceCoreTest.valid_measurement_filter_commits_even_if_core_fails
+[       OK ] AdmittanceCoreTest.valid_measurement_filter_commits_even_if_core_fails (0 ms)
+[ RUN      ] AdmittanceCoreTest.invalid_mapping_output_is_rejected_before_commit
+[       OK ] AdmittanceCoreTest.invalid_mapping_output_is_rejected_before_commit (1 ms)
+[ RUN      ] AdmittanceCoreTest.nonfinite_integration_returns_numerical_failure
+[       OK ] AdmittanceCoreTest.nonfinite_integration_returns_numerical_failure (0 ms)
+[ RUN      ] AdmittanceCoreTest.invalid_period_returns_invalid_input
+[       OK ] AdmittanceCoreTest.invalid_period_returns_invalid_input (0 ms)
+[ RUN      ] AdmittanceCoreTest.nonfinite_core_intermediate_returns_numerical_failure
+[       OK ] AdmittanceCoreTest.nonfinite_core_intermediate_returns_numerical_failure (0 ms)
+[ RUN      ] AdmittanceCoreTest.update_does_not_allocate
+[       OK ] AdmittanceCoreTest.update_does_not_allocate (26 ms)
+[ RUN      ] AdmittanceCoreTest.update_latency_stays_within_cycle_budget
+[ latency ] core update: mean=170.18 us, p99=342.402 us, max=4916.51 us, over_budget=58/20000 (budget 4000 us)
+[       OK ] AdmittanceCoreTest.update_latency_stays_within_cycle_budget (3436 ms)
+[----------] 20 tests from AdmittanceCoreTest (3472 ms total)
+
+[----------] 6 tests from WrenchProcessorTest
+[ RUN      ] WrenchProcessorTest.compensates_tool_gravity_force_only
+[       OK ] WrenchProcessorTest.compensates_tool_gravity_force_only (0 ms)
+[ RUN      ] WrenchProcessorTest.gravity_compensation_precedes_filtering_with_cog_torque
+[       OK ] WrenchProcessorTest.gravity_compensation_precedes_filtering_with_cog_torque (0 ms)
+[ RUN      ] WrenchProcessorTest.filter_recursion_over_multiple_cycles
+[       OK ] WrenchProcessorTest.filter_recursion_over_multiple_cycles (0 ms)
+[ RUN      ] WrenchProcessorTest.filter_memory_is_in_world_and_output_rotates_to_base
+[       OK ] WrenchProcessorTest.filter_memory_is_in_world_and_output_rotates_to_base (0 ms)
+[ RUN      ] WrenchProcessorTest.invalid_measurement_does_not_commit_filter_memory
+[       OK ] WrenchProcessorTest.invalid_measurement_does_not_commit_filter_memory (0 ms)
+[ RUN      ] WrenchProcessorTest.nonfinite_output_does_not_commit_filter_memory
+[       OK ] WrenchProcessorTest.nonfinite_output_does_not_commit_filter_memory (0 ms)
+[----------] 6 tests from WrenchProcessorTest (0 ms total)
+
+[----------] Global test environment tear-down
+[==========] 26 tests from 2 test suites ran. (3473 ms total)
+[  PASSED  ] 26 tests.
+==1090==LeakSanitizer has encountered a fatal error.
+==1090==HINT: For debugging, try setting environment variable LSAN_OPTIONS=verbosity=1:log_threads=1
+==1090==HINT: LeakSanitizer does not work under ptrace (strace, gdb, etc)
+
+      Start  3: admittance_equivalence
+ 3/12 Test  #3: admittance_equivalence ...........***Failed    1.23 sec
+[==========] Running 4 tests from 1 test suite.
+[----------] Global test environment set-up.
+[----------] 4 tests from AdmittanceEquivalenceTest
+[ RUN      ] AdmittanceEquivalenceTest.six_joint_multicycle_matches_baseline_2a4a5d9
+[       OK ] AdmittanceEquivalenceTest.six_joint_multicycle_matches_baseline_2a4a5d9 (571 ms)
+[ RUN      ] AdmittanceEquivalenceTest.seven_joint_multicycle_matches_baseline_2a4a5d9
+[       OK ] AdmittanceEquivalenceTest.seven_joint_multicycle_matches_baseline_2a4a5d9 (499 ms)
+[ RUN      ] AdmittanceEquivalenceTest.reset_matches_fresh_instance
+[       OK ] AdmittanceEquivalenceTest.reset_matches_fresh_instance (58 ms)
+[ RUN      ] AdmittanceEquivalenceTest.two_instances_do_not_share_state
+[       OK ] AdmittanceEquivalenceTest.two_instances_do_not_share_state (83 ms)
+[----------] 4 tests from AdmittanceEquivalenceTest (1213 ms total)
+
+[----------] Global test environment tear-down
+[==========] 4 tests from 1 test suite ran. (1214 ms total)
+[  PASSED  ] 4 tests.
+==1092==LeakSanitizer has encountered a fatal error.
+==1092==HINT: For debugging, try setting environment variable LSAN_OPTIONS=verbosity=1:log_threads=1
+==1092==HINT: LeakSanitizer does not work under ptrace (strace, gdb, etc)
+
+      Start  4: admittance_runtime
+ 4/12 Test  #4: admittance_runtime ...............***Failed    1.56 sec
+[==========] Running 12 tests from 1 test suite.
+[----------] Global test environment set-up.
+[----------] 12 tests from AdmittanceRuntimeTest
+[ RUN      ] AdmittanceRuntimeTest.six_joint_multicycle_matches_component_pipeline
+[       OK ] AdmittanceRuntimeTest.six_joint_multicycle_matches_component_pipeline (707 ms)
+[ RUN      ] AdmittanceRuntimeTest.seven_joint_multicycle_matches_component_pipeline
+[       OK ] AdmittanceRuntimeTest.seven_joint_multicycle_matches_component_pipeline (724 ms)
+[ RUN      ] AdmittanceRuntimeTest.transform_failure_does_not_advance_filter_or_integration
+[       OK ] AdmittanceRuntimeTest.transform_failure_does_not_advance_filter_or_integration (0 ms)
+[ RUN      ] AdmittanceRuntimeTest.core_failure_keeps_filter_but_not_integration
+[       OK ] AdmittanceRuntimeTest.core_failure_keeps_filter_but_not_integration (0 ms)
+[ RUN      ] AdmittanceRuntimeTest.command_rejection_discards_integration_candidate
+[       OK ] AdmittanceRuntimeTest.command_rejection_discards_integration_candidate (1 ms)
+[ RUN      ] AdmittanceRuntimeTest.candidate_lifecycle_rejects_stale_duplicate_version_and_reset
+[       OK ] AdmittanceRuntimeTest.candidate_lifecycle_rejects_stale_duplicate_version_and_reset (2 ms)
+[ RUN      ] AdmittanceRuntimeTest.limit_resolution_priority_enable_and_scalar_fallback
+[       OK ] AdmittanceRuntimeTest.limit_resolution_priority_enable_and_scalar_fallback (0 ms)
+[ RUN      ] AdmittanceRuntimeTest.correction_limit_rule_rejects_zero_and_keeps_old_snapshot
+[       OK ] AdmittanceRuntimeTest.correction_limit_rule_rejects_zero_and_keeps_old_snapshot (0 ms)
+[ RUN      ] AdmittanceRuntimeTest.reset_for_hold_zeroes_only_runtime_state
+[       OK ] AdmittanceRuntimeTest.reset_for_hold_zeroes_only_runtime_state (24 ms)
+[ RUN      ] AdmittanceRuntimeTest.instances_do_not_share_state
+[       OK ] AdmittanceRuntimeTest.instances_do_not_share_state (84 ms)
+[ RUN      ] AdmittanceRuntimeTest.kinematics_contract_failures_do_not_allocate
+[       OK ] AdmittanceRuntimeTest.kinematics_contract_failures_do_not_allocate (0 ms)
+[ RUN      ] AdmittanceRuntimeTest.prepare_failures_do_not_allocate
+[       OK ] AdmittanceRuntimeTest.prepare_failures_do_not_allocate (1 ms)
+[----------] 12 tests from AdmittanceRuntimeTest (1547 ms total)
+
+[----------] Global test environment tear-down
+[==========] 12 tests from 1 test suite ran. (1547 ms total)
+[  PASSED  ] 12 tests.
+==1094==LeakSanitizer has encountered a fatal error.
+==1094==HINT: For debugging, try setting environment variable LSAN_OPTIONS=verbosity=1:log_threads=1
+==1094==HINT: LeakSanitizer does not work under ptrace (strace, gdb, etc)
+
+      Start  5: stop_generator
+ 5/12 Test  #5: stop_generator ...................***Failed    0.01 sec
+Running main() from ./googletest/src/gtest_main.cc
+[==========] Running 14 tests from 1 test suite.
+[----------] Global test environment set-up.
+[----------] 14 tests from StopGeneratorTest
+[ RUN      ] StopGeneratorTest.zero_velocity_is_immediately_complete
+[       OK ] StopGeneratorTest.zero_velocity_is_immediately_complete (0 ms)
+[ RUN      ] StopGeneratorTest.candidate_computation_does_not_advance_formal_state
+[       OK ] StopGeneratorTest.candidate_computation_does_not_advance_formal_state (0 ms)
+[ RUN      ] StopGeneratorTest.constant_deceleration_reaches_zero_without_reversal
+[       OK ] StopGeneratorTest.constant_deceleration_reaches_zero_without_reversal (0 ms)
+[ RUN      ] StopGeneratorTest.position_margin_extends_predicted_braking_distance
+[       OK ] StopGeneratorTest.position_margin_extends_predicted_braking_distance (0 ms)
+[ RUN      ] StopGeneratorTest.negative_velocity_stops_in_negative_direction
+[       OK ] StopGeneratorTest.negative_velocity_stops_in_negative_direction (0 ms)
+[ RUN      ] StopGeneratorTest.multi_joint_completes_after_slowest_joint
+[       OK ] StopGeneratorTest.multi_joint_completes_after_slowest_joint (0 ms)
+[ RUN      ] StopGeneratorTest.effective_deceleration_respects_acceleration_and_step_limits
+[       OK ] StopGeneratorTest.effective_deceleration_respects_acceleration_and_step_limits (0 ms)
+[ RUN      ] StopGeneratorTest.discrete_stop_handles_both_directions_zero_and_periods
+[       OK ] StopGeneratorTest.discrete_stop_handles_both_directions_zero_and_periods (0 ms)
+[ RUN      ] StopGeneratorTest.invalid_inputs_are_rejected_without_starting
+[       OK ] StopGeneratorTest.invalid_inputs_are_rejected_without_starting (0 ms)
+[ RUN      ] StopGeneratorTest.invalid_period_does_not_advance_profile
+[       OK ] StopGeneratorTest.invalid_period_does_not_advance_profile (0 ms)
+[ RUN      ] StopGeneratorTest.different_decelerations_change_stop_distance
+[       OK ] StopGeneratorTest.different_decelerations_change_stop_distance (0 ms)
+[ RUN      ] StopGeneratorTest.last_step_clamps_to_zero_without_overshoot
+[       OK ] StopGeneratorTest.last_step_clamps_to_zero_without_overshoot (0 ms)
+[ RUN      ] StopGeneratorTest.step_boundary_infeasible_does_not_advance_formal_state
+[       OK ] StopGeneratorTest.step_boundary_infeasible_does_not_advance_formal_state (0 ms)
+[ RUN      ] StopGeneratorTest.start_and_step_do_not_allocate
+[       OK ] StopGeneratorTest.start_and_step_do_not_allocate (0 ms)
+[----------] 14 tests from StopGeneratorTest (0 ms total)
+
+[----------] Global test environment tear-down
+[==========] 14 tests from 1 test suite ran. (0 ms total)
+[  PASSED  ] 14 tests.
+==1096==LeakSanitizer has encountered a fatal error.
+==1096==HINT: For debugging, try setting environment variable LSAN_OPTIONS=verbosity=1:log_threads=1
+==1096==HINT: LeakSanitizer does not work under ptrace (strace, gdb, etc)
+
+      Start  6: execution_state_machine
+ 6/12 Test  #6: execution_state_machine ..........***Failed    0.01 sec
+Running main() from ./googletest/src/gtest_main.cc
+[==========] Running 9 tests from 1 test suite.
+[----------] Global test environment set-up.
+[----------] 9 tests from ExecutionStateMachineTest
+[ RUN      ] ExecutionStateMachineTest.baseline_moves_to_hold_only_when_ready
+[       OK ] ExecutionStateMachineTest.baseline_moves_to_hold_only_when_ready (0 ms)
+[ RUN      ] ExecutionStateMachineTest.start_from_hold_requires_sync_and_no_blocking_fault
+[       OK ] ExecutionStateMachineTest.start_from_hold_requires_sync_and_no_blocking_fault (0 ms)
+[ RUN      ] ExecutionStateMachineTest.duplicate_stop_does_not_reset_profile_or_phase
+[       OK ] ExecutionStateMachineTest.duplicate_stop_does_not_reset_profile_or_phase (0 ms)
+[ RUN      ] ExecutionStateMachineTest.start_and_recover_while_stopping_are_rejected
+[       OK ] ExecutionStateMachineTest.start_and_recover_while_stopping_are_rejected (0 ms)
+[ RUN      ] ExecutionStateMachineTest.stop_failure_escalates_from_running_and_stopping
+[       OK ] ExecutionStateMachineTest.stop_failure_escalates_from_running_and_stopping (0 ms)
+[ RUN      ] ExecutionStateMachineTest.confirmed_stop_enters_hold_and_does_not_auto_start
+[       OK ] ExecutionStateMachineTest.confirmed_stop_enters_hold_and_does_not_auto_start (0 ms)
+[ RUN      ] ExecutionStateMachineTest.recovery_from_fault_requires_explicit_ready_conditions
+[       OK ] ExecutionStateMachineTest.recovery_from_fault_requires_explicit_ready_conditions (0 ms)
+[ RUN      ] ExecutionStateMachineTest.stop_without_capability_goes_to_fault
+[       OK ] ExecutionStateMachineTest.stop_without_capability_goes_to_fault (0 ms)
+[ RUN      ] ExecutionStateMachineTest.lifecycle_reset_returns_to_uninitialized
+[       OK ] ExecutionStateMachineTest.lifecycle_reset_returns_to_uninitialized (0 ms)
+[----------] 9 tests from ExecutionStateMachineTest (0 ms total)
+
+[----------] Global test environment tear-down
+[==========] 9 tests from 1 test suite ran. (0 ms total)
+[  PASSED  ] 9 tests.
+==1098==LeakSanitizer has encountered a fatal error.
+==1098==HINT: For debugging, try setting environment variable LSAN_OPTIONS=verbosity=1:log_threads=1
+==1098==HINT: LeakSanitizer does not work under ptrace (strace, gdb, etc)
+
+      Start  7: execution_common
+ 7/12 Test  #7: execution_common .................***Failed    0.01 sec
+[==========] Running 15 tests from 3 test suites.
+[----------] Global test environment set-up.
+[----------] 5 tests from CommandHistoryTest
+[ RUN      ] CommandHistoryTest.candidate_uses_explicit_formal_history
+[       OK ] CommandHistoryTest.candidate_uses_explicit_formal_history (0 ms)
+[ RUN      ] CommandHistoryTest.continuous_joint_position_is_unwrapped_before_write
+[       OK ] CommandHistoryTest.continuous_joint_position_is_unwrapped_before_write (0 ms)
+[ RUN      ] CommandHistoryTest.invalid_formal_history_keeps_candidate_invalid
+[       OK ] CommandHistoryTest.invalid_formal_history_keeps_candidate_invalid (0 ms)
+[ RUN      ] CommandHistoryTest.empty_and_mismatched_views_leave_candidate_invalid
+[       OK ] CommandHistoryTest.empty_and_mismatched_views_leave_candidate_invalid (0 ms)
+[ RUN      ] CommandHistoryTest.unavailable_position_does_not_generate_candidate_or_unwrap
+[       OK ] CommandHistoryTest.unavailable_position_does_not_generate_candidate_or_unwrap (0 ms)
+[----------] 5 tests from CommandHistoryTest (0 ms total)
+
+[----------] 7 tests from FinalCommandCheckTest
+[ RUN      ] FinalCommandCheckTest.rejects_position_above_runtime_bound
+[       OK ] FinalCommandCheckTest.rejects_position_above_runtime_bound (0 ms)
+[ RUN      ] FinalCommandCheckTest.rejects_velocity_derived_from_history
+[       OK ] FinalCommandCheckTest.rejects_velocity_derived_from_history (0 ms)
+[ RUN      ] FinalCommandCheckTest.requires_valid_baseline
+[       OK ] FinalCommandCheckTest.requires_valid_baseline (0 ms)
+[ RUN      ] FinalCommandCheckTest.empty_and_mismatched_views_are_rejected
+[       OK ] FinalCommandCheckTest.empty_and_mismatched_views_are_rejected (0 ms)
+[ RUN      ] FinalCommandCheckTest.rejected_candidate_does_not_modify_formal_history
+[       OK ] FinalCommandCheckTest.rejected_candidate_does_not_modify_formal_history (0 ms)
+[ RUN      ] FinalCommandCheckTest.unavailable_fields_are_rejected_without_reading_buffers
+[       OK ] FinalCommandCheckTest.unavailable_fields_are_rejected_without_reading_buffers (0 ms)
+[ RUN      ] FinalCommandCheckTest.unavailable_last_commanded_is_not_read
+[       OK ] FinalCommandCheckTest.unavailable_last_commanded_is_not_read (0 ms)
+[----------] 7 tests from FinalCommandCheckTest (0 ms total)
+
+[----------] 3 tests from BrakeFeasibilityTest
+[ RUN      ] BrakeFeasibilityTest.accepts_stop_inside_position_range
+[       OK ] BrakeFeasibilityTest.accepts_stop_inside_position_range (0 ms)
+[ RUN      ] BrakeFeasibilityTest.rejects_stop_that_crosses_position_bound
+[       OK ] BrakeFeasibilityTest.rejects_stop_that_crosses_position_bound (0 ms)
+[ RUN      ] BrakeFeasibilityTest.rejects_non_positive_period
+[       OK ] BrakeFeasibilityTest.rejects_non_positive_period (0 ms)
+[----------] 3 tests from BrakeFeasibilityTest (0 ms total)
+
+[----------] Global test environment tear-down
+[==========] 15 tests from 3 test suites ran. (1 ms total)
+[  PASSED  ] 15 tests.
+==1100==LeakSanitizer has encountered a fatal error.
+==1100==HINT: For debugging, try setting environment variable LSAN_OPTIONS=verbosity=1:log_threads=1
+==1100==HINT: LeakSanitizer does not work under ptrace (strace, gdb, etc)
+
+      Start  8: trajectory_pure
+ 8/12 Test  #8: trajectory_pure ..................***Failed    0.32 sec
+Running main() from ./googletest/src/gtest_main.cc
+[==========] Running 47 tests from 11 test suites.
+[----------] Global test environment set-up.
+[----------] 2 tests from PerformanceTest
+[ RUN      ] PerformanceTest.large_goal_validation_time_is_measured
+[perf] validate_5000_points_s=0.0668946
+[       OK ] PerformanceTest.large_goal_validation_time_is_measured (82 ms)
+[ RUN      ] PerformanceTest.sampling_cost_per_cycle_is_measured
+[perf] sample_avg_us=0.405144 sample_max_us=3886.33
+[       OK ] PerformanceTest.sampling_cost_per_cycle_is_measured (109 ms)
+[----------] 2 tests from PerformanceTest (191 ms total)
+
+[----------] 16 tests from TrajectoryValidatorTest
+[ RUN      ] TrajectoryValidatorTest.reorders_joints_and_prepares_immutable_trajectory
+[       OK ] TrajectoryValidatorTest.reorders_joints_and_prepares_immutable_trajectory (0 ms)
+[ RUN      ] TrajectoryValidatorTest.rejects_missing_duplicate_and_unknown_joints
+[       OK ] TrajectoryValidatorTest.rejects_missing_duplicate_and_unknown_joints (0 ms)
+[ RUN      ] TrajectoryValidatorTest.rejects_time_order_and_limit_violations
+[       OK ] TrajectoryValidatorTest.rejects_time_order_and_limit_violations (0 ms)
+[ RUN      ] TrajectoryValidatorTest.rejects_unbounded_point_count_and_duration
+[       OK ] TrajectoryValidatorTest.rejects_unbounded_point_count_and_duration (0 ms)
+[ RUN      ] TrajectoryValidatorTest.rejects_effort_and_inconsistent_derivative_fields
+[       OK ] TrajectoryValidatorTest.rejects_effort_and_inconsistent_derivative_fields (0 ms)
+[ RUN      ] TrajectoryValidatorTest.locates_non_finite_values_and_bad_timestamps
+[       OK ] TrajectoryValidatorTest.locates_non_finite_values_and_bad_timestamps (0 ms)
+[ RUN      ] TrajectoryValidatorTest.rejects_cubic_interior_position_excursion
+[       OK ] TrajectoryValidatorTest.rejects_cubic_interior_position_excursion (0 ms)
+[ RUN      ] TrajectoryValidatorTest.checks_cubic_interior_velocity_extreme
+[       OK ] TrajectoryValidatorTest.checks_cubic_interior_velocity_extreme (0 ms)
+[ RUN      ] TrajectoryValidatorTest.validates_tolerances_and_goal_time
+[       OK ] TrajectoryValidatorTest.validates_tolerances_and_goal_time (0 ms)
+[ RUN      ] TrajectoryValidatorTest.builds_quintic_segments_and_reconstructs_endpoints
+[       OK ] TrajectoryValidatorTest.builds_quintic_segments_and_reconstructs_endpoints (0 ms)
+[ RUN      ] TrajectoryValidatorTest.rejects_nonzero_terminal_velocity
+[       OK ] TrajectoryValidatorTest.rejects_nonzero_terminal_velocity (0 ms)
+[ RUN      ] TrajectoryValidatorTest.single_point_is_hold_and_rejects_nonzero_derivatives
+[       OK ] TrajectoryValidatorTest.single_point_is_hold_and_rejects_nonzero_derivatives (0 ms)
+[ RUN      ] TrajectoryValidatorTest.delayed_first_point_requires_start_snapshot
+[       OK ] TrajectoryValidatorTest.delayed_first_point_requires_start_snapshot (0 ms)
+[ RUN      ] TrajectoryValidatorTest.builds_explicit_transition_to_delayed_first_point
+[       OK ] TrajectoryValidatorTest.builds_explicit_transition_to_delayed_first_point (0 ms)
+[ RUN      ] TrajectoryValidatorTest.rejects_first_point_discontinuous_with_start
+[       OK ] TrajectoryValidatorTest.rejects_first_point_discontinuous_with_start (0 ms)
+[ RUN      ] TrajectoryValidatorTest.preserves_unwrapped_continuous_motion
+[       OK ] TrajectoryValidatorTest.preserves_unwrapped_continuous_motion (0 ms)
+[----------] 16 tests from TrajectoryValidatorTest (3 ms total)
+
+[----------] 3 tests from TrajectorySamplerTest
+[ RUN      ] TrajectorySamplerTest.samples_start_middle_and_end
+[       OK ] TrajectorySamplerTest.samples_start_middle_and_end (0 ms)
+[ RUN      ] TrajectorySamplerTest.sample_into_matches_precomputed_segment_and_reuses_buffers
+[       OK ] TrajectorySamplerTest.sample_into_matches_precomputed_segment_and_reuses_buffers (0 ms)
+[ RUN      ] TrajectorySamplerTest.cubic_endpoint_acceleration_comes_from_polynomial
+[       OK ] TrajectorySamplerTest.cubic_endpoint_acceleration_comes_from_polynomial (0 ms)
+[----------] 3 tests from TrajectorySamplerTest (0 ms total)
+
+[----------] 4 tests from TrajectoryTolerancesTest
+[ RUN      ] TrajectoryTolerancesTest.resolves_action_joint_and_global_defaults_per_component
+[       OK ] TrajectoryTolerancesTest.resolves_action_joint_and_global_defaults_per_component (0 ms)
+[ RUN      ] TrajectoryTolerancesTest.rejects_illegal_or_unsupported_action_tolerances
+[       OK ] TrajectoryTolerancesTest.rejects_illegal_or_unsupported_action_tolerances (0 ms)
+[ RUN      ] TrajectoryTolerancesTest.check_boundaries_statuses_and_worst_violation
+[       OK ] TrajectoryTolerancesTest.check_boundaries_statuses_and_worst_violation (0 ms)
+[ RUN      ] TrajectoryTolerancesTest.wraps_only_continuous_joint_errors
+[       OK ] TrajectoryTolerancesTest.wraps_only_continuous_joint_errors (0 ms)
+[----------] 4 tests from TrajectoryTolerancesTest (0 ms total)
+
+[----------] 5 tests from FeedbackSnapshotTest
+[ RUN      ] FeedbackSnapshotTest.phase_names_mark_stopping_and_fault
+[       OK ] FeedbackSnapshotTest.phase_names_mark_stopping_and_fault (0 ms)
+[ RUN      ] FeedbackSnapshotTest.status_json_separates_reference_actual_and_command
+[       OK ] FeedbackSnapshotTest.status_json_separates_reference_actual_and_command (0 ms)
+[ RUN      ] FeedbackSnapshotTest.unavailable_velocity_and_offset_are_null_not_zero
+[       OK ] FeedbackSnapshotTest.unavailable_velocity_and_offset_are_null_not_zero (0 ms)
+[ RUN      ] FeedbackSnapshotTest.contract_separates_candidate_command_commit_and_identity
+[       OK ] FeedbackSnapshotTest.contract_separates_candidate_command_commit_and_identity (0 ms)
+[ RUN      ] FeedbackSnapshotTest.event_buffer_preserves_events_in_order
+[       OK ] FeedbackSnapshotTest.event_buffer_preserves_events_in_order (0 ms)
+[----------] 5 tests from FeedbackSnapshotTest (0 ms total)
+
+[----------] 4 tests from ParameterSnapshotTest
+[ RUN      ] ParameterSnapshotTest.classifies_parameters_by_effect
+[       OK ] ParameterSnapshotTest.classifies_parameters_by_effect (0 ms)
+[ RUN      ] ParameterSnapshotTest.update_policy_separates_applied_deferred_rejected
+[       OK ] ParameterSnapshotTest.update_policy_separates_applied_deferred_rejected (0 ms)
+[ RUN      ] ParameterSnapshotTest.all_three_versions_must_match
+[       OK ] ParameterSnapshotTest.all_three_versions_must_match (0 ms)
+[ RUN      ] ParameterSnapshotTest.status_json_is_latched_and_well_formed
+[       OK ] ParameterSnapshotTest.status_json_is_latched_and_well_formed (0 ms)
+[----------] 4 tests from ParameterSnapshotTest (0 ms total)
+
+[----------] 1 test from GoalContextTest
+[ RUN      ] GoalContextTest.phases_follow_explicit_transitions
+[       OK ] GoalContextTest.phases_follow_explicit_transitions (0 ms)
+[----------] 1 test from GoalContextTest (0 ms total)
+
+[----------] 6 tests from GoalLedgerTest
+[ RUN      ] GoalLedgerTest.finished_result_does_not_block_next_goal
+[       OK ] GoalLedgerTest.finished_result_does_not_block_next_goal (0 ms)
+[ RUN      ] GoalLedgerTest.stop_failure_preserves_task_reason_and_finishes_once
+[       OK ] GoalLedgerTest.stop_failure_preserves_task_reason_and_finishes_once (0 ms)
+[ RUN      ] GoalLedgerTest.finished_result_does_not_block_new_goal_or_overwrite
+[       OK ] GoalLedgerTest.finished_result_does_not_block_new_goal_or_overwrite (0 ms)
+[ RUN      ] GoalLedgerTest.exactly_one_consumer_can_take_ready_result
+[       OK ] GoalLedgerTest.exactly_one_consumer_can_take_ready_result (1 ms)
+[ RUN      ] GoalLedgerTest.stale_uuid_does_not_match_active_goal
+[       OK ] GoalLedgerTest.stale_uuid_does_not_match_active_goal (0 ms)
+[ RUN      ] GoalLedgerTest.release_waits_for_realtime_access_to_finish
+[       OK ] GoalLedgerTest.release_waits_for_realtime_access_to_finish (58 ms)
+[----------] 6 tests from GoalLedgerTest (60 ms total)
+
+[----------] 3 tests from TripleBufferTest
+[ RUN      ] TripleBufferTest.repeated_read_returns_latest_without_new_data
+[       OK ] TripleBufferTest.repeated_read_returns_latest_without_new_data (0 ms)
+[ RUN      ] TripleBufferTest.slow_consumer_never_observes_torn_snapshot
+[       OK ] TripleBufferTest.slow_consumer_never_observes_torn_snapshot (1 ms)
+[ RUN      ] TripleBufferTest.concurrent_reads_never_regress_and_final_frame_is_delivered
+[       OK ] TripleBufferTest.concurrent_reads_never_regress_and_final_frame_is_delivered (53 ms)
+[----------] 3 tests from TripleBufferTest (55 ms total)
+
+[----------] 1 test from BrakeFeasibilityTest
+[ RUN      ] BrakeFeasibilityTest.position_inside_bounds_but_cannot_stop
+[       OK ] BrakeFeasibilityTest.position_inside_bounds_but_cannot_stop (0 ms)
+[----------] 1 test from BrakeFeasibilityTest (0 ms total)
+
+[----------] 2 tests from ConfigurationRecordTest
+[ RUN      ] ConfigurationRecordTest.digest_is_order_independent_and_value_sensitive
+[       OK ] ConfigurationRecordTest.digest_is_order_independent_and_value_sensitive (0 ms)
+[ RUN      ] ConfigurationRecordTest.session_ids_are_unique_and_identity_json_is_stable
+[       OK ] ConfigurationRecordTest.session_ids_are_unique_and_identity_json_is_stable (0 ms)
+[----------] 2 tests from ConfigurationRecordTest (0 ms total)
+
+[----------] Global test environment tear-down
+[==========] 47 tests from 11 test suites ran. (311 ms total)
+[  PASSED  ] 47 tests.
+==1102==LeakSanitizer has encountered a fatal error.
+==1102==HINT: For debugging, try setting environment variable LSAN_OPTIONS=verbosity=1:log_threads=1
+==1102==HINT: LeakSanitizer does not work under ptrace (strace, gdb, etc)
+
+      Start  9: configuration_pure
+ 9/12 Test  #9: configuration_pure ...............***Failed    0.01 sec
+Running main() from ./googletest/src/gtest_main.cc
+[==========] Running 14 tests from 2 test suites.
+[----------] Global test environment set-up.
+[----------] 12 tests from JtacConfigurationTest
+[ RUN      ] JtacConfigurationTest.valid_defaults_resolve_fallbacks_and_versions
+[       OK ] JtacConfigurationTest.valid_defaults_resolve_fallbacks_and_versions (0 ms)
+[ RUN      ] JtacConfigurationTest.stop_arrays_resolve_fallback_and_position_bounds
+[       OK ] JtacConfigurationTest.stop_arrays_resolve_fallback_and_position_bounds (0 ms)
+[ RUN      ] JtacConfigurationTest.admittance_parameters_use_required_formulas
+[       OK ] JtacConfigurationTest.admittance_parameters_use_required_formulas (0 ms)
+[ RUN      ] JtacConfigurationTest.invalid_configuration_reports_stage_and_field
+[       OK ] JtacConfigurationTest.invalid_configuration_reports_stage_and_field (0 ms)
+[ RUN      ] JtacConfigurationTest.six_and_seven_joint_fixtures_resolve_all_arrays
+[       OK ] JtacConfigurationTest.six_and_seven_joint_fixtures_resolve_all_arrays (0 ms)
+[ RUN      ] JtacConfigurationTest.capacity_limit_accepts_sixteen_and_rejects_seventeen
+[       OK ] JtacConfigurationTest.capacity_limit_accepts_sixteen_and_rejects_seventeen (0 ms)
+[ RUN      ] JtacConfigurationTest.direct_validation_rejects_modified_configuration
+[       OK ] JtacConfigurationTest.direct_validation_rejects_modified_configuration (0 ms)
+[ RUN      ] JtacConfigurationTest.admittance_source_selects_validation_scope
+[       OK ] JtacConfigurationTest.admittance_source_selects_validation_scope (0 ms)
+[ RUN      ] JtacConfigurationTest.correction_limit_arrays_use_strict_positive_rule
+[       OK ] JtacConfigurationTest.correction_limit_arrays_use_strict_positive_rule (0 ms)
+[ RUN      ] JtacConfigurationTest.negative_damping_ratio_is_rejected_everywhere
+[       OK ] JtacConfigurationTest.negative_damping_ratio_is_rejected_everywhere (0 ms)
+[ RUN      ] JtacConfigurationTest.old_style_resolution_matches_pure_config_per_field
+[       OK ] JtacConfigurationTest.old_style_resolution_matches_pure_config_per_field (0 ms)
+[ RUN      ] JtacConfigurationTest.failed_build_does_not_leave_partial_configuration
+[       OK ] JtacConfigurationTest.failed_build_does_not_leave_partial_configuration (0 ms)
+[----------] 12 tests from JtacConfigurationTest (4 ms total)
+
+[----------] 2 tests from CycleClockTest
+[ RUN      ] CycleClockTest.validates_period_and_detects_rollback_and_duplicate
+[       OK ] CycleClockTest.validates_period_and_detects_rollback_and_duplicate (0 ms)
+[ RUN      ] CycleClockTest.freshness_boundaries_and_monotonic_age
+[       OK ] CycleClockTest.freshness_boundaries_and_monotonic_age (0 ms)
+[----------] 2 tests from CycleClockTest (0 ms total)
+
+[----------] Global test environment tear-down
+[==========] 14 tests from 2 test suites ran. (4 ms total)
+[  PASSED  ] 14 tests.
+==1111==LeakSanitizer has encountered a fatal error.
+==1111==HINT: For debugging, try setting environment variable LSAN_OPTIONS=verbosity=1:log_threads=1
+==1111==HINT: LeakSanitizer does not work under ptrace (strace, gdb, etc)
+
+      Start 10: goal_management_pure
+10/12 Test #10: goal_management_pure .............***Failed    0.08 sec
+[==========] Running 15 tests from 3 test suites.
+[----------] Global test environment set-up.
+[----------] 1 test from GoalAdmissionTest
+[ RUN      ] GoalAdmissionTest.rejects_before_touching_the_ledger
+[       OK ] GoalAdmissionTest.rejects_before_touching_the_ledger (0 ms)
+[----------] 1 test from GoalAdmissionTest (0 ms total)
+
+[----------] 3 tests from GoalPreparationTest
+[ RUN      ] GoalPreparationTest.builds_immutable_trajectory_and_tolerances
+[       OK ] GoalPreparationTest.builds_immutable_trajectory_and_tolerances (0 ms)
+[ RUN      ] GoalPreparationTest.rejects_timestamp_and_start_snapshot_errors
+[       OK ] GoalPreparationTest.rejects_timestamp_and_start_snapshot_errors (0 ms)
+[ RUN      ] GoalPreparationTest.classifies_joint_and_tolerance_errors
+[       OK ] GoalPreparationTest.classifies_joint_and_tolerance_errors (0 ms)
+[----------] 3 tests from GoalPreparationTest (0 ms total)
+
+[----------] 11 tests from GoalLedgerManagementTest
+[ RUN      ] GoalLedgerManagementTest.publish_pending_happens_once
+[       OK ] GoalLedgerManagementTest.publish_pending_happens_once (0 ms)
+[ RUN      ] GoalLedgerManagementTest.cancel_matches_only_current_identity
+[       OK ] GoalLedgerManagementTest.cancel_matches_only_current_identity (0 ms)
+[ RUN      ] GoalLedgerManagementTest.acknowledge_requires_taken_result_and_is_idempotent
+[       OK ] GoalLedgerManagementTest.acknowledge_requires_taken_result_and_is_idempotent (0 ms)
+[ RUN      ] GoalLedgerManagementTest.result_delivery_does_not_hold_motion_output
+[       OK ] GoalLedgerManagementTest.result_delivery_does_not_hold_motion_output (0 ms)
+[ RUN      ] GoalLedgerManagementTest.full_result_slots_reject_next_admission
+[       OK ] GoalLedgerManagementTest.full_result_slots_reject_next_admission (0 ms)
+[ RUN      ] GoalLedgerManagementTest.realtime_access_blocks_release_but_not_result_take
+[       OK ] GoalLedgerManagementTest.realtime_access_blocks_release_but_not_result_take (59 ms)
+[ RUN      ] GoalLedgerManagementTest.stale_acknowledge_does_not_release_reused_slot
+[       OK ] GoalLedgerManagementTest.stale_acknowledge_does_not_release_reused_slot (0 ms)
+[ RUN      ] GoalLedgerManagementTest.retake_invalidates_previous_delivery_receipt
+[       OK ] GoalLedgerManagementTest.retake_invalidates_previous_delivery_receipt (0 ms)
+[ RUN      ] GoalLedgerManagementTest.reset_does_not_regenerate_confusable_receipts
+[       OK ] GoalLedgerManagementTest.reset_does_not_regenerate_confusable_receipts (0 ms)
+[ RUN      ] GoalLedgerManagementTest.only_one_consumer_takes_result_with_receipt
+[       OK ] GoalLedgerManagementTest.only_one_consumer_takes_result_with_receipt (0 ms)
+[ RUN      ] GoalLedgerManagementTest.cancel_reservation_requires_matching_identity
+[       OK ] GoalLedgerManagementTest.cancel_reservation_requires_matching_identity (0 ms)
+[----------] 11 tests from GoalLedgerManagementTest (61 ms total)
+
+[----------] Global test environment tear-down
+[==========] 15 tests from 3 test suites ran. (62 ms total)
+[  PASSED  ] 15 tests.
+==1113==LeakSanitizer has encountered a fatal error.
+==1113==HINT: For debugging, try setting environment variable LSAN_OPTIONS=verbosity=1:log_threads=1
+==1113==HINT: LeakSanitizer does not work under ptrace (strace, gdb, etc)
+
+      Start 11: jtac_core_pure
+11/12 Test #11: jtac_core_pure ...................***Failed    0.50 sec
+[==========] Running 82 tests from 16 test suites.
+[----------] Global test environment set-up.
+[----------] 2 tests from JtacCoreLifecycleTest
+[ RUN      ] JtacCoreLifecycleTest.configure_activate_hold_deactivate_cleanup
+[       OK ] JtacCoreLifecycleTest.configure_activate_hold_deactivate_cleanup (1 ms)
+[ RUN      ] JtacCoreLifecycleTest.failures_do_not_leave_half_valid_state
+[       OK ] JtacCoreLifecycleTest.failures_do_not_leave_half_valid_state (0 ms)
+[----------] 2 tests from JtacCoreLifecycleTest (1 ms total)
+
+[----------] 6 tests from JtacCoreInputTest
+[ RUN      ] JtacCoreInputTest.hardware_velocity_prefers_over_difference
+[       OK ] JtacCoreInputTest.hardware_velocity_prefers_over_difference (0 ms)
+[ RUN      ] JtacCoreInputTest.difference_requires_previous_sample
+[       OK ] JtacCoreInputTest.difference_requires_previous_sample (0 ms)
+[ RUN      ] JtacCoreInputTest.takeover_snapshot_and_hold_baseline
+[       OK ] JtacCoreInputTest.takeover_snapshot_and_hold_baseline (0 ms)
+[ RUN      ] JtacCoreInputTest.start_snapshot_checks_versions_and_motion
+[       OK ] JtacCoreInputTest.start_snapshot_checks_versions_and_motion (0 ms)
+[ RUN      ] JtacCoreInputTest.ft_freshness_requires_hardware_evidence
+[       OK ] JtacCoreInputTest.ft_freshness_requires_hardware_evidence (0 ms)
+[ RUN      ] JtacCoreInputTest.ft_freshness_checks_actual_values_not_only_host_flag
+[       OK ] JtacCoreInputTest.ft_freshness_checks_actual_values_not_only_host_flag (0 ms)
+[----------] 6 tests from JtacCoreInputTest (2 ms total)
+
+[----------] 14 tests from JtacCoreStopTest
+[ RUN      ] JtacCoreStopTest.parameter_update_is_atomic_on_failure
+[       OK ] JtacCoreStopTest.parameter_update_is_atomic_on_failure (0 ms)
+[ RUN      ] JtacCoreStopTest.capability_requires_written_history_and_generator
+[       OK ] JtacCoreStopTest.capability_requires_written_history_and_generator (0 ms)
+[ RUN      ] JtacCoreStopTest.start_stop_freezes_first_task_reason
+[       OK ] JtacCoreStopTest.start_stop_freezes_first_task_reason (0 ms)
+[ RUN      ] JtacCoreStopTest.start_without_capability_keeps_fault_semantics
+[       OK ] JtacCoreStopTest.start_without_capability_keeps_fault_semantics (0 ms)
+[ RUN      ] JtacCoreStopTest.stop_profile_starts_from_last_written_history
+[       OK ] JtacCoreStopTest.stop_profile_starts_from_last_written_history (0 ms)
+[ RUN      ] JtacCoreStopTest.zero_velocity_profile_completes_at_history_position
+[       OK ] JtacCoreStopTest.zero_velocity_profile_completes_at_history_position (0 ms)
+[ RUN      ] JtacCoreStopTest.stop_candidate_is_continuous_from_history
+[       OK ] JtacCoreStopTest.stop_candidate_is_continuous_from_history (0 ms)
+[ RUN      ] JtacCoreStopTest.repeated_stop_candidates_do_not_advance_formal_state
+[       OK ] JtacCoreStopTest.repeated_stop_candidates_do_not_advance_formal_state (0 ms)
+[ RUN      ] JtacCoreStopTest.stop_candidate_failures_keep_original_reason_mapping
+[       OK ] JtacCoreStopTest.stop_candidate_failures_keep_original_reason_mapping (0 ms)
+[ RUN      ] JtacCoreStopTest.commit_requires_generated_candidate
+[       OK ] JtacCoreStopTest.commit_requires_generated_candidate (0 ms)
+[ RUN      ] JtacCoreStopTest.commit_advances_state_only_after_written_candidate
+[       OK ] JtacCoreStopTest.commit_advances_state_only_after_written_candidate (1 ms)
+[ RUN      ] JtacCoreStopTest.feedback_confirmation_requires_continuous_window
+[       OK ] JtacCoreStopTest.feedback_confirmation_requires_continuous_window (0 ms)
+[ RUN      ] JtacCoreStopTest.confirmation_never_substitutes_unavailable_velocity
+[       OK ] JtacCoreStopTest.confirmation_never_substitutes_unavailable_velocity (0 ms)
+[ RUN      ] JtacCoreStopTest.following_error_keeps_original_reason_and_limit
+[       OK ] JtacCoreStopTest.following_error_keeps_original_reason_and_limit (0 ms)
+[----------] 14 tests from JtacCoreStopTest (5 ms total)
+
+[----------] 5 tests from JtacCoreAdmittanceTest
+[ RUN      ] JtacCoreAdmittanceTest.injected_runtime_is_owned_and_reset_for_hold
+[       OK ] JtacCoreAdmittanceTest.injected_runtime_is_owned_and_reset_for_hold (0 ms)
+[ RUN      ] JtacCoreAdmittanceTest.normal_candidate_uses_real_runtime_adapter
+[       OK ] JtacCoreAdmittanceTest.normal_candidate_uses_real_runtime_adapter (1 ms)
+[ RUN      ] JtacCoreAdmittanceTest.ft_sequence_is_validated_before_uint64_conversion
+[       OK ] JtacCoreAdmittanceTest.ft_sequence_is_validated_before_uint64_conversion (0 ms)
+[ RUN      ] JtacCoreAdmittanceTest.raw_wrench_validity_is_enforced_before_admittance
+[       OK ] JtacCoreAdmittanceTest.raw_wrench_validity_is_enforced_before_admittance (0 ms)
+[ RUN      ] JtacCoreAdmittanceTest.endpoint_candidate_holds_tau_and_uses_admittance
+[       OK ] JtacCoreAdmittanceTest.endpoint_candidate_holds_tau_and_uses_admittance (0 ms)
+[----------] 5 tests from JtacCoreAdmittanceTest (3 ms total)
+
+[----------] 3 tests from JtacCoreTest
+[ RUN      ] JtacCoreTest.two_instances_keep_state_isolated
+[       OK ] JtacCoreTest.two_instances_keep_state_isolated (0 ms)
+[ RUN      ] JtacCoreTest.control_period_bounds_are_enforced
+[       OK ] JtacCoreTest.control_period_bounds_are_enforced (0 ms)
+[ RUN      ] JtacCoreTest.periodic_input_does_not_resize_preallocated_buffers
+[       OK ] JtacCoreTest.periodic_input_does_not_resize_preallocated_buffers (0 ms)
+[----------] 3 tests from JtacCoreTest (0 ms total)
+
+[----------] 5 tests from JtacCoreDeliveryTest
+[ RUN      ] JtacCoreDeliveryTest.ledger_reset_waits_for_realtime_access
+[       OK ] JtacCoreDeliveryTest.ledger_reset_waits_for_realtime_access (61 ms)
+[ RUN      ] JtacCoreDeliveryTest.deactivate_keeps_results_until_acknowledged
+[       OK ] JtacCoreDeliveryTest.deactivate_keeps_results_until_acknowledged (0 ms)
+[ RUN      ] JtacCoreDeliveryTest.multiple_results_are_released_individually
+[       OK ] JtacCoreDeliveryTest.multiple_results_are_released_individually (0 ms)
+[ RUN      ] JtacCoreDeliveryTest.accepted_goal_is_found_by_uuid_after_deactivate
+[       OK ] JtacCoreDeliveryTest.accepted_goal_is_found_by_uuid_after_deactivate (0 ms)
+[ RUN      ] JtacCoreDeliveryTest.deactivate_preserves_final_feedback_for_pending_slot
+[       OK ] JtacCoreDeliveryTest.deactivate_preserves_final_feedback_for_pending_slot (0 ms)
+[----------] 5 tests from JtacCoreDeliveryTest (62 ms total)
+
+[----------] 5 tests from JtacCoreConfigurationTest
+[ RUN      ] JtacCoreConfigurationTest.capacity_accepts_sixteen_and_rejects_seventeen
+[       OK ] JtacCoreConfigurationTest.capacity_accepts_sixteen_and_rejects_seventeen (0 ms)
+[ RUN      ] JtacCoreConfigurationTest.direct_configuration_bypass_is_rejected
+[       OK ] JtacCoreConfigurationTest.direct_configuration_bypass_is_rejected (0 ms)
+[ RUN      ] JtacCoreConfigurationTest.failed_reconfigure_leaves_no_partial_state
+[       OK ] JtacCoreConfigurationTest.failed_reconfigure_leaves_no_partial_state (0 ms)
+[ RUN      ] JtacCoreConfigurationTest.input_ingestion_requires_configured_buffers
+[       OK ] JtacCoreConfigurationTest.input_ingestion_requires_configured_buffers (0 ms)
+[ RUN      ] JtacCoreConfigurationTest.inline_and_injected_admittance_modes
+[       OK ] JtacCoreConfigurationTest.inline_and_injected_admittance_modes (0 ms)
+[----------] 5 tests from JtacCoreConfigurationTest (2 ms total)
+
+[----------] 3 tests from CycleInterfaceTest
+[ RUN      ] CycleInterfaceTest.pending_requests_are_pod_identity_snapshots
+[       OK ] CycleInterfaceTest.pending_requests_are_pod_identity_snapshots (0 ms)
+[ RUN      ] CycleInterfaceTest.input_views_borrow_without_owning
+[       OK ] CycleInterfaceTest.input_views_borrow_without_owning (0 ms)
+[ RUN      ] CycleInterfaceTest.cycle_status_keeps_ok_distinct
+[       OK ] CycleInterfaceTest.cycle_status_keeps_ok_distinct (0 ms)
+[----------] 3 tests from CycleInterfaceTest (0 ms total)
+
+[----------] 3 tests from JtacCoreGoalFinishTest
+[ RUN      ] JtacCoreGoalFinishTest.finish_decides_once_and_keeps_result_slot
+[       OK ] JtacCoreGoalFinishTest.finish_decides_once_and_keeps_result_slot (0 ms)
+[ RUN      ] JtacCoreGoalFinishTest.stop_failure_keeps_reasons_separate_and_decides_once
+[       OK ] JtacCoreGoalFinishTest.stop_failure_keeps_reasons_separate_and_decides_once (0 ms)
+[ RUN      ] JtacCoreGoalFinishTest.return_to_hold_uses_confirmed_stop_sequence
+[       OK ] JtacCoreGoalFinishTest.return_to_hold_uses_confirmed_stop_sequence (0 ms)
+[----------] 3 tests from JtacCoreGoalFinishTest (0 ms total)
+
+[----------] 7 tests from JtacCoreCycleEntryTest
+[ RUN      ] JtacCoreCycleEntryTest.invalid_period_does_not_advance_state
+[       OK ] JtacCoreCycleEntryTest.invalid_period_does_not_advance_state (0 ms)
+[ RUN      ] JtacCoreCycleEntryTest.future_pending_goal_is_not_consumed
+[       OK ] JtacCoreCycleEntryTest.future_pending_goal_is_not_consumed (0 ms)
+[ RUN      ] JtacCoreCycleEntryTest.expired_pending_goal_is_rejected_once
+[       OK ] JtacCoreCycleEntryTest.expired_pending_goal_is_rejected_once (0 ms)
+[ RUN      ] JtacCoreCycleEntryTest.cancel_before_start_decides_without_motion
+[       OK ] JtacCoreCycleEntryTest.cancel_before_start_decides_without_motion (0 ms)
+[ RUN      ] JtacCoreCycleEntryTest.stale_pending_and_cancel_do_not_affect_current_goal
+[       OK ] JtacCoreCycleEntryTest.stale_pending_and_cancel_do_not_affect_current_goal (0 ms)
+[ RUN      ] JtacCoreCycleEntryTest.start_establishes_fresh_baselines_and_clears_stop_state
+[       OK ] JtacCoreCycleEntryTest.start_establishes_fresh_baselines_and_clears_stop_state (0 ms)
+[ RUN      ] JtacCoreCycleEntryTest.feedback_failure_decides_without_generating_stop_command
+[       OK ] JtacCoreCycleEntryTest.feedback_failure_decides_without_generating_stop_command (0 ms)
+[----------] 7 tests from JtacCoreCycleEntryTest (1 ms total)
+
+[----------] 3 tests from JtacCoreDecisionTest
+[ RUN      ] JtacCoreDecisionTest.cancel_wins_over_parameter_version_change
+[       OK ] JtacCoreDecisionTest.cancel_wins_over_parameter_version_change (0 ms)
+[ RUN      ] JtacCoreDecisionTest.path_violation_wins_over_following_when_both_fail
+[       OK ] JtacCoreDecisionTest.path_violation_wins_over_following_when_both_fail (0 ms)
+[ RUN      ] JtacCoreDecisionTest.cancel_wins_over_endpoint_wait_timeout
+[       OK ] JtacCoreDecisionTest.cancel_wins_over_endpoint_wait_timeout (0 ms)
+[----------] 3 tests from JtacCoreDecisionTest (0 ms total)
+
+[----------] 6 tests from JtacCoreWriteAttemptTest
+[ RUN      ] JtacCoreWriteAttemptTest.normal_accept_writes_once
+[       OK ] JtacCoreWriteAttemptTest.normal_accept_writes_once (0 ms)
+[ RUN      ] JtacCoreWriteAttemptTest.normal_reject_falls_back_to_stop_in_same_cycle
+[       OK ] JtacCoreWriteAttemptTest.normal_reject_falls_back_to_stop_in_same_cycle (0 ms)
+[ RUN      ] JtacCoreWriteAttemptTest.stop_reject_falls_back_to_fault_hold
+[       OK ] JtacCoreWriteAttemptTest.stop_reject_falls_back_to_fault_hold (0 ms)
+[ RUN      ] JtacCoreWriteAttemptTest.all_attempts_rejected_never_fake_write_success
+[       OK ] JtacCoreWriteAttemptTest.all_attempts_rejected_never_fake_write_success (0 ms)
+[ RUN      ] JtacCoreWriteAttemptTest.stop_write_accepted_survives_commit_failure
+[       OK ] JtacCoreWriteAttemptTest.stop_write_accepted_survives_commit_failure (0 ms)
+[ RUN      ] JtacCoreWriteAttemptTest.ft_failure_before_candidate_never_writes_normal_command
+[       OK ] JtacCoreWriteAttemptTest.ft_failure_before_candidate_never_writes_normal_command (0 ms)
+[----------] 6 tests from JtacCoreWriteAttemptTest (1 ms total)
+
+[----------] 6 tests from JtacCoreCommitTest
+[ RUN      ] JtacCoreCommitTest.normal_accept_commits_tau_and_admittance_once
+[       OK ] JtacCoreCommitTest.normal_accept_commits_tau_and_admittance_once (0 ms)
+[ RUN      ] JtacCoreCommitTest.stop_cycle_does_not_commit_trajectory_or_admittance
+[       OK ] JtacCoreCommitTest.stop_cycle_does_not_commit_trajectory_or_admittance (0 ms)
+[ RUN      ] JtacCoreCommitTest.confirmed_stop_decides_success_once_and_captures_result
+[       OK ] JtacCoreCommitTest.confirmed_stop_decides_success_once_and_captures_result (0 ms)
+[ RUN      ] JtacCoreCommitTest.hold_baseline_failure_downgrades_success
+[       OK ] JtacCoreCommitTest.hold_baseline_failure_downgrades_success (0 ms)
+[ RUN      ] JtacCoreCommitTest.stop_timeout_reports_stop_failure_not_cancel
+[       OK ] JtacCoreCommitTest.stop_timeout_reports_stop_failure_not_cancel (4 ms)
+[ RUN      ] JtacCoreCommitTest.commit_failure_result_keeps_accepted_write
+[       OK ] JtacCoreCommitTest.commit_failure_result_keeps_accepted_write (0 ms)
+[----------] 6 tests from JtacCoreCommitTest (6 ms total)
+
+[----------] 4 tests from JtacCoreUpdateTest
+[ RUN      ] JtacCoreUpdateTest.hold_cycle_calls_sink_once_and_fills_trace
+[       OK ] JtacCoreUpdateTest.hold_cycle_calls_sink_once_and_fills_trace (0 ms)
+[ RUN      ] JtacCoreUpdateTest.invalid_period_never_writes_and_does_not_advance
+[       OK ] JtacCoreUpdateTest.invalid_period_never_writes_and_does_not_advance (0 ms)
+[ RUN      ] JtacCoreUpdateTest.stopping_cycle_advances_once_per_core_entry
+[       OK ] JtacCoreUpdateTest.stopping_cycle_advances_once_per_core_entry (0 ms)
+[ RUN      ] JtacCoreUpdateTest.feedback_failure_maps_to_error_without_write
+[       OK ] JtacCoreUpdateTest.feedback_failure_maps_to_error_without_write (0 ms)
+[----------] 4 tests from JtacCoreUpdateTest (1 ms total)
+
+[----------] 7 tests from JtacCoreFullLoopTest
+[ RUN      ] JtacCoreFullLoopTest.normal_goal_with_real_admittance_runtime
+[       OK ] JtacCoreFullLoopTest.normal_goal_with_real_admittance_runtime (24 ms)
+[ RUN      ] JtacCoreFullLoopTest.cancel_goal_reaches_stopped_cancelled
+[       OK ] JtacCoreFullLoopTest.cancel_goal_reaches_stopped_cancelled (10 ms)
+[ RUN      ] JtacCoreFullLoopTest.fault_then_recovery_reaches_success
+[       OK ] JtacCoreFullLoopTest.fault_then_recovery_reaches_success (36 ms)
+[ RUN      ] JtacCoreFullLoopTest.invalid_raw_wrench_rejects_candidate_and_stops
+[       OK ] JtacCoreFullLoopTest.invalid_raw_wrench_rejects_candidate_and_stops (0 ms)
+[ RUN      ] JtacCoreFullLoopTest.out_of_range_ft_sequence_rejects_candidate_and_stops
+[       OK ] JtacCoreFullLoopTest.out_of_range_ft_sequence_rejects_candidate_and_stops (0 ms)
+[ RUN      ] JtacCoreFullLoopTest.two_instances_interleave_without_shared_state
+[       OK ] JtacCoreFullLoopTest.two_instances_interleave_without_shared_state (54 ms)
+[ RUN      ] JtacCoreFullLoopTest.realtime_paths_do_not_allocate_and_stay_within_budget
+[rt] core allocations=0 cycles=358 overruns=0 all_n=358 all_mean_us=201.244 all_p99_us=653.313 all_max_us=4362.19 normal_n=151 normal_mean_us=468.225 normal_p99_us=891.175 normal_max_us=4362.19 stop_n=176 stop_mean_us=6.50511 stop_p99_us=30.247 stop_max_us=38.506 fault_n=31 fault_mean_us=6.40697 fault_p99_us=7.269 fault_max_us=40.174
+[rt] phase0 n=106 allocations=0 overruns=0 mean_us=366.675 p99_us=653.313 max_us=4150.94
+[rt] phase1 n=57 allocations=0 overruns=0 mean_us=77.7754 p99_us=419.121 max_us=443.936
+[rt] phase2 n=87 allocations=0 overruns=0 mean_us=28.7771 p99_us=406.14 max_us=407.329
+[rt] phase3 n=57 allocations=0 overruns=0 mean_us=305.029 p99_us=816.676 max_us=4362.19
+[rt] phase4 n=51 allocations=0 overruns=0 mean_us=173.617 p99_us=468.525 max_us=575.194
+[       OK ] JtacCoreFullLoopTest.realtime_paths_do_not_allocate_and_stay_within_budget (127 ms)
+[----------] 7 tests from JtacCoreFullLoopTest (254 ms total)
+
+[----------] 3 tests from JtacCoreFeedbackTest
+[ RUN      ] JtacCoreFeedbackTest.default_update_emits_periodic_and_final_snapshots
+[       OK ] JtacCoreFeedbackTest.default_update_emits_periodic_and_final_snapshots (72 ms)
+[ RUN      ] JtacCoreFeedbackTest.candidate_rejection_event_is_generated_without_hooks
+[       OK ] JtacCoreFeedbackTest.candidate_rejection_event_is_generated_without_hooks (5 ms)
+[ RUN      ] JtacCoreFeedbackTest.final_snapshot_retained_until_result_reclaim
+[       OK ] JtacCoreFeedbackTest.final_snapshot_retained_until_result_reclaim (60 ms)
+[----------] 3 tests from JtacCoreFeedbackTest (138 ms total)
+
+[----------] Global test environment tear-down
+[==========] 82 tests from 16 test suites ran. (482 ms total)
+[  PASSED  ] 82 tests.
+==1118==LeakSanitizer has encountered a fatal error.
+==1118==HINT: For debugging, try setting environment variable LSAN_OPTIONS=verbosity=1:log_threads=1
+==1118==HINT: LeakSanitizer does not work under ptrace (strace, gdb, etc)
+
+      Start 12: admittance_runtime_adapter
+12/12 Test #12: admittance_runtime_adapter .......***Failed    0.02 sec
+[==========] Running 2 tests from 1 test suite.
+[----------] Global test environment set-up.
+[----------] 2 tests from AdmittanceRuntimeAdapterTest
+[ RUN      ] AdmittanceRuntimeAdapterTest.prepare_and_commit_use_real_runtime
+[       OK ] AdmittanceRuntimeAdapterTest.prepare_and_commit_use_real_runtime (1 ms)
+[ RUN      ] AdmittanceRuntimeAdapterTest.filter_success_survives_candidate_limit_failure
+[       OK ] AdmittanceRuntimeAdapterTest.filter_success_survives_candidate_limit_failure (0 ms)
+[----------] 2 tests from AdmittanceRuntimeAdapterTest (1 ms total)
+
+[----------] Global test environment tear-down
+[==========] 2 tests from 1 test suite ran. (1 ms total)
+[  PASSED  ] 2 tests.
+==1121==LeakSanitizer has encountered a fatal error.
+==1121==HINT: For debugging, try setting environment variable LSAN_OPTIONS=verbosity=1:log_threads=1
+==1121==HINT: LeakSanitizer does not work under ptrace (strace, gdb, etc)
+
+
+0% tests passed, 12 tests failed out of 12
+
+Total Test time (real) =   7.41 sec
+
+The following tests FAILED:
+	  1 - pure_jtac_demo (Failed)
+	  2 - admittance_core (Failed)
+	  3 - admittance_equivalence (Failed)
+	  4 - admittance_runtime (Failed)
+	  5 - stop_generator (Failed)
+	  6 - execution_state_machine (Failed)
+	  7 - execution_common (Failed)
+	  8 - trajectory_pure (Failed)
+	  9 - configuration_pure (Failed)
+	 10 - goal_management_pure (Failed)
+	 11 - jtac_core_pure (Failed)
+	 12 - admittance_runtime_adapter (Failed)
+Errors while running CTest

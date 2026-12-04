@@ -1,0 +1,4 @@
+commit=1a2cace14e001203c8b95b11b5a7fd11f6e3ed68
+code_version_stamp=1a2cace14e00+dirty (test changes only)
+container=docker.io/library/ros:humble-ros-base
+ros_distro=humble

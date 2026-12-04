@@ -1,0 +1,25 @@
+{
+  "ros_on": {
+    "ctest": 23,
+    "gtest": 585,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 0,
+    "disabled": 0
+  },
+  "ros_off": {
+    "ctest": 20,
+    "gtest": 409,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 0,
+    "disabled": 0
+  },
+  "pure": {
+    "gtest": 240,
+    "ctest": 12,
+    "release": "passed",
+    "debug_address_undefined": "passed",
+    "leak_check": "unsupported: ptrace restrictions"
+  }
+}

@@ -200,6 +200,37 @@ TEST(GoalPreparationTest, classifies_joint_and_tolerance_errors)
   EXPECT_EQ(result.rejection, GoalRejectionReason::InvalidJoints);
 }
 
+TEST(GoalLedgerManagementTest, free_slot_storage_is_not_occupancy)
+{
+  GoalLedger ledger;
+  // context(slot) 对合法槽位总是返回存储地址，空槽也一样；占用判断必须
+  // 使用状态谓词。
+  ASSERT_NE(ledger.context(0), nullptr);
+  EXPECT_FALSE(ledger.is_active(0));
+  EXPECT_FALSE(ledger.is_ready(0));
+  EXPECT_FALSE(ledger.has_active_goal());
+  EXPECT_FALSE(ledger.has_pending_results());
+  EXPECT_EQ(ledger.pending_result_count(), 0u);
+  EXPECT_EQ(ledger.active_slot(), GoalLedger::kInvalidSlot);
+
+  const size_t slot = ledger.admit(make_context(1, 10));
+  ASSERT_NE(slot, GoalLedger::kInvalidSlot);
+  ASSERT_TRUE(ledger.start(slot));
+  ASSERT_TRUE(ledger.finish(
+    slot, GoalOutcome::Aborted, StopReason::InvalidInput));
+  EXPECT_FALSE(ledger.has_active_goal());
+  EXPECT_TRUE(ledger.has_pending_results());
+
+  GoalLedger::ResultReceipt receipt;
+  ASSERT_TRUE(ledger.take_ready(receipt));
+  EXPECT_FALSE(ledger.has_active_goal());
+  EXPECT_TRUE(ledger.has_pending_results());
+  ASSERT_TRUE(ledger.acknowledge_result(receipt));
+  EXPECT_FALSE(ledger.has_active_goal());
+  EXPECT_FALSE(ledger.has_pending_results());
+  ASSERT_NE(ledger.context(slot), nullptr);
+}
+
 TEST(GoalLedgerManagementTest, publish_pending_happens_once)
 {
   GoalLedger ledger;
