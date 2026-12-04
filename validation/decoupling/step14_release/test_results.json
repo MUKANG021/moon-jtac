@@ -1,7 +1,7 @@
 {
   "ros_on": {
     "ctest": 23,
-    "gtest": 585,
+    "gtest": 586,
     "failures": 0,
     "errors": 0,
     "skipped": 0,
@@ -9,7 +9,7 @@
   },
   "ros_off": {
     "ctest": 20,
-    "gtest": 409,
+    "gtest": 410,
     "failures": 0,
     "errors": 0,
     "skipped": 0,

@@ -1,0 +1,13 @@
+/opt/ros/humble/local/lib/python3.10/dist-packages/moveit_msgs/__init__.py
+PASS: JTAC 固定配置身份 (name=单臂低速验证配置, session=left_arm_controller-20261204T084840.785321Z-46-1)
+PASS: 手动 MoveIt 客户端识别 JTAC 固定配置并完成规划预览
+PASS: MoveIt 轨迹字段兼容 JTAC (points=6, duration=0.494s, velocities=True, accelerations=True)
+PASS: 第一条 MoveIt 轨迹执行完成，状态话题携带配置与目标容差
+PASS: MoveIt 轨迹字段兼容 JTAC (points=6, duration=0.407s, velocities=True, accelerations=True)
+PASS: 第二条 MoveIt 轨迹执行完成
+PASS: 非法末速度目标在标准 Action 入口被拒绝
+PASS: 取消请求后客户端等待到停止终态 (status=5, stop_phase=stopping)
+PASS: MoveIt 轨迹字段兼容 JTAC (points=4, duration=0.287s, velocities=True, accelerations=True)
+PASS: 取消后的下一条 MoveIt 轨迹执行完成
+PASS: 全部 MoveIt/JTAC 验收通过
+测试日志：/tmp/moon_jtac_moveit_xb3r8vri

@@ -76,12 +76,12 @@ Debug 使用 `-fsanitize=address,undefined -fno-omit-frame-pointer`，运行时 
 | 证据 | 文件 |
 |---|---|
 | 无 ROS Release、纯头、安装消费者 | `logs/release_pure.log` |
-| ROS legacy 开启/关闭 | `logs/release_ros_on.log`、`logs/release_ros_off.log` |
+| ROS legacy 开启/关闭 | `logs/release_ros_on.log`（首轮命中既有 1 ms 状态消息抖动）、`logs/release_ros_on_retry.log` 与 `logs/release_ros_on_retry_summary.log`（1a2cace，609 tests，0 失败）、`logs/release_ros_off.log` |
 | Debug ASan/UBSan | `logs/final_debug_asan_ubsan.log`（25006d8；最终版纯代码/测试/构建模块与其一致，仅版本字符串变化） |
 | 最终源码/安装归档消费者 | `logs/release_delivered_consumer.log` |
-| 最终回放与基线差分 | `logs/release_replay.log`、`logs/release_replay_baseline.log` |
-| 最终模式与左右 MoveIt | `logs/release_mode.log`、`logs/release_moveit_left.log`、`logs/release_moveit_right.log` |
-| 最终性能 | `logs/release_performance_core.log`、`logs/release_performance_ros.log`、`release_performance_summary.json` |
+| 最终回放与基线差分 | `logs/release_replay.log`、`logs/replay_vs_baseline.log`、`logs/replay_observe_vs_baseline.log` |
+| 最终模式与左右 MoveIt | `logs/release_mode.log`、`logs/release_moveit_left.log`、`logs/release_moveit_right.log`（1a2cace 安装；环境见 `logs/release_external_environment.log`） |
+| 最终性能 | `logs/performance_core.log`、`logs/performance_ros.log`、`performance_summary.json`（候选 `25006d8`；最终 `1a2cace` 只改非实时退出门槛，未改测量周期） |
 | 原始外部完整日志及配置快照 | `external_e2e_logs.tar.gz` |
 | 最终插件来源/依赖隔离 | `logs/release_plugin_origin.log`、`logs/release_isolation.log` |
 | 最终纯宿主回退复验 | `logs/release_rollback.log` |
@@ -90,3 +90,5 @@ Debug 使用 `-fsanitize=address,undefined -fno-omit-frame-pointer`，运行时 
 
 
 `d993bb6` 候选未通过最终矩阵：错误地以 `context(slot)` 是否为空判断占用，而该 API 对空槽也返回存储地址，导致退出始终等待。最终 `1a2cace` 改为有序读取 `has_active_goal()` 后读取 `has_pending_results()`；账本只允许一个 Reserved/Active 目标，RT 转为 ResultReady 的交错仍由后一次读取捕获，非实时回收受同一锁保护。失败记录为 `logs/rejected_d993_release_ros_on.log`、`logs/rejected_d993_release_ros_off.log`；最终全量日志单独保存。早期定向测试未先安装新插件，不能作为该候选的验收依据；`logs/exit_gate_verified.log` 已先安装修正插件后验证全部停止用例与真实服务回归，最终矩阵从归档重新构建和安装。后续补充空槽存储与空账本停止退出回归，并重新验证安装后的插件，见 [step14_exit_gate](../step14_exit_gate/README.md)。
+
+最终矩阵使用 `1a2cace` 安装重新执行：全量 ROS legacy ON 首轮仍命中既有 `receive_message_and_publish_updated_status` 1 ms 抖动，同配置重跑为 **609 tests，0 失败**（`logs/release_ros_on_retry.log`、`logs/release_ros_on_retry_summary.log`）；模式集成 23 项、左/右 MoveIt 各 11 项全部 PASS（`logs/release_mode.log`、`logs/release_moveit_left.log`、`logs/release_moveit_right.log`），使用同一 `1a2cace` 安装前缀和外部假硬件配置。

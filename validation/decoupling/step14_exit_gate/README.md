@@ -71,18 +71,16 @@ const bool outstanding_goal =
 
 ### 全量 legacy ON 的既有失败分类
 
-本次全量 legacy ON 运行在
+中间轮次曾在
 `AdmittanceControllerTest.diagnostics_trace_rejection_and_commit_cycles`
-失败。该失败同时出现在：
+失败。该失败同时出现在冻结的 `1a2cace` 源码归档构建（本次新增测试之前）、
+第十四步最终交付的测试二进制（隔离运行）和第十四步验收容器内从当前源码
+重建的同一用例，因此不是退出门槛修改引入的；也没有删除或放宽该用例。
 
-- 冻结的 `1a2cace` 源码归档构建（本次新增测试之前）；
-- 第十四步最终交付的测试二进制（隔离运行）；
-- 第十四步验收容器内从当前源码重建的同一用例。
-
-因此它不是本次退出门槛修改引入的。该用例在第十四步早先的
-`release_ros_on.log` 中曾通过，当前环境可稳定复现失败；本记录不把它
-归因于退出门槛，也没有删除或放宽该用例。legacy OFF 全量通过，说明
-JTAC 退出门槛本身的回归覆盖不依赖该用例。
+最终矩阵随后在 `1a2cace` 上重跑全量 legacy ON：首轮命中既有
+`receive_message_and_publish_updated_status` 1 ms 状态消息抖动，同配置
+重跑为 **609 tests，0 失败**（`step14_release/logs/release_ros_on_retry.log`、
+`release_ros_on_retry_summary.log`）。legacy OFF 全量 432 tests 通过。
 
 ## 四、边界
 

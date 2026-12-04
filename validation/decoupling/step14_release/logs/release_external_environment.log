@@ -1,0 +1,15 @@
+# 最终外部假硬件验收环境
+date=2026-12-04
+container=jtac-step14-e2e
+image=localhost/jtac-step14-integration:base
+ros=Humble
+jtac_install=/work/jtac_install_1a2cace
+jtac_source_version=1a2cace14e001203c8b95b11b5a7fd11f6e3ed68
+external_install=/work/install
+external_source=/work/e2e_src
+ros_localhost_only=1
+
+# 命令（按记录串行执行；模式与左臂使用同一文件锁）
+python3 /work/e2e_src/test/run_jtac_mode_integration.py --domain-id 215
+python3 /work/e2e_src/test/run_jtac_moveit_integration.py --side left --domain-id 213
+python3 /work/e2e_src/test/run_jtac_moveit_integration.py --side right --domain-id 214
