@@ -42,3 +42,8 @@ colcon --log-base "$out/log-test" test \
   --executor sequential --return-code-on-test-failure --event-handlers console_direct+
 colcon test-result --test-result-base "$out/build" --verbose
 python3 "$root/tools/audit_isolation.py" "$out"
+
+# 第 12 步删除旧包前的处置门槛：按冻结清单核对每个旧包文件都有处置记录。
+python3 "$root/tools/check_legacy_disposition.py" \
+  --tracked-list \
+  "$root/validation/decoupling/step12_premerge/legacy_tracked_files.txt"

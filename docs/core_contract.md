@@ -1329,3 +1329,23 @@ wrapper: take_ready → receipt → ROS result → acknowledge(receipt) → core
   Ubuntu 22.04 基础镜像容器中执行：容器无 `/opt/ros`、无 ROS/ament 包，
   同一脚本完成纯构建、测试、示例、安装、更换前缀后的消费者和最小生产库
   构建；记录见 `validation/decoupling/step11_rosfree_container/`。
+
+## 16. 第 12 步合并前决定：legacy 插件来源与旧包处置
+
+- 合包默认保留原插件 class name
+  `admittance_controller/AdmittanceController`、C++ type 和 base class；
+  legacy 目标使用独立库名 `jtac_legacy_admittance_ros`，插件 XML 的
+  `<library path>` 指向该库。
+- 部署环境不得同时提供另一个同名 class 声明。pluginlib 从 ament 索引按包名
+  排序取得 provider，并对同名 class 采用“先处理者获胜”；因此系统旧
+  `admittance_controller` 包与新 `moon_jtac_controller` 共存时，系统声明会
+  胜出，不能依靠 overlay 顺序。系统旧插件由
+  `ros-humble-admittance-controller` 提供；验收/部署环境不得安装该包。
+  无法移除旧包的环境必须迁移插件 ID。
+- 合包验收使用 `tools/check_plugin_origin.sh`：检查 class 的唯一声明包、
+  胜出 manifest 路径、解析库名，以及实例实际映射的 `.so`；不以“加载成功”、
+  包前缀或搜索顺序作为来源正确的依据。
+- 删除旧包前必须通过 `tools/check_legacy_disposition.py`：旧包全部受版本
+  控制文件在 `validation/decoupling/step12_premerge/legacy_file_disposition.tsv`
+  中恰好出现一次，并标注迁入、废弃或历史保留及新目标/兼容要求/验收关联。
+- 决定、工具和证据记录见 `validation/decoupling/step12_premerge/`。
