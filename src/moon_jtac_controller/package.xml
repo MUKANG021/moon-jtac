@@ -3,19 +3,30 @@
 <package format="3">
   <name>moon_jtac_controller</name>
   <version>0.1.0</version>
-  <description>Independent JTAC controller with FollowJointTrajectory action interface. The admittance_controller package is kept for the existing serial mode and regression comparison.</description>
+  <description>Independent JTAC controller with FollowJointTrajectory action interface. The legacy serial admittance controller is merged into this package as the optional jtac_legacy_admittance_ros target.</description>
 
   <maintainer email="mukang021@example.com">MoonDynamics</maintainer>
+  <maintainer email="bence.magyar.robotics@gmail.com">Bence Magyar</maintainer>
+  <maintainer email="denis@stoglrobotics.de">Denis Štogl</maintainer>
+  <maintainer email="christoph.froehlich@ait.ac.at">Christoph Froehlich</maintainer>
+  <maintainer email="sai.kishor@pal-robotics.com">Sai Kishor Kothakota</maintainer>
+
   <license>Apache License 2.0</license>
+
+  <author email="denis@stogl.de">Denis Štogl</author>
+  <author email="zelenak@picknik.ai">Andy Zelenak</author>
+  <author email="paulgesel@gmail.com">Paul Gesel</author>
 
   <buildtool_depend>ament_cmake</buildtool_depend>
 
-  <depend>admittance_controller</depend>
+  <depend>angles</depend>
+  <depend>backward_ros</depend>
   <depend>control_msgs</depend>
   <depend>controller_interface</depend>
   <depend>generate_parameter_library</depend>
   <depend>geometry_msgs</depend>
   <depend>hardware_interface</depend>
+  <depend>kinematics_interface</depend>
   <depend>lifecycle_msgs</depend>
   <depend>pluginlib</depend>
   <depend>rclcpp</depend>
@@ -24,13 +35,20 @@
   <depend>realtime_tools</depend>
   <depend>std_msgs</depend>
   <depend>std_srvs</depend>
+  <depend>tf2</depend>
   <depend>tf2_eigen</depend>
+  <depend>tf2_geometry_msgs</depend>
+  <depend>tf2_kdl</depend>
+  <depend>tf2_ros</depend>
+  <depend>tinyxml2</depend>
   <depend>trajectory_msgs</depend>
 
   <test_depend>ament_cmake_gmock</test_depend>
   <test_depend>controller_manager</test_depend>
   <test_depend>controller_manager_msgs</test_depend>
+  <test_depend>hardware_interface_testing</test_depend>
   <test_depend>joint_trajectory_controller</test_depend>
+  <test_depend>kinematics_interface_kdl</test_depend>
   <test_depend>ros2_control_test_assets</test_depend>
 
   <export>

@@ -28,8 +28,8 @@
 #include <vector>
 
 #include "admittance_controller/fault_types.hpp"
-#include "control_msgs/action/follow_joint_trajectory.hpp"
 #include "moon_jtac_controller/trajectory_validator.hpp"
+#include "moon_jtac_controller/types/trajectory_request.hpp"
 
 namespace moon_jtac_controller
 {
@@ -118,7 +118,7 @@ struct ToleranceDefaults
 /// 非实时侧生成有效容差快照。未知/重复关节、非法数值和无法支持的加速度容差
 /// 都在这里拒绝；成功后执行期间不再解析名称或读取参数。
 bool build_tolerance_snapshot(
-  const control_msgs::action::FollowJointTrajectory::Goal & goal,
+  const TrajectoryRequest & request,
   const std::vector<std::string> & configured_joints,
   const ToleranceDefaults & defaults, const std::vector<bool> & continuous,
   TrajectoryToleranceSnapshot & snapshot, TrajectoryValidationError & error);

@@ -1,0 +1,3214 @@
+// Copyright (c) 2026, swh
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+#include "moon_jtac_controller/moon_jtac_controller.hpp"
+
+#include "moon_jtac_controller/admittance_input_ros.hpp"
+#include "moon_jtac_controller/configuration_adapter_ros.hpp"
+#include "moon_jtac_controller/goal_management.hpp"
+#include "moon_jtac_controller/result_mapping.hpp"
+#include "moon_jtac_controller/ros_conversions.hpp"
+
+#include "admittance_controller/brake_feasibility.hpp"
+#include "admittance_controller/command_history_ros.hpp"
+
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <filesystem>
+#include <fstream>
+#include <map>
+#include <sstream>
+
+#include "controller_interface/helpers.hpp"
+#include "hardware_interface/types/hardware_interface_type_values.hpp"
+#include "pluginlib/class_list_macros.hpp"
+#include "rclcpp/logging.hpp"
+
+namespace moon_jtac_controller
+{
+MoonJtacController::MoonJtacController()
+: ros_command_sink_(*this)
+{
+}
+
+CommandSink & MoonJtacController::command_sink() noexcept
+{
+  return ros_command_sink_;
+}
+
+controller_interface::return_type MoonJtacController::return_type_for(
+  CycleStatus status) noexcept
+{
+  // 纯状态只决定宿主返回码；OK/ERROR 之外的原因由 trace/诊断携带。
+  return cycle_status_ok(status) ?
+         controller_interface::return_type::OK :
+         controller_interface::return_type::ERROR;
+}
+
+namespace
+{
+const char * configuration_stage_name(ConfigurationStage stage)
+{
+  switch (stage)
+  {
+    case ConfigurationStage::Structure:
+      return "structure";
+    case ConfigurationStage::Trajectory:
+      return "trajectory";
+    case ConfigurationStage::Tolerances:
+      return "tolerances";
+    case ConfigurationStage::Timing:
+      return "timing";
+    case ConfigurationStage::Stop:
+      return "stop";
+    case ConfigurationStage::Ft:
+      return "ft";
+    case ConfigurationStage::Admittance:
+      return "admittance";
+    case ConfigurationStage::Kinematics:
+      return "kinematics";
+    default:
+      return "unknown";
+  }
+}
+
+/// 定长快照中的 frame 名称：截断并保证 NUL 结尾，不分配内存。
+template <size_t N>
+void copy_frame_name(std::array<char, N> & destination, const std::string & source)
+{
+  const size_t length = std::min(source.size(), N - 1);
+  std::copy_n(source.begin(), length, destination.begin());
+  destination[length] = '\0';
+}
+
+bool all_finite(const std::vector<double> & values)
+{
+  return std::all_of(
+    values.begin(), values.end(), [](double value) { return std::isfinite(value); });
+}
+
+std::string json_escape_text(const std::string & value)
+{
+  std::string result;
+  result.reserve(value.size());
+  for (const char character : value)
+  {
+    switch (character)
+    {
+      case '"':
+        result += "\\\"";
+        break;
+      case '\\':
+        result += "\\\\";
+        break;
+      case '\n':
+        result += "\\n";
+        break;
+      case '\r':
+        result += "\\r";
+        break;
+      case '\t':
+        result += "\\t";
+        break;
+      default:
+        if (static_cast<unsigned char>(character) < 0x20)
+        {
+          result += '?';
+        }
+        else
+        {
+          result.push_back(character);
+        }
+        break;
+    }
+  }
+  return result;
+}
+
+std::string canonical_array(const std::vector<double> & values)
+{
+  std::ostringstream stream;
+  stream << '[';
+  for (size_t index = 0; index < values.size(); ++index)
+  {
+    if (index != 0)
+    {
+      stream << ',';
+    }
+    stream << canonical_configuration_double(values[index]);
+  }
+  stream << ']';
+  return stream.str();
+}
+
+std::string canonical_array(const std::vector<std::string> & values)
+{
+  std::ostringstream stream;
+  stream << '[';
+  for (size_t index = 0; index < values.size(); ++index)
+  {
+    if (index != 0)
+    {
+      stream << ',';
+    }
+    stream << values[index];
+  }
+  stream << ']';
+  return stream.str();
+}
+
+/// 参数值的规范化文本：类型前缀避免 1 与 "1" 或 true 混淆。
+std::string canonical_parameter(const rclcpp::Parameter & parameter)
+{
+  using rclcpp::ParameterType;
+  switch (parameter.get_type())
+  {
+    case ParameterType::PARAMETER_BOOL:
+      return parameter.as_bool() ? "bool:true" : "bool:false";
+    case ParameterType::PARAMETER_INTEGER:
+      return "int:" + std::to_string(parameter.as_int());
+    case ParameterType::PARAMETER_DOUBLE:
+      return "double:" + canonical_configuration_double(parameter.as_double());
+    case ParameterType::PARAMETER_STRING:
+      return "string:" + parameter.as_string();
+    case ParameterType::PARAMETER_BYTE_ARRAY:
+    {
+      std::ostringstream stream;
+      stream << "bytes:[";
+      const auto & values = parameter.as_byte_array();
+      for (size_t index = 0; index < values.size(); ++index)
+      {
+        if (index != 0)
+        {
+          stream << ',';
+        }
+        stream << static_cast<int>(values[index]);
+      }
+      stream << ']';
+      return stream.str();
+    }
+    case ParameterType::PARAMETER_BOOL_ARRAY:
+    {
+      std::ostringstream stream;
+      stream << "bools:[";
+      const auto & values = parameter.as_bool_array();
+      for (size_t index = 0; index < values.size(); ++index)
+      {
+        if (index != 0)
+        {
+          stream << ',';
+        }
+        stream << (values[index] ? "true" : "false");
+      }
+      stream << ']';
+      return stream.str();
+    }
+    case ParameterType::PARAMETER_INTEGER_ARRAY:
+    {
+      std::ostringstream stream;
+      stream << "ints:[";
+      const auto & values = parameter.as_integer_array();
+      for (size_t index = 0; index < values.size(); ++index)
+      {
+        if (index != 0)
+        {
+          stream << ',';
+        }
+        stream << values[index];
+      }
+      stream << ']';
+      return stream.str();
+    }
+    case ParameterType::PARAMETER_DOUBLE_ARRAY:
+    {
+      std::ostringstream stream;
+      stream << "doubles:[";
+      const auto & values = parameter.as_double_array();
+      for (size_t index = 0; index < values.size(); ++index)
+      {
+        if (index != 0)
+        {
+          stream << ',';
+        }
+        stream << canonical_configuration_double(values[index]);
+      }
+      stream << ']';
+      return stream.str();
+    }
+    case ParameterType::PARAMETER_STRING_ARRAY:
+    {
+      std::ostringstream stream;
+      stream << "strings:[";
+      const auto & values = parameter.as_string_array();
+      for (size_t index = 0; index < values.size(); ++index)
+      {
+        if (index != 0)
+        {
+          stream << ',';
+        }
+        stream << values[index];
+      }
+      stream << ']';
+      return stream.str();
+    }
+    case ParameterType::PARAMETER_NOT_SET:
+    default:
+      return "unset";
+  }
+}
+}  // namespace
+
+controller_interface::CallbackReturn MoonJtacController::on_init()
+{
+  try
+  {
+    // 本回调必须先于 generated ParamListener 注册：结构参数在这里直接拒绝，
+    // 运动/停止参数在这里记录为延后或拒绝，ParamListener 只做数值校验。
+    parameter_callback_ = get_node()->add_on_set_parameters_callback(
+      std::bind(
+        &MoonJtacController::on_parameter_set, this, std::placeholders::_1));
+    parameter_handler_ = std::make_shared<ParamListener>(get_node());
+    params_ = parameter_handler_->get_params();
+  }
+  catch (const std::exception & exception)
+  {
+    RCLCPP_ERROR(get_node()->get_logger(), "参数初始化失败: %s", exception.what());
+    return controller_interface::CallbackReturn::ERROR;
+  }
+  try
+  {
+    // 锁存状态话题：参数管理脚本据此区分 applied / deferred / rejected。
+    // 参数修改本身通过 set_parameters_atomically 的事务结果判断是否被接受。
+    parameter_status_publisher_ = get_node()->create_publisher<std_msgs::msg::String>(
+      "~/parameter_update_status", rclcpp::QoS(1).transient_local().reliable());
+    // 独立诊断与标准 Action feedback 分开：包含导纳偏移、最终命令、执行状态、
+    // 停止阶段和目标编号。锁存最后一条，便于晚加入的客户端读取。
+    diagnostic_status_publisher_ = get_node()->create_publisher<std_msgs::msg::String>(
+      "~/jtac_status", rclcpp::QoS(1).transient_local().reliable());
+    // 配置身份独立于目标快照：Hold 阶段也允许客户端读取本次固定配置。
+    configuration_status_publisher_ = get_node()->create_publisher<std_msgs::msg::String>(
+      "~/configuration_status", rclcpp::QoS(1).transient_local().reliable());
+    exit_status_publisher_ = get_node()->create_publisher<std_msgs::msg::String>(
+      "~/exit_status", rclcpp::QoS(1).transient_local().reliable());
+    stop_and_exit_service_ = get_node()->create_service<std_srvs::srv::Trigger>(
+      "~/request_stop_and_exit",
+      [this](
+        const std_srvs::srv::Trigger::Request::SharedPtr request,
+        std_srvs::srv::Trigger::Response::SharedPtr response) {
+        handle_stop_and_exit_request(request, response);
+      });
+  }
+  catch (const std::exception & exception)
+  {
+    RCLCPP_ERROR(
+      get_node()->get_logger(), "参数状态话题创建失败: %s", exception.what());
+    return controller_interface::CallbackReturn::ERROR;
+  }
+  trace_logging_enabled_.store(params_.trace_logging_enabled);
+
+  joint_names_ = params_.joints;
+  if (joint_names_.empty())
+  {
+    RCLCPP_ERROR(get_node()->get_logger(), "参数 'joints' 不能为空");
+    return controller_interface::CallbackReturn::ERROR;
+  }
+  for (const auto & joint : joint_names_)
+  {
+    if (joint.empty())
+    {
+      RCLCPP_ERROR(get_node()->get_logger(), "关节名不能为空");
+      return controller_interface::CallbackReturn::ERROR;
+    }
+  }
+
+  command_interface_types_ = params_.command_interfaces;
+  state_interface_types_ = params_.state_interfaces;
+  if (std::find(
+        command_interface_types_.begin(), command_interface_types_.end(),
+        hardware_interface::HW_IF_POSITION) == command_interface_types_.end())
+  {
+    RCLCPP_ERROR(get_node()->get_logger(), "第一版只支持 position 命令接口");
+    return controller_interface::CallbackReturn::ERROR;
+  }
+  if (std::find(
+        state_interface_types_.begin(), state_interface_types_.end(),
+        hardware_interface::HW_IF_POSITION) == state_interface_types_.end())
+  {
+    RCLCPP_ERROR(get_node()->get_logger(), "第一版要求 position 状态接口");
+    return controller_interface::CallbackReturn::ERROR;
+  }
+
+  // 纯配置只有一份校验：ROS 参数先转成纯输入，再由同一份纯解析器校验。
+  // 此阶段不写核心运行状态；on_configure 会重新读取并交给核心。
+  JtacConfiguration init_configuration;
+  ConfigurationError configuration_error;
+  if (!load_jtac_configuration(
+        params_, nullptr, ParameterVersions{}, init_configuration,
+        configuration_error, "", true))
+  {
+    RCLCPP_ERROR(
+      get_node()->get_logger(), "配置校验失败 [%s] %s: %s",
+      configuration_stage_name(configuration_error.stage),
+      configuration_error.field.c_str(), configuration_error.reason.c_str());
+    return controller_interface::CallbackReturn::ERROR;
+  }
+
+  // 导纳可选：关闭时不声明任何 admittance_controller.* 参数，也不认领 FT 接口。
+  if (init_configuration.enable_admittance)
+  {
+    core_.admittance_input_ = create_admittance_input();
+    if (core_.admittance_input_ == nullptr)
+    {
+      RCLCPP_ERROR(get_node()->get_logger(), "导纳已启用，但导纳规则/参数创建失败");
+      return controller_interface::CallbackReturn::ERROR;
+    }
+    const auto & ft_name = core_.admittance_input_->ft_sensor_name();
+    ft_sensor_name_ = ft_name;
+    if (init_configuration.ft.force_exit_enabled && ft_name.empty())
+    {
+      RCLCPP_ERROR(
+        get_node()->get_logger(),
+        "force_exit 需要真实 FT 输入；当前导纳实现没有 ft_sensor.name");
+      return controller_interface::CallbackReturn::ERROR;
+    }
+    if (!ft_name.empty())
+    {
+      force_torque_sensor_ =
+        std::make_unique<semantic_components::ForceTorqueSensor>(ft_name);
+    }
+    // 真实规则的工厂已拒绝空 ft_sensor.name；空名称仅用于测试注入的假实现。
+    std::string robot_description;
+    if (
+      !ft_name.empty() &&
+      (!get_node()->get_parameter("robot_description", robot_description) ||
+       robot_description.empty()))
+    {
+      RCLCPP_ERROR(
+        get_node()->get_logger(),
+        "导纳已启用，但控制器节点没有可用的 'robot_description' 参数");
+      return controller_interface::CallbackReturn::ERROR;
+    }
+  }
+
+  return controller_interface::CallbackReturn::SUCCESS;
+}
+
+bool MoonJtacController::assign_ft_interfaces(std::string & error)
+{
+  error.clear();
+  if (force_torque_sensor_ == nullptr)
+  {
+    return true;
+  }
+  if (!force_torque_sensor_->assign_loaned_state_interfaces(state_interfaces_))
+  {
+    error = "无法认领导纳所需的 FT 状态接口";
+    return false;
+  }
+  const auto find_interface = [this](
+    const std::string & name) -> std::optional<
+    std::reference_wrapper<hardware_interface::LoanedStateInterface>> {
+    for (auto & state_interface : state_interfaces_)
+    {
+      if (state_interface.get_name() == name)
+      {
+        return std::ref(state_interface);
+      }
+    }
+    return std::nullopt;
+  };
+  ft_valid_state_ = find_interface(ft_sensor_name_ + "/valid");
+  ft_age_state_ = find_interface(ft_sensor_name_ + "/age");
+  ft_sequence_state_ = find_interface(ft_sensor_name_ + "/sequence");
+  if (!ft_valid_state_ || !ft_age_state_ || !ft_sequence_state_)
+  {
+    error =
+      "FT 有效性接口缺失：需要 " + ft_sensor_name_ +
+      "/valid、/age、/sequence；未知新鲜度不能按有效输入处理";
+    return false;
+  }
+  RCLCPP_INFO(
+    get_node()->get_logger(),
+    "JTAC FT 有效性接口: %s/valid, /age (上限 %.3f s), /sequence",
+    ft_sensor_name_.c_str(), core_.ft_freshness_max_age_);
+  return true;
+}
+
+bool MoonJtacController::read_ft_metadata(FtMetadataView & view)
+{
+  // 封装只读取硬件接口并标记来源；尺寸/有限性/新鲜度规则由核心判定。
+  view = FtMetadataView{};
+  view.valid_present = ft_valid_state_.has_value();
+  view.age_present = ft_age_state_.has_value();
+  view.sequence_present = ft_sequence_state_.has_value();
+  if (view.valid_present)
+  {
+    view.valid = ft_valid_state_->get().get_value();
+  }
+  if (view.age_present)
+  {
+    view.age_seconds = ft_age_state_->get().get_value();
+  }
+  if (view.sequence_present)
+  {
+    view.sequence = ft_sequence_state_->get().get_value();
+  }
+  view.values_finite =
+    std::isfinite(view.valid) && std::isfinite(view.age_seconds) &&
+    std::isfinite(view.sequence);
+  return true;
+}
+
+bool MoonJtacController::read_wrench(WrenchView & view)
+{
+  view = WrenchView{};
+  if (force_torque_sensor_ == nullptr)
+  {
+    return false;
+  }
+  force_torque_sensor_->get_values_as_message(measured_wrench_);
+  view.raw = {
+    measured_wrench_.force.x, measured_wrench_.force.y,
+    measured_wrench_.force.z, measured_wrench_.torque.x,
+    measured_wrench_.torque.y, measured_wrench_.torque.z};
+  view.raw_valid = std::all_of(
+    view.raw.begin(), view.raw.end(),
+    [](double value) { return std::isfinite(value); });
+  return true;
+}
+
+std::unique_ptr<AdmittanceInput> MoonJtacController::create_admittance_input()
+{
+  std::string error;
+  auto input = make_admittance_rule_input(
+    get_node(), "admittance_controller.", joint_names_, command_interface_types_,
+    state_interface_types_, error);
+  if (input == nullptr)
+  {
+    RCLCPP_ERROR(get_node()->get_logger(), "%s", error.c_str());
+  }
+  return input;
+}
+
+std::vector<std::pair<std::string, std::string>>
+MoonJtacController::effective_configuration_entries() const
+{
+  std::vector<std::pair<std::string, std::string>> entries;
+  const auto add = [&entries](const std::string & key, const std::string & value) {
+      entries.emplace_back(key, value);
+    };
+  const auto add_double = [&add](const std::string & key, double value) {
+      add(key, canonical_configuration_double(value));
+    };
+  const auto add_bool = [&add](const std::string & key, bool value) {
+      add(key, value ? "true" : "false");
+    };
+  const auto add_int = [&add](const std::string & key, int64_t value) {
+      add(key, std::to_string(value));
+    };
+
+  add("joints", canonical_array(params_.joints));
+  add("command_interfaces", canonical_array(params_.command_interfaces));
+  add("state_interfaces", canonical_array(params_.state_interfaces));
+  add("action_name", params_.action_name);
+  add_bool("enable_admittance", params_.enable_admittance);
+  add_bool("fixed_configuration", params_.fixed_configuration);
+  add_double("alpha", params_.alpha);
+  add("position_min", canonical_array(params_.position_min));
+  add("position_max", canonical_array(params_.position_max));
+  add("max_velocity", canonical_array(params_.max_velocity));
+  add("max_acceleration", canonical_array(params_.max_acceleration));
+  add_int(
+    "max_trajectory_points",
+    static_cast<int64_t>(params_.max_trajectory_points));
+  add_double("max_trajectory_duration", params_.max_trajectory_duration);
+  add_double("start_position_tolerance", params_.start_position_tolerance);
+  add_double("start_velocity_tolerance", params_.start_velocity_tolerance);
+  add_double("goal_start_lateness_tolerance", params_.goal_start_lateness_tolerance);
+  add_double("endpoint_velocity_tolerance", params_.endpoint_velocity_tolerance);
+
+  add_double("default_path_position_tolerance",
+    params_.default_path_position_tolerance);
+  add("default_path_position_tolerance_per_joint",
+    canonical_array(params_.default_path_position_tolerance_per_joint));
+  add_double("default_goal_position_tolerance",
+    params_.default_goal_position_tolerance);
+  add("default_goal_position_tolerance_per_joint",
+    canonical_array(params_.default_goal_position_tolerance_per_joint));
+  add_double("default_goal_velocity_tolerance",
+    params_.default_goal_velocity_tolerance);
+  add("default_goal_velocity_tolerance_per_joint",
+    canonical_array(params_.default_goal_velocity_tolerance_per_joint));
+  add_double("following_position_tolerance",
+    params_.following_position_tolerance);
+  add("following_position_tolerance_per_joint",
+    canonical_array(params_.following_position_tolerance_per_joint));
+  add_double("completion_position_tolerance",
+    params_.completion_position_tolerance);
+  add("completion_position_tolerance_per_joint",
+    canonical_array(params_.completion_position_tolerance_per_joint));
+  add_double("completion_velocity_tolerance",
+    params_.completion_velocity_tolerance);
+  add("completion_velocity_tolerance_per_joint",
+    canonical_array(params_.completion_velocity_tolerance_per_joint));
+  add_double("control_period.min", params_.control_period.min);
+  add_double("control_period.max", params_.control_period.max);
+  add_double("goal_completion_timeout", params_.goal_completion_timeout);
+
+  add("stop.stop_deceleration", canonical_array(params_.stop.stop_deceleration));
+  add("stop.stopped_velocity_tolerance",
+    canonical_array(params_.stop.stopped_velocity_tolerance));
+  add("stop.stop_position_tolerance",
+    canonical_array(params_.stop.stop_position_tolerance));
+  add("stop.stop_following_error", canonical_array(params_.stop.stop_following_error));
+  add("stop.stop_position_margin", canonical_array(params_.stop.stop_position_margin));
+  add_double("stop.stop_settle_duration", params_.stop.stop_settle_duration);
+  add_double("stop.stop_timeout", params_.stop.stop_timeout);
+
+  add_double("ft_freshness_max_age", params_.ft_freshness_max_age);
+  add_bool("force_exit.enabled", params_.force_exit.enabled);
+  add("force_exit.max_force", canonical_array(params_.force_exit.max_force));
+  add("force_exit.max_torque", canonical_array(params_.force_exit.max_torque));
+
+  // 模型本身很长，只把摘要和长度写入运行记录；摘要仍参与配置摘要。
+  std::string robot_description;
+  if (get_node()->get_parameter("robot_description", robot_description))
+  {
+    add_int("robot_description.size", static_cast<int64_t>(robot_description.size()));
+    add("robot_description.digest",
+      configuration_digest({{"robot_description", robot_description}}));
+  }
+
+  // 导纳块的实际参数来自参数服务器，而不是脚本内保存的副本：
+  // 读取前缀可覆盖运动学、FT、重力补偿、导纳增益和导纳 stop.*。
+  std::map<std::string, rclcpp::Parameter> nested;
+  if (
+    get_node()->get_node_parameters_interface()->get_parameters_by_prefix(
+      "admittance_controller", nested))
+  {
+    for (const auto & entry : nested)
+    {
+      if (entry.first == "robot_description")
+      {
+        add_int(
+          "admittance_controller.robot_description.size",
+          static_cast<int64_t>(entry.second.as_string().size()));
+        add(
+          "admittance_controller.robot_description.digest",
+          configuration_digest({{"robot_description", entry.second.as_string()}}));
+        continue;
+      }
+      add(
+        "admittance_controller." + entry.first,
+        canonical_parameter(entry.second));
+    }
+  }
+  std::sort(
+    entries.begin(), entries.end(),
+    [](const auto & left, const auto & right) { return left.first < right.first; });
+  return entries;
+}
+
+std::vector<std::pair<std::string, std::string>>
+MoonJtacController::default_tolerance_entries() const
+{
+  std::vector<std::pair<std::string, std::string>> entries;
+  const auto add = [&entries](const std::string & key, const std::string & value) {
+      entries.emplace_back(key, value);
+    };
+  const auto add_double = [&add](const std::string & key, double value) {
+      add(key, canonical_configuration_double(value));
+    };
+  add_double("path.default_position", core_.tolerance_defaults_.path_position);
+  add("path.per_joint", canonical_array(core_.tolerance_defaults_.path_position_per_joint));
+  add_double("goal.default_position", core_.tolerance_defaults_.goal_position);
+  add("goal.position_per_joint",
+    canonical_array(core_.tolerance_defaults_.goal_position_per_joint));
+  add_double("goal.default_velocity", core_.tolerance_defaults_.goal_velocity);
+  add("goal.velocity_per_joint",
+    canonical_array(core_.tolerance_defaults_.goal_velocity_per_joint));
+  add_double("following.position", core_.tolerance_defaults_.following_position);
+  add("following.per_joint",
+    canonical_array(core_.tolerance_defaults_.following_position_per_joint));
+  add_double("completion.position", core_.tolerance_defaults_.completion_position);
+  add("completion.position_per_joint",
+    canonical_array(core_.tolerance_defaults_.completion_position_per_joint));
+  add_double("completion.velocity", core_.tolerance_defaults_.completion_velocity);
+  add("completion.velocity_per_joint",
+    canonical_array(core_.tolerance_defaults_.completion_velocity_per_joint));
+  add_double("completion.endpoint_velocity", params_.endpoint_velocity_tolerance);
+  add_double("completion.goal_completion_timeout",
+    core_.tolerance_defaults_.completion_timeout);
+  add_double("start.position", params_.start_position_tolerance);
+  add_double("start.velocity", params_.start_velocity_tolerance);
+  add_double("start.lateness", params_.goal_start_lateness_tolerance);
+  return entries;
+}
+
+void MoonJtacController::build_configuration_record()
+{
+  configuration_code_version_ = configuration_code_version();
+  configuration_session_id_ =
+    new_configuration_session_id(get_node()->get_name());
+  configuration_name_ = params_.configuration_name.empty()
+    ? "未命名配置" : params_.configuration_name;
+  configuration_source_ = params_.configuration_source.empty()
+    ? "(未提供配置来源)" : params_.configuration_source;
+  configuration_source_digest_ = params_.configuration_source_digest;
+  configuration_record_dir_ = params_.configuration_record_dir;
+  configuration_parameter_digest_ =
+    configuration_digest(effective_configuration_entries());
+  configuration_default_tolerances_ = default_tolerance_entries();
+
+  if (params_.configuration_name.empty())
+  {
+    RCLCPP_WARN(
+      get_node()->get_logger(),
+      "[配置记录] configuration_name 为空，本次运行使用占位名称；"
+      "正式入口必须提供配置名称");
+  }
+
+  ConfigurationRecord record;
+  record.name = configuration_name_;
+  record.source = configuration_source_;
+  record.source_digest = configuration_source_digest_;
+  record.session_id = configuration_session_id_;
+  record.controller = get_node()->get_name();
+  record.code_version = configuration_code_version_;
+  record.parameter_digest = configuration_parameter_digest_;
+  record.fixed_configuration = core_.fixed_configuration_;
+  record.admittance_enabled = core_.admittance_enabled_;
+  record.force_exit_enabled = core_.force_exit_enabled_;
+  record.ft_sensor = ft_sensor_name_;
+  record.action_name = params_.action_name;
+  record.joints = joint_names_;
+  record.raw_wrench_frame = core_.raw_wrench_frame_;
+  record.compensated_wrench_frame = core_.compensated_wrench_frame_;
+  record.joint_count = joint_names_.size();
+  record.motion_version = core_.parameter_version_.load(std::memory_order_acquire);
+  record.admittance_version =
+    core_.admittance_parameter_version_.load(std::memory_order_acquire);
+  record.stop_version = core_.stop_parameter_version_.load(std::memory_order_acquire);
+  record.parameters = effective_configuration_entries();
+  record.default_tolerances = configuration_default_tolerances_;
+
+  RCLCPP_INFO(
+    get_node()->get_logger(),
+    "[配置记录] 名称=\"%s\" 控制器=%s 会话=%s 参数摘要=%s 代码版本=%s",
+    configuration_name_.c_str(), record.controller.c_str(),
+    configuration_session_id_.c_str(), configuration_parameter_digest_.c_str(),
+    configuration_code_version_.c_str());
+  RCLCPP_INFO(
+    get_node()->get_logger(),
+    "[配置记录] 来源=\"%s\" 生成快照摘要=\"%s\" 固定配置=%s "
+    "参数版本(motion=%llu, admittance=%llu, stop=%llu)",
+    configuration_source_.c_str(),
+    configuration_source_digest_.empty()
+      ? "(未提供)" : configuration_source_digest_.c_str(),
+    core_.fixed_configuration_ ? "true" : "false",
+    static_cast<unsigned long long>(record.motion_version),
+    static_cast<unsigned long long>(record.admittance_version),
+    static_cast<unsigned long long>(record.stop_version));
+  for (const auto & entry : configuration_default_tolerances_)
+  {
+    RCLCPP_INFO(
+      get_node()->get_logger(), "[配置记录] 默认容差 %s=%s",
+      entry.first.c_str(), entry.second.c_str());
+  }
+
+  configuration_record_path_.clear();
+  const std::string path = write_configuration_record(record);
+  if (!path.empty())
+  {
+    configuration_record_path_ = path;
+    record.record_path = path;
+    RCLCPP_INFO(
+      get_node()->get_logger(),
+      "[配置记录] 本次实际加载参数已保存: %s", path.c_str());
+  }
+  else if (configuration_record_dir_.empty())
+  {
+    RCLCPP_INFO(
+      get_node()->get_logger(),
+      "[配置记录] 未设置 configuration_record_dir，本次不落盘；"
+      "日志中的参数摘要仍对应当前加载值");
+  }
+  // 先落盘再发布身份：identity JSON 中的 record_path 必须指向本次已写出的
+  // 完整参数记录，日志器才能仅凭日志目录重建参数快照。
+  publish_configuration_status(record);
+}
+
+std::string MoonJtacController::write_configuration_record(
+  const ConfigurationRecord & record) const
+{
+  if (configuration_record_dir_.empty())
+  {
+    return {};
+  }
+  std::error_code error;
+  const std::filesystem::path directory(configuration_record_dir_);
+  std::filesystem::create_directories(directory, error);
+  if (error)
+  {
+    RCLCPP_WARN(
+      get_node()->get_logger(),
+      "[配置记录] 无法创建记录目录 %s: %s",
+      directory.string().c_str(), error.message().c_str());
+    return {};
+  }
+  const std::filesystem::path path =
+    directory / configuration_record_filename(record);
+  std::ofstream stream(path, std::ios::out | std::ios::trunc);
+  if (!stream)
+  {
+    RCLCPP_WARN(
+      get_node()->get_logger(),
+      "[配置记录] 无法写入运行记录 %s", path.string().c_str());
+    return {};
+  }
+  stream << configuration_record_json(record) << '\n';
+  if (!stream)
+  {
+    RCLCPP_WARN(
+      get_node()->get_logger(),
+      "[配置记录] 写入运行记录失败 %s", path.string().c_str());
+    return {};
+  }
+  return path.string();
+}
+
+ConfigurationRecord MoonJtacController::current_configuration_record() const
+{
+  ConfigurationRecord record;
+  record.name = configuration_name_;
+  record.source = configuration_source_;
+  record.source_digest = configuration_source_digest_;
+  record.session_id = configuration_session_id_;
+  record.controller = get_node()->get_name();
+  record.code_version = configuration_code_version_;
+  record.parameter_digest = configuration_parameter_digest_;
+  record.fixed_configuration = core_.fixed_configuration_;
+  record.admittance_enabled = core_.admittance_enabled_;
+  record.force_exit_enabled = core_.force_exit_enabled_;
+  record.ft_sensor = ft_sensor_name_;
+  record.action_name = params_.action_name;
+  record.joints = joint_names_;
+  record.raw_wrench_frame = core_.raw_wrench_frame_;
+  record.compensated_wrench_frame = core_.compensated_wrench_frame_;
+  record.record_path = configuration_record_path_;
+  record.joint_count = joint_names_.size();
+  record.motion_version = core_.parameter_version_.load(std::memory_order_acquire);
+  record.admittance_version =
+    core_.admittance_parameter_version_.load(std::memory_order_acquire);
+  record.stop_version = core_.stop_parameter_version_.load(std::memory_order_acquire);
+  return record;
+}
+
+void MoonJtacController::publish_configuration_status(
+  const ConfigurationRecord & record)
+{
+  if (configuration_status_publisher_ == nullptr)
+  {
+    return;
+  }
+  std_msgs::msg::String message;
+  message.data = configuration_identity_json(
+    record, get_node()->now().nanoseconds());
+  configuration_status_publisher_->publish(message);
+}
+
+void MoonJtacController::handle_stop_and_exit_request(
+  const std_srvs::srv::Trigger::Request::SharedPtr /*request*/,
+  std_srvs::srv::Trigger::Response::SharedPtr response)
+{
+  response->success = true;
+  if (!core_.configured() || !core_.active())
+  {
+    exit_phase_.store(static_cast<uint8_t>(ExitPhase::NotActive));
+    exit_stop_confirmed_.store(false, std::memory_order_release);
+    {
+      std::lock_guard<std::mutex> lock(non_realtime_mutex_);
+      exit_detail_ = "controller not active; no motion is owned by this instance";
+      publish_exit_status_locked();
+    }
+    response->message =
+      "controller not active; no motion request accepted; "
+      "safe to unload this inactive instance";
+    return;
+  }
+
+  {
+    std::lock_guard<std::mutex> lock(non_realtime_mutex_);
+    if (exit_requested_.load(std::memory_order_acquire))
+    {
+      publish_exit_status_locked();
+      response->message =
+        "stop-and-exit already requested; wait for ~/exit_status phase=stopped "
+        "with stop_confirmed=true before deactivate/unload";
+      return;
+    }
+    exit_requested_.store(true, std::memory_order_release);
+    exit_requested_at_ = std::chrono::steady_clock::now();
+    exit_stop_confirmed_.store(false, std::memory_order_release);
+
+    if (core_.state_machine_.state() == admittance_controller::ExecutionState::Fault)
+    {
+      exit_phase_.store(static_cast<uint8_t>(ExitPhase::Fault));
+      exit_detail_ = "controller is already Fault; no automatic mode fallback";
+      publish_exit_status_locked();
+      response->message =
+        "controller already Fault; no automatic fallback. "
+        "Inspect ~/jtac_status and use the explicit abnormal exit path";
+      return;
+    }
+
+    exit_phase_.store(static_cast<uint8_t>(ExitPhase::Stopping));
+    const size_t slot = core_.goal_ledger_.active_slot();
+    const auto * context =
+      slot == GoalLedger::kInvalidSlot ? nullptr : core_.goal_ledger_.context(slot);
+    if (context != nullptr && core_.goal_ledger_.is_active(slot))
+    {
+      exit_goal_id_.store(context->goal_id, std::memory_order_release);
+      PendingCancel cancel;
+      cancel.slot = slot;
+      cancel.goal_id = context->goal_id;
+      cancel.execution_generation = context->execution_generation;
+      cancel.request_sequence = core_.next_cancel_sequence_++;
+      pending_cancel_.writeFromNonRT(cancel);
+      exit_detail_ =
+        "cancel requested for active goal; waiting for controlled stop confirmation";
+      response->message =
+        "stop requested for this controller only (goal_id=" +
+        std::to_string(context->goal_id) +
+        "); wait for ~/exit_status phase=stopped with stop_confirmed=true "
+        "before deactivate/unload";
+    }
+    else
+    {
+      exit_goal_id_.store(0, std::memory_order_release);
+      exit_detail_ =
+        "no active goal; waiting for Hold feedback stationary confirmation";
+      response->message =
+        "no active goal; waiting for stationary Hold confirmation before "
+        "deactivate/unload";
+    }
+    publish_exit_status_locked();
+  }
+}
+
+void MoonJtacController::update_exit_state_locked()
+{
+  if (!exit_requested_.load(std::memory_order_acquire))
+  {
+    return;
+  }
+  const auto phase = static_cast<ExitPhase>(
+    exit_phase_.load(std::memory_order_acquire));
+  if (
+    phase != ExitPhase::Stopping &&
+    phase != ExitPhase::Stopped && phase != ExitPhase::Fault)
+  {
+    return;
+  }
+  // 接收/回收与本函数共用非实时锁；账本最多有一个 Reserved/Active 目标。
+  // 必须先查活动/预留目标，再查结果：RT 若在两次读取间决定终态，
+  // 后一次仍会看到 ResultReady；发送回收只能由持有本锁的非实时侧完成。
+  const bool outstanding_goal =
+    core_.goal_ledger_.has_active_goal() || core_.goal_ledger_.has_pending_results();
+  if (phase == ExitPhase::Stopped)
+  {
+    exit_detail_ =
+      "stop confirmed by feedback and target terminal decided; "
+      "safe to deactivate/unload";
+  }
+  else if (phase == ExitPhase::Stopping)
+  {
+    if (core_.state_machine_.state() == admittance_controller::ExecutionState::Fault)
+    {
+      exit_phase_.store(static_cast<uint8_t>(ExitPhase::Fault));
+      exit_stop_confirmed_.store(false, std::memory_order_release);
+      exit_detail_ =
+        "controller entered Fault while stopping; stop is not confirmed";
+    }
+    else if (outstanding_goal)
+    {
+      exit_detail_ = "waiting for goal terminal delivery before deactivate/unload";
+    }
+    else if (!core_.goal_ledger_.has_active_goal())
+    {
+      if (
+        core_.state_machine_.state() == admittance_controller::ExecutionState::Hold &&
+        (exit_stop_confirmed_.load(std::memory_order_acquire) ||
+        core_.takeover_stationary_verified_.load(std::memory_order_acquire)))
+      {
+        exit_phase_.store(static_cast<uint8_t>(ExitPhase::Stopped));
+        exit_stop_confirmed_.store(true, std::memory_order_release);
+        exit_detail_ =
+          "Hold feedback is stationary; stop confirmed; safe to deactivate/unload";
+      }
+      else
+      {
+        const double timeout = std::max(2.0, core_.stop_timeout_ + 1.0);
+        if (
+          exit_requested_at_ != std::chrono::steady_clock::time_point{} &&
+          std::chrono::steady_clock::now() - exit_requested_at_ >
+          std::chrono::duration<double>(timeout))
+        {
+          exit_phase_.store(static_cast<uint8_t>(ExitPhase::Fault));
+          exit_stop_confirmed_.store(false, std::memory_order_release);
+          exit_detail_ =
+            "no active goal but Hold feedback did not confirm stationary before "
+            "exit timeout; stop not confirmed";
+        }
+      }
+    }
+  }
+  publish_exit_status_locked();
+}
+
+void MoonJtacController::publish_exit_status_locked()
+{
+  if (exit_status_publisher_ == nullptr)
+  {
+    return;
+  }
+  const uint8_t phase = exit_phase_.load(std::memory_order_acquire);
+  const bool confirmed = exit_stop_confirmed_.load(std::memory_order_acquire);
+  if (
+    phase == last_exit_phase_published_ &&
+    confirmed == last_exit_confirmed_published_ &&
+    exit_detail_ == last_exit_detail_published_)
+  {
+    return;
+  }
+  last_exit_phase_published_ = phase;
+  last_exit_confirmed_published_ = confirmed;
+  last_exit_detail_published_ = exit_detail_;
+  const char * phase_name = "idle";
+  switch (static_cast<ExitPhase>(phase))
+  {
+    case ExitPhase::Stopping:
+      phase_name = "stopping";
+      break;
+    case ExitPhase::Stopped:
+      phase_name = "stopped";
+      break;
+    case ExitPhase::Fault:
+      phase_name = "fault";
+      break;
+    case ExitPhase::NotActive:
+      phase_name = "not_active";
+      break;
+    case ExitPhase::Idle:
+    default:
+      break;
+  }
+  std_msgs::msg::String message;
+  message.data =
+    std::string("{\"phase\":\"") + phase_name +
+    "\",\"stop_confirmed\":" + (confirmed ? "true" : "false") +
+    ",\"stop_unconfirmed\":" + (confirmed ? "false" : "true") +
+    ",\"goal_id\":" +
+    std::to_string(exit_goal_id_.load(std::memory_order_acquire)) +
+    ",\"detail\":\"" + json_escape_text(exit_detail_) + "\"}";
+  exit_status_publisher_->publish(message);
+}
+
+namespace
+{
+bool ends_with(const std::string & value, const char * suffix)
+{
+  const size_t suffix_length = std::strlen(suffix);
+  return value.size() >= suffix_length &&
+         value.compare(value.size() - suffix_length, suffix_length, suffix) == 0;
+}
+
+bool is_runtime_update_flag(const std::string & name)
+{
+  return ends_with(name, "enable_parameter_update_without_reactivation");
+}
+
+bool is_trace_flag(const std::string & name)
+{
+  return ends_with(name, "trace_logging_enabled");
+}
+}  // namespace
+
+rcl_interfaces::msg::SetParametersResult MoonJtacController::on_parameter_set(
+  const std::vector<rclcpp::Parameter> & parameters)
+{
+  rcl_interfaces::msg::SetParametersResult result;
+  result.successful = true;
+  if (!core_.configured())
+  {
+    // 初始化阶段 generated ParamListener 会写入声明默认值；这些不是运行时修改，
+    // 由 on_configure 统一读取和校验。此时也不发布参数生效状态。
+    return result;
+  }
+
+  std::vector<std::string> changed_names;
+  changed_names.reserve(parameters.size());
+  bool has_motion = false;
+  bool has_stop = false;
+  bool has_immutable = false;
+  bool has_runtime_flag = false;
+  bool runtime_update_enabled = false;
+  bool has_trace_flag = false;
+  bool trace_enabled = false;
+  bool has_feedback_rate = false;
+  bool has_diagnostic_rate = false;
+  double feedback_rate = 0.0;
+  double diagnostic_rate = 0.0;
+
+  for (const auto & parameter : parameters)
+  {
+    const std::string & name = parameter.get_name();
+    changed_names.push_back(name);
+    if (is_runtime_update_flag(name))
+    {
+      has_runtime_flag = true;
+      runtime_update_enabled =
+        parameter.get_type() == rclcpp::ParameterType::PARAMETER_BOOL &&
+        parameter.as_bool();
+      continue;
+    }
+    if (is_trace_flag(name))
+    {
+      has_trace_flag = true;
+      trace_enabled =
+        parameter.get_type() == rclcpp::ParameterType::PARAMETER_BOOL &&
+        parameter.as_bool();
+    }
+    const bool feedback_rate_parameter =
+      ends_with(name, "feedback_rate_hz");
+    const bool diagnostic_rate_parameter =
+      ends_with(name, "diagnostic_rate_hz");
+    if (feedback_rate_parameter || diagnostic_rate_parameter)
+    {
+      const bool valid =
+        parameter.get_type() == rclcpp::ParameterType::PARAMETER_DOUBLE &&
+        std::isfinite(parameter.as_double()) && parameter.as_double() >= 0.0;
+      if (!valid)
+      {
+        result.successful = false;
+        result.reason = "反馈/诊断频率必须是非负有限数";
+        publish_parameter_status(
+          ParameterClass::Diagnostic, ParameterDecision::Rejected,
+          changed_names, "feedback_rate_hz and diagnostic_rate_hz must be "
+          "finite and non-negative");
+        return result;
+      }
+      if (feedback_rate_parameter)
+      {
+        has_feedback_rate = true;
+        feedback_rate = parameter.as_double();
+      }
+      else
+      {
+        has_diagnostic_rate = true;
+        diagnostic_rate = parameter.as_double();
+      }
+    }
+    switch (classify_parameter(name))
+    {
+      case ParameterClass::Immutable:
+        // generated ParamListener 在构造时会写入结构参数的默认值；配置前允许，
+        // 真正生效仍要等 on_configure。配置完成后结构参数一律拒绝。
+        if (core_.configured())
+        {
+          has_immutable = true;
+        }
+        break;
+      case ParameterClass::Motion:
+        has_motion = true;
+        break;
+      case ParameterClass::Stop:
+        has_stop = true;
+        break;
+      case ParameterClass::Diagnostic:
+      default:
+        break;
+    }
+  }
+
+  // 未在同一事务内给出开关时，读取当前生效值。
+  if (!has_runtime_flag)
+  {
+    const std::string flag =
+      "admittance_controller.enable_parameter_update_without_reactivation";
+    runtime_update_enabled =
+      !get_node()->has_parameter(flag) || get_node()->get_parameter(flag).as_bool();
+  }
+
+  if (has_immutable)
+  {
+    result.successful = false;
+    result.reason =
+      "结构性参数不能在运行时修改（需要重新配置控制器）: " +
+      changed_names.front();
+    publish_parameter_status(
+      ParameterClass::Immutable, ParameterDecision::Rejected, changed_names,
+      "immutable parameter requires reconfigure");
+    return result;
+  }
+  // 第一版固定配置：运动/导纳/停止参数在配置期确定，运行时直接拒绝整次
+  // 事务，不进入“接受后延期”的路径。混入诊断项的原子请求也整次失败。
+  if (
+    core_.fixed_configuration_ &&
+    (has_motion || has_stop || has_runtime_flag))
+  {
+    result.successful = false;
+    result.reason =
+      "第一版使用固定配置，请停止并重新加载控制器后再修改运动/导纳/停止参数";
+    publish_parameter_status(
+      has_motion
+        ? ParameterClass::Motion
+        : (has_stop ? ParameterClass::Stop : ParameterClass::Diagnostic),
+      ParameterDecision::Rejected, changed_names,
+      "fixed configuration; stop and reload the controller to change motion parameters");
+    return result;
+  }
+  if ((has_motion || has_stop) && !runtime_update_enabled)
+  {
+    result.successful = false;
+    result.reason =
+      "导纳运行时参数更新已关闭（enable_parameter_update_without_reactivation=false）";
+    publish_parameter_status(
+      ParameterClass::Motion, ParameterDecision::Rejected, changed_names,
+      "runtime admittance update disabled");
+    return result;
+  }
+
+  const ParameterClass status_class = has_motion
+    ? ParameterClass::Motion
+    : (has_stop ? ParameterClass::Stop : ParameterClass::Diagnostic);
+  // 参数设置回调运行时，rclcpp 尚未把新值提交到参数服务器；此时调用
+  // apply_parameters_update() 会读到旧值。因此运动/停止参数一律先记录：
+  // 空闲时由下一个非实时定时周期应用，有活动目标时由下一个目标接收应用。
+  ParameterDecision decision = ParameterDecision::Applied;
+  std::string detail;
+  if (has_motion || has_stop)
+  {
+    std::lock_guard<std::mutex> lock(non_realtime_mutex_);
+    const bool motion_owned =
+      core_.goal_active_.load(std::memory_order_acquire) || !core_.configured();
+    decision = ParameterDecision::Deferred;
+    pending_motion_parameter_update_.store(has_motion, std::memory_order_release);
+    pending_stop_parameter_update_.store(has_stop, std::memory_order_release);
+    deferred_parameter_names_ = changed_names;
+    detail = motion_owned
+      ? "accepted; applies at the next goal acceptance"
+      : "accepted; applies on the next non-realtime cycle";
+  }
+  else
+  {
+    detail = "diagnostic parameter applied immediately";
+  }
+
+  if (has_trace_flag)
+  {
+    // 诊断开关不影响运动，只控制非实时侧是否消费轨迹记录。
+    trace_logging_enabled_.store(trace_enabled, std::memory_order_release);
+  }
+  if (has_feedback_rate)
+  {
+    feedback_rate_hz_ = feedback_rate;
+  }
+  if (has_diagnostic_rate)
+  {
+    diagnostic_rate_hz_ = diagnostic_rate;
+  }
+
+  publish_parameter_status(status_class, decision, changed_names, detail);
+  return result;
+}
+
+bool MoonJtacController::apply_admittance_parameters_locked()
+{
+  stop_parameter_apply_rejected_ = false;
+  if (core_.fixed_configuration_)
+  {
+    // 固定配置模式不应产生待应用请求；保留旧代码路径但绝不触发应用。
+    pending_motion_parameter_update_.store(false, std::memory_order_release);
+    pending_stop_parameter_update_.store(false, std::memory_order_release);
+    deferred_parameter_names_.clear();
+    return false;
+  }
+  if (
+    !pending_motion_parameter_update_.load(std::memory_order_acquire) &&
+    !pending_stop_parameter_update_.load(std::memory_order_acquire))
+  {
+    return false;
+  }
+  const bool motion_pending =
+    pending_motion_parameter_update_.exchange(false, std::memory_order_acq_rel);
+  const bool stop_pending =
+    pending_stop_parameter_update_.exchange(false, std::memory_order_acq_rel);
+  bool changed = false;
+
+  // 导纳参数只能由导纳规则应用；导纳关闭时没有可应用的运动参数，
+  // 但停止参数仍然独立生效，不能因为 core_.admittance_input_ 为空而一起丢弃。
+  if (motion_pending && core_.admittance_input_ != nullptr)
+  {
+    const uint64_t before = core_.admittance_input_->parameter_version();
+    try
+    {
+      core_.admittance_input_->update_parameters();
+    }
+    catch (const std::exception & exception)
+    {
+      // 参数刷新失败时保持旧版本，不把半更新后的配置固化进任何目标。
+      RCLCPP_ERROR(
+        get_node()->get_logger(), "导纳参数应用失败（保持旧版本）: %s",
+        exception.what());
+    }
+    const uint64_t after = core_.admittance_input_->parameter_version();
+    if (after != before)
+    {
+      core_.admittance_parameter_version_.store(after, std::memory_order_release);
+      core_.parameter_version_.fetch_add(1, std::memory_order_acq_rel);
+      changed = true;
+    }
+  }
+
+  if (stop_pending)
+  {
+    // 停止参数是顶层 stop.* 参数：只在非实时侧刷新并解析成定长快照。
+    // 解析失败时保留旧快照与旧版本，不能把半新半旧的停止边界交给实时周期。
+    try
+    {
+      params_ = parameter_handler_->get_params();
+    }
+    catch (const std::exception & exception)
+    {
+      RCLCPP_ERROR(
+        get_node()->get_logger(), "停止参数读取失败（保持旧版本）: %s",
+        exception.what());
+      return changed;
+    }
+    if (apply_ros_stop_parameters())
+    {
+      core_.stop_parameter_version_.fetch_add(1, std::memory_order_acq_rel);
+      changed = true;
+    }
+    else
+    {
+      stop_parameter_apply_rejected_ = true;
+      RCLCPP_ERROR(
+        get_node()->get_logger(),
+        "停止参数非法（保持旧版本）：数组长度必须为空或等于关节数，"
+        "减速度必须为正");
+    }
+  }
+  return changed;
+}
+
+bool MoonJtacController::apply_ros_stop_parameters()
+{
+  // 封装只读取顶层 stop.* 与位置边界；数组长度、正负性和边界一致性
+  // 由核心的唯一解析入口校验，失败时核心保留旧快照。
+  StopParameterInput input;
+  input.deceleration = params_.stop.stop_deceleration;
+  input.stopped_velocity_tolerance = params_.stop.stopped_velocity_tolerance;
+  input.position_tolerance = params_.stop.stop_position_tolerance;
+  input.following_error = params_.stop.stop_following_error;
+  input.position_margin = params_.stop.stop_position_margin;
+  input.settle_duration = params_.stop.stop_settle_duration;
+  input.timeout = params_.stop.stop_timeout;
+  input.position_min = params_.position_min;
+  input.position_max = params_.position_max;
+  return core_.apply_stop_parameters(input);
+}
+
+void MoonJtacController::apply_parameters_if_idle_locked()
+{
+  if (core_.fixed_configuration_)
+  {
+    pending_motion_parameter_update_.store(false, std::memory_order_release);
+    pending_stop_parameter_update_.store(false, std::memory_order_release);
+    deferred_parameter_names_.clear();
+    return;
+  }
+  if (
+    !pending_motion_parameter_update_.load(std::memory_order_acquire) &&
+    !pending_stop_parameter_update_.load(std::memory_order_acquire))
+  {
+    // 上一次应用失败或已由 handle_accepted 消费：不保留陈旧名称。
+    deferred_parameter_names_.clear();
+    return;
+  }
+  // 参数值在 set 事务完成后才可从参数服务器读取；这里已经是下一个非实时周期。
+  // 有活动目标时保持延迟，由 handle_accepted 在新目标启动前统一应用。
+  if (core_.goal_active_.load(std::memory_order_acquire) || !core_.configured())
+  {
+    return;
+  }
+  const bool version_changed = apply_admittance_parameters_locked();
+  if (deferred_parameter_names_.empty())
+  {
+    return;
+  }
+  bool has_stop = false;
+  bool has_motion = false;
+  for (const auto & name : deferred_parameter_names_)
+  {
+    const auto parameter_class = classify_parameter(name);
+    has_stop = has_stop || parameter_class == ParameterClass::Stop;
+    has_motion = has_motion || parameter_class == ParameterClass::Motion;
+  }
+  if (stop_parameter_apply_rejected_)
+  {
+    publish_parameter_status(
+      ParameterClass::Stop, ParameterDecision::Rejected,
+      deferred_parameter_names_,
+      "invalid stop values; previous values retained");
+  }
+  else
+  {
+    publish_parameter_status(
+      has_motion ? ParameterClass::Motion : ParameterClass::Stop,
+      ParameterDecision::Applied, deferred_parameter_names_,
+      version_changed ? "applied while idle"
+                      : "values applied; no configuration delta");
+  }
+  deferred_parameter_names_.clear();
+}
+
+void MoonJtacController::capture_parameter_versions(GoalContext & context) const
+{
+  context.parameter_version =
+    core_.parameter_version_.load(std::memory_order_acquire);
+  context.admittance_parameter_version =
+    core_.admittance_parameter_version_.load(std::memory_order_acquire);
+  context.stop_parameter_version =
+    core_.stop_parameter_version_.load(std::memory_order_acquire);
+}
+
+ParameterVersions MoonJtacController::current_parameter_versions() const
+{
+  return ParameterVersions{
+    core_.parameter_version_.load(std::memory_order_acquire),
+    core_.admittance_parameter_version_.load(std::memory_order_acquire),
+    core_.stop_parameter_version_.load(std::memory_order_acquire)};
+}
+
+void MoonJtacController::publish_parameter_status(
+  ParameterClass parameter_class, ParameterDecision decision,
+  const std::vector<std::string> & names, const std::string & detail)
+{
+  if (parameter_status_publisher_ == nullptr)
+  {
+    return;
+  }
+  ParameterUpdateStatus status;
+  status.sequence =
+    parameter_status_sequence_.fetch_add(1, std::memory_order_acq_rel) + 1;
+  status.parameter_class = parameter_class;
+  status.decision = decision;
+  status.names = names;
+  status.versions = current_parameter_versions();
+  status.detail = detail;
+  status.session_id = configuration_session_id_;
+  status.published_ns = get_node()->now().nanoseconds();
+
+  std_msgs::msg::String message;
+  message.data = parameter_status_json(status);
+  parameter_status_publisher_->publish(message);
+
+  if (decision == ParameterDecision::Deferred)
+  {
+    RCLCPP_INFO(
+      get_node()->get_logger(),
+      "参数修改已接受并延后（下一个目标接收时生效）: %s",
+      message.data.c_str());
+  }
+  else if (decision == ParameterDecision::Rejected)
+  {
+    RCLCPP_WARN(
+      get_node()->get_logger(), "参数修改被拒绝（保持原值）: %s",
+      message.data.c_str());
+  }
+}
+
+bool MoonJtacController::make_start_state(TrajectoryStartState & start)
+{
+  StartStateCheck check;
+  if (core_.make_start_state(start, check))
+  {
+    return true;
+  }
+  switch (check.rejection)
+  {
+    case StartStateRejection::NoSnapshot:
+      RCLCPP_WARN(
+        get_node()->get_logger(), "拒绝目标：尚无有效接管状态快照");
+      break;
+    case StartStateRejection::IncompleteSnapshot:
+      RCLCPP_WARN(
+        get_node()->get_logger(), "拒绝目标：接管速度/位置反馈不完整");
+      break;
+    case StartStateRejection::NonFinite:
+      RCLCPP_WARN(
+        get_node()->get_logger(), "拒绝目标：接管状态包含非有限值");
+      break;
+    case StartStateRejection::VelocityExceeded:
+      RCLCPP_WARN(
+        get_node()->get_logger(),
+        "拒绝目标：关节 %s 实际速度 %.6f 超过接管容差 %.6f",
+        joint_names_[check.joint].c_str(), check.value, check.limit);
+      break;
+    case StartStateRejection::PositionOffset:
+      RCLCPP_WARN(
+        get_node()->get_logger(),
+        "拒绝目标：关节 %s 实际位置偏离保持点 %.6f 超过容差 %.6f",
+        joint_names_[check.joint].c_str(), check.value, check.limit);
+      break;
+    case StartStateRejection::None:
+    default:
+      break;
+  }
+  return false;
+}
+
+controller_interface::InterfaceConfiguration
+MoonJtacController::command_interface_configuration() const
+{
+  controller_interface::InterfaceConfiguration configuration;
+  configuration.type = controller_interface::interface_configuration_type::INDIVIDUAL;
+  for (const auto & interface : command_interface_types_)
+  {
+    for (const auto & joint : joint_names_)
+    {
+      configuration.names.push_back(joint + "/" + interface);
+    }
+  }
+  return configuration;
+}
+
+controller_interface::InterfaceConfiguration
+MoonJtacController::state_interface_configuration() const
+{
+  controller_interface::InterfaceConfiguration configuration;
+  configuration.type = controller_interface::interface_configuration_type::INDIVIDUAL;
+  for (const auto & interface : state_interface_types_)
+  {
+    for (const auto & joint : joint_names_)
+    {
+      configuration.names.push_back(joint + "/" + interface);
+    }
+  }
+  // 导纳开启时追加 FT 状态接口；关闭时不改变原有接口集合。
+  // 有效性/年龄/序列是显式输入，JTAC 不通过“力数值是否变化”猜测新鲜度。
+  if (force_torque_sensor_ != nullptr)
+  {
+    const auto ft_interfaces = force_torque_sensor_->get_state_interface_names();
+    configuration.names.insert(
+      configuration.names.end(), ft_interfaces.begin(), ft_interfaces.end());
+    configuration.names.push_back(ft_sensor_name_ + "/valid");
+    configuration.names.push_back(ft_sensor_name_ + "/age");
+    configuration.names.push_back(ft_sensor_name_ + "/sequence");
+  }
+  return configuration;
+}
+
+controller_interface::CallbackReturn MoonJtacController::on_configure(
+  const rclcpp_lifecycle::State & /*previous_state*/)
+{
+  try
+  {
+    params_ = parameter_handler_->get_params();
+  }
+  catch (const std::exception & exception)
+  {
+    RCLCPP_ERROR(get_node()->get_logger(), "参数刷新失败: %s", exception.what());
+    return controller_interface::CallbackReturn::ERROR;
+  }
+
+  // 纯配置只有一份校验与解析：ROS 参数 → 纯输入 → JtacConfiguration。
+  // 核心只有在全部校验和分配成功后才进入 Configured，失败不留下半有效实例。
+  JtacConfiguration configuration;
+  ConfigurationError configuration_error;
+  if (!load_jtac_configuration(
+        params_, nullptr, ParameterVersions{}, configuration,
+        configuration_error, "", true))
+  {
+    RCLCPP_ERROR(
+      get_node()->get_logger(), "配置校验失败 [%s] %s: %s",
+      configuration_stage_name(configuration_error.stage),
+      configuration_error.field.c_str(), configuration_error.reason.c_str());
+    return controller_interface::CallbackReturn::ERROR;
+  }
+
+  uint64_t configure_generation = 0;
+  {
+    // 结构参数在 on_init 已绑定到接口配置；configure 时若参数被改成另一组
+    // 关节/接口，必须拒绝，不能把新配置交给按旧名称认领的接口。
+    if (
+      configuration.joints != joint_names_ ||
+      configuration.command_interfaces != command_interface_types_ ||
+      configuration.state_interfaces != state_interface_types_)
+    {
+      RCLCPP_ERROR(
+        get_node()->get_logger(),
+        "配置的关节/接口与 on_init 绑定不一致；请重新加载控制器后再配置");
+      return controller_interface::CallbackReturn::ERROR;
+    }
+    // 与参数回调串行化：配置期整体替换参数时，不允许回调同时应用半新半旧的规则。
+    std::lock_guard<std::mutex> lock(non_realtime_mutex_);
+    // 上一轮清理因未送达结果而挂起：必须在同一把锁内完成或拒绝重新配置。
+    // 否则旧定时器可能在配置完成后执行挂起清理，把新一代核心清掉。
+    if (cleanup_pending_)
+    {
+      finish_pending_cleanup_locked();
+      if (cleanup_pending_)
+      {
+        RCLCPP_ERROR(
+          get_node()->get_logger(),
+          "上一轮清理仍有未送达目标结果，拒绝重新配置");
+        return controller_interface::CallbackReturn::ERROR;
+      }
+    }
+    const CoreOperationResult core_result = core_.configure(configuration);
+    if (!core_result.ok())
+    {
+      RCLCPP_ERROR(
+        get_node()->get_logger(), "核心配置失败（%u）: %s",
+        static_cast<unsigned>(core_result.status), core_result.detail.c_str());
+      return controller_interface::CallbackReturn::ERROR;
+    }
+    // 新配置代次在锁内生效：任何旧定时器回调都会在拿到锁后发现自己过期。
+    configure_generation = ++lifecycle_generation_;
+    cleanup_pending_ = false;
+    if (!core_.stop_configured_)
+    {
+      RCLCPP_WARN(
+        get_node()->get_logger(),
+        "未配置 stop.stop_deceleration：不具备软件受控停止能力，"
+        "取消/超限/计算失败将进入 Fault");
+    }
+    if (core_.admittance_enabled_)
+    {
+      RCLCPP_INFO(
+        get_node()->get_logger(),
+        "JTAC 力输入: 原始 %s -> 补偿后控制输入 %s",
+        core_.raw_wrench_frame_.c_str(), core_.compensated_wrench_frame_.c_str());
+    }
+
+    // 配置期是唯一允许整体替换运动参数的时刻：冻结当前版本前先清空延迟记录。
+    // 核心配置已把导纳规则的实际版本写回，后续目标接收只使用新的三元版本。
+    pending_motion_parameter_update_.store(false, std::memory_order_release);
+    pending_stop_parameter_update_.store(false, std::memory_order_release);
+    deferred_parameter_names_.clear();
+    exit_requested_.store(false, std::memory_order_release);
+    exit_phase_.store(static_cast<uint8_t>(ExitPhase::Idle), std::memory_order_release);
+    exit_stop_confirmed_.store(false, std::memory_order_release);
+    exit_goal_id_.store(0, std::memory_order_release);
+    exit_detail_.clear();
+    last_exit_phase_published_ = 255;
+    last_exit_confirmed_published_ = false;
+    last_exit_detail_published_.clear();
+    trace_logging_enabled_.store(
+      params_.trace_logging_enabled, std::memory_order_release);
+    feedback_rate_hz_ = configuration.timing.feedback_rate_hz;
+    diagnostic_rate_hz_ = configuration.timing.diagnostic_rate_hz;
+    last_feedback_publish_ = std::chrono::steady_clock::time_point{};
+    last_diagnostic_publish_ = std::chrono::steady_clock::time_point{};
+    last_diagnostic_sequence_ = 0;
+  }
+
+  // 记录本次配置实际加载的参数与运行身份。该调用只发生在配置期；
+  // 实时周期只读取预先复制的摘要/会话字段，不做参数查找或文件写入。
+  build_configuration_record();
+
+  // Action 接口：目标校验/接收在非实时回调；update() 只在周期边界消费已准备目标。
+  action_server_ = rclcpp_action::create_server<FollowJointTrajectory>(
+    get_node(), params_.action_name,
+    std::bind(&MoonJtacController::handle_goal, this, std::placeholders::_1, std::placeholders::_2),
+    std::bind(&MoonJtacController::handle_cancel, this, std::placeholders::_1),
+    std::bind(&MoonJtacController::handle_accepted, this, std::placeholders::_1));
+  if (!action_server_)
+  {
+    RCLCPP_ERROR(get_node()->get_logger(), "无法创建 FollowJointTrajectory Action 服务");
+    // 核心已配置但宿主适配未完成：回到未配置状态，不留下半有效实例。
+    core_.cleanup();
+    return controller_interface::CallbackReturn::ERROR;
+  }
+
+  // 结果发送独立于执行状态：定时器按目标槽位遍历待发送结果。
+  // 反馈快照也由非实时侧发布，实时线程只写快照。
+  completion_timer_ = get_node()->create_wall_timer(
+    std::chrono::milliseconds(20), [this, configure_generation]() {
+      completion_timer_tick(configure_generation);
+    });
+  pending_goal_.writeFromNonRT(PendingGoal{});
+  pending_cancel_.writeFromNonRT(PendingCancel{});
+  // 核心 configure 已重置账本/反馈通道；这里只清 ROS 句柄与诊断发布状态。
+  for (auto & handle : goal_handles_)
+  {
+    handle.reset();
+  }
+  last_reported_diagnostic_event_drops_ = 0;
+  trace_buffer_.reset();
+  cycle_sequence_ = 0;
+  reset_cycle_timing();
+  last_reported_trace_drops_ = 0;
+  return controller_interface::CallbackReturn::SUCCESS;
+}
+
+controller_interface::CallbackReturn MoonJtacController::on_activate(
+  const rclcpp_lifecycle::State & /*previous_state*/)
+{
+  if (!core_.configured())
+  {
+    return controller_interface::CallbackReturn::ERROR;
+  }
+  RCLCPP_INFO(
+    get_node()->get_logger(),
+    "[配置记录] 激活 名称=\"%s\" 会话=%s 参数摘要=%s 来源=\"%s\" 代码版本=%s",
+    configuration_name_.c_str(), configuration_session_id_.c_str(),
+    configuration_parameter_digest_.c_str(), configuration_source_.c_str(),
+    configuration_code_version_.c_str());
+  // 激活时再发布一次，确保晚启动的手动客户端也能从锁存话题读取身份。
+  publish_configuration_status(current_configuration_record());
+  position_state_.clear();
+  velocity_state_.clear();
+  position_command_.clear();
+  if (
+    !controller_interface::get_ordered_interfaces(
+      state_interfaces_, joint_names_, hardware_interface::HW_IF_POSITION, position_state_) ||
+    !controller_interface::get_ordered_interfaces(
+      command_interfaces_, joint_names_, hardware_interface::HW_IF_POSITION, position_command_))
+  {
+    RCLCPP_ERROR(get_node()->get_logger(), "位置状态/命令接口数量与关节数不一致");
+    return controller_interface::CallbackReturn::ERROR;
+  }
+  // 速度状态接口可选：声明了就必须能按关节顺序认领；否则容差检查改用差分估计。
+  const bool velocity_configured =
+    std::find(
+      state_interface_types_.begin(), state_interface_types_.end(),
+      hardware_interface::HW_IF_VELOCITY) != state_interface_types_.end();
+  if (
+    velocity_configured &&
+    !controller_interface::get_ordered_interfaces(
+      state_interfaces_, joint_names_, hardware_interface::HW_IF_VELOCITY, velocity_state_))
+  {
+    RCLCPP_ERROR(get_node()->get_logger(), "速度状态接口数量与关节数不一致");
+    return controller_interface::CallbackReturn::ERROR;
+  }
+  // FT 接口在激活时认领；停用会释放，下一次激活重新认领六维与有效性接口。
+  if (force_torque_sensor_ != nullptr)
+  {
+    std::string ft_error;
+    if (!assign_ft_interfaces(ft_error))
+    {
+      RCLCPP_ERROR(get_node()->get_logger(), "%s", ft_error.c_str());
+      return controller_interface::CallbackReturn::ERROR;
+    }
+  }
+
+  // 封装读取一次纯反馈快照；速度接口不可用时明确标记 Unavailable。
+  const size_t joint_count = joint_names_.size();
+  feedback_input_.positions.assign(joint_count, 0.0);
+  feedback_input_.velocities.assign(joint_count, 0.0);
+  read_joint_feedback(get_node()->now().nanoseconds(), feedback_input_);
+  if (!feedback_input_.positions_available)
+  {
+    RCLCPP_ERROR(get_node()->get_logger(), "激活时无法读取有效位置反馈");
+    return controller_interface::CallbackReturn::ERROR;
+  }
+  const CoreOperationResult activate_result = core_.activate(feedback_input_);
+  if (!activate_result.ok())
+  {
+    RCLCPP_ERROR(
+      get_node()->get_logger(), "核心激活失败（%u）: %s",
+      static_cast<unsigned>(activate_result.status),
+      activate_result.detail.c_str());
+    return controller_interface::CallbackReturn::ERROR;
+  }
+
+  // 数值控制状态与反馈快照由核心持有；封装只保留六维力消息读取缓冲。
+  measured_wrench_ = geometry_msgs::msg::Wrench{};
+
+  pending_goal_.writeFromNonRT(PendingGoal{});
+  pending_cancel_.writeFromNonRT(PendingCancel{});
+  last_feedback_publish_ = std::chrono::steady_clock::time_point{};
+  last_diagnostic_publish_ = std::chrono::steady_clock::time_point{};
+  last_diagnostic_sequence_ = 0;
+  trace_buffer_.reset();
+  cycle_sequence_ = 0;
+  reset_cycle_timing();
+  last_reported_trace_drops_ = 0;
+  return controller_interface::CallbackReturn::SUCCESS;
+}
+
+controller_interface::CallbackReturn MoonJtacController::on_deactivate(
+  const rclcpp_lifecycle::State & /*previous_state*/)
+{
+  {
+    // 生命周期切换与非实时结果发送串行化。推荐顺序：为未结束目标决定终态
+    // 并清理运动状态 → 释放运动期 ROS 资源 → 非实时通道继续投递结果。
+    std::lock_guard<std::mutex> lock(non_realtime_mutex_);
+    const CoreOperationResult result = core_.deactivate();
+    if (!result.ok())
+    {
+      RCLCPP_ERROR(
+        get_node()->get_logger(), "核心停用失败（%u）: %s",
+        static_cast<unsigned>(result.status), result.detail.c_str());
+      return controller_interface::CallbackReturn::ERROR;
+    }
+    publish_traces_locked();
+    release_motion_ros_resources();
+    // 未送达结果所需的 handle/final 反馈仍保留，由定时器继续发送。
+    deliver_goal_results_locked();
+  }
+  return controller_interface::CallbackReturn::SUCCESS;
+}
+controller_interface::CallbackReturn MoonJtacController::on_cleanup(
+  const rclcpp_lifecycle::State & /*previous_state*/)
+{
+  {
+    std::lock_guard<std::mutex> lock(non_realtime_mutex_);
+    const CoreOperationResult result = core_.cleanup();
+    publish_traces_locked();
+    release_motion_ros_resources();
+    deliver_goal_results_locked();
+    if (result.status == CoreOperationStatus::ResultsPending)
+    {
+      cleanup_pending_ = true;
+      // 若本轮发送已排空，立即完成资源回收；否则保留发送通道。
+      finish_pending_cleanup_locked();
+      if (cleanup_pending_)
+      {
+        RCLCPP_WARN(
+          get_node()->get_logger(),
+          "清理时仍有未送达目标结果，保留发送通道继续投递");
+      }
+      return controller_interface::CallbackReturn::SUCCESS;
+    }
+    if (!result.ok())
+    {
+      RCLCPP_ERROR(
+        get_node()->get_logger(), "核心清理失败（%u）: %s",
+        static_cast<unsigned>(result.status), result.detail.c_str());
+      return controller_interface::CallbackReturn::ERROR;
+    }
+    release_delivery_ros_resources();
+    cleanup_pending_ = false;
+  }
+  if (completion_timer_)
+  {
+    completion_timer_->cancel();
+  }
+  completion_timer_.reset();
+  action_server_.reset();
+  return controller_interface::CallbackReturn::SUCCESS;
+}
+controller_interface::CallbackReturn MoonJtacController::on_error(
+  const rclcpp_lifecycle::State & /*previous_state*/)
+{
+  {
+    std::lock_guard<std::mutex> lock(non_realtime_mutex_);
+    const CoreOperationResult result = core_.error();
+    publish_traces_locked();
+    release_motion_ros_resources();
+    deliver_goal_results_locked();
+    if (result.status == CoreOperationStatus::ResultsPending)
+    {
+      cleanup_pending_ = true;
+      finish_pending_cleanup_locked();
+      if (cleanup_pending_)
+      {
+        RCLCPP_WARN(
+          get_node()->get_logger(),
+          "错误处理时仍有未送达目标结果，保留发送通道继续投递");
+      }
+      return controller_interface::CallbackReturn::SUCCESS;
+    }
+    if (!result.ok())
+    {
+      RCLCPP_ERROR(
+        get_node()->get_logger(), "核心错误清理失败（%u）: %s",
+        static_cast<unsigned>(result.status), result.detail.c_str());
+      return controller_interface::CallbackReturn::ERROR;
+    }
+    release_delivery_ros_resources();
+    cleanup_pending_ = false;
+  }
+  if (completion_timer_)
+  {
+    completion_timer_->cancel();
+  }
+  completion_timer_.reset();
+  action_server_.reset();
+  return controller_interface::CallbackReturn::SUCCESS;
+}
+void MoonJtacController::release_motion_ros_resources()
+{
+  // 只清理 ROS 运动期资源；账本、handle 与 final 反馈由交付通道管理。
+  if (force_torque_sensor_ != nullptr)
+  {
+    force_torque_sensor_->release_interfaces();
+  }
+  ft_valid_state_.reset();
+  ft_age_state_.reset();
+  ft_sequence_state_.reset();
+  pending_goal_.writeFromNonRT(PendingGoal{});
+  pending_cancel_.writeFromNonRT(PendingCancel{});
+  core_.reset_motion_feedback_channels();
+  last_feedback_publish_ = std::chrono::steady_clock::time_point{};
+  last_diagnostic_publish_ = std::chrono::steady_clock::time_point{};
+  last_diagnostic_sequence_ = 0;
+  last_reported_diagnostic_event_drops_ = 0;
+  trace_buffer_.reset();
+  cycle_sequence_ = 0;
+  reset_cycle_timing();
+  last_reported_trace_drops_ = 0;
+  measured_wrench_ = geometry_msgs::msg::Wrench{};
+  feedback_input_.positions.clear();
+  feedback_input_.velocities.clear();
+  position_state_.clear();
+  velocity_state_.clear();
+  position_command_.clear();
+}
+
+void MoonJtacController::release_delivery_ros_resources()
+{
+  // 只在账本没有未送达结果时调用；此时清空 handle 和按槽位锁存的 final 反馈。
+  for (auto & handle : goal_handles_)
+  {
+    handle.reset();
+  }
+  core_.reset_delivery_feedback_channels();
+}
+
+void MoonJtacController::finish_pending_cleanup_locked()
+{
+  if (!cleanup_pending_ || core_.has_pending_results())
+  {
+    return;
+  }
+  const CoreOperationResult result = core_.cleanup();
+  if (!result.ok())
+  {
+    RCLCPP_ERROR(
+      get_node()->get_logger(), "挂起清理完成失败（%u）: %s",
+      static_cast<unsigned>(result.status), result.detail.c_str());
+    return;
+  }
+  release_delivery_ros_resources();
+  cleanup_pending_ = false;
+  if (completion_timer_)
+  {
+    completion_timer_->cancel();
+  }
+  completion_timer_.reset();
+  action_server_.reset();
+}
+void MoonJtacController::completion_timer_tick(uint64_t generation)
+{
+  // 反馈、结果发送和诊断消费共用一把非实时锁；非实时线程暂忙时，
+  // 已决定的结果保留在账本 ResultReady 状态，等待下一次回调。
+  std::lock_guard<std::mutex> lock(non_realtime_mutex_);
+  if (generation != lifecycle_generation_)
+  {
+    // 旧配置代次的定时器晚到：不得操作新核心、新句柄或新的发送通道。
+    return;
+  }
+  // 空闲时应用上一个非实时周期接受的导纳参数；有活动目标时保持延迟。
+  apply_parameters_if_idle_locked();
+  publish_feedback_locked();
+  publish_diagnostic_status_locked();
+  // 终态结果发送与反馈/诊断限频无关：即使两者关闭，结果仍在这里发送。
+  // 退出状态必须在目标终态发送之后发布，入口不会在结果之前卸载。
+  deliver_goal_results_locked();
+  update_exit_state_locked();
+  publish_traces_locked();
+  // 清理/错误时因结果未送达而挂起：本轮发送排空后完成资源回收。
+  finish_pending_cleanup_locked();
+}
+
+void MoonJtacController::read_joint_feedback(
+  int64_t receive_time_ns, JointFeedbackSample & sample) const
+{
+  const size_t joint_count = joint_names_.size();
+  sample.positions_available =
+    sample.positions.size() == joint_count &&
+    position_state_.size() == joint_count;
+  sample.velocities_available =
+    sample.velocities.size() == joint_count &&
+    velocity_state_.size() == joint_count;
+  sample.positions_finite = sample.positions_available;
+  sample.velocities_finite = sample.velocities_available;
+  if (sample.positions_available)
+  {
+    for (size_t joint = 0; joint < joint_count; ++joint)
+    {
+      sample.positions[joint] = position_state_[joint].get().get_value();
+      sample.positions_finite =
+        sample.positions_finite && std::isfinite(sample.positions[joint]);
+    }
+  }
+  if (sample.velocities_available)
+  {
+    for (size_t joint = 0; joint < joint_count; ++joint)
+    {
+      sample.velocities[joint] = velocity_state_[joint].get().get_value();
+      sample.velocities_finite =
+        sample.velocities_finite && std::isfinite(sample.velocities[joint]);
+    }
+  }
+  // 关节状态接口没有硬件序列/接收时间元数据：不构造序列号，来源标记 Unknown。
+  sample.has_sequence = false;
+  sample.sequence = 0;
+  sample.has_receive_time = true;
+  sample.receive_time_ns = receive_time_ns;
+  sample.freshness = FreshnessEvidence::Unknown;
+}
+
+bool MoonJtacController::write_joint_positions(
+  admittance_controller::BorrowedSpan<const double> positions)
+{
+  if (
+    positions.data == nullptr || positions.size != joint_names_.size() ||
+    position_command_.size() != joint_names_.size() ||
+    core_.last_written_positions_.size() != positions.size)
+  {
+    return false;
+  }
+  // 先整体校验，再写接口：非有限值或尺寸错误不能造成部分关节已更新。
+  for (size_t i = 0; i < positions.size; ++i)
+  {
+    if (!std::isfinite(positions.data[i]))
+    {
+      return false;
+    }
+  }
+  for (size_t i = 0; i < joint_names_.size(); ++i)
+  {
+    position_command_[i].get().set_value(positions.data[i]);
+  }
+  // last_written_positions_ 由核心在出口接受并提交后统一更新；出口本身
+  // 不推进正式命令状态。
+  return true;
+}
+
+moon_jtac_controller::WriteResult MoonJtacController::RosCommandSink::write(
+  const admittance_controller::JointCommandView & command) noexcept
+{
+  WriteResult result;
+  if (
+    !command.position_available || command.position.data == nullptr ||
+    command.position.size != controller_.joint_names_.size())
+  {
+    result.outcome = WriteOutcome::Rejected;
+    result.reason = admittance_controller::StopReason::InvalidInput;
+    return result;
+  }
+  if (!controller_.write_joint_positions(command.position))
+  {
+    result.outcome = WriteOutcome::Rejected;
+    result.reason = admittance_controller::StopReason::WriteFailure;
+    return result;
+  }
+  result.outcome = WriteOutcome::Accepted;
+  result.reason = admittance_controller::StopReason::None;
+  return result;
+}
+
+bool MoonJtacController::sample_reference(
+  const PreparedTrajectory & trajectory, double time,
+  size_t & segment_index, bool & at_trajectory_end)
+{
+  return core_.sample_reference(
+    trajectory, time, segment_index, at_trajectory_end);
+}
+
+bool MoonJtacController::write_checked_command(
+  const std::vector<double> & positions, const std::vector<double> & velocities,
+  const std::vector<double> & accelerations, double dt, bool require_normal_tracking,
+  admittance_controller::FaultDetail & detail)
+{
+  detail = admittance_controller::FaultDetail{};
+  const size_t joint_count = joint_names_.size();
+  if (
+    positions.size() != joint_count || velocities.size() != joint_count ||
+    accelerations.size() != joint_count ||
+    core_.command_positions_.size() != joint_count ||
+    core_.command_velocities_.size() != joint_count ||
+    core_.command_accelerations_.size() != joint_count)
+  {
+    detail.reason = admittance_controller::StopReason::InvalidInput;
+    detail.status = admittance_controller::CheckStatus::InputError;
+    return false;
+  }
+
+  // 候选命令数值进入核心纯缓冲；ROS 消息缓冲只用于出口/消息组装。
+  std::copy(
+    positions.begin(), positions.end(), core_.command_positions_.begin());
+  std::copy(
+    velocities.begin(), velocities.end(), core_.command_velocities_.begin());
+  std::copy(
+    accelerations.begin(), accelerations.end(),
+    core_.command_accelerations_.begin());
+
+  // 候选历史、制动可行性、最终命令检查全部由核心完成；检查拒绝时不调用出口。
+  if (!core_.prepare_checked_command(dt, require_normal_tracking, detail))
+  {
+    return false;
+  }
+
+  ++command_sink_calls_;
+  last_sink_result_ = command_sink().write(core_.command_view());
+  if (!last_sink_result_.accepted())
+  {
+    // 保持原有外部失败原因 WriteFailure；更细的派发原因保存在
+    // last_sink_result_，供诊断/测试区分最终检查拒绝与硬件出口拒绝。
+    detail.reason = admittance_controller::StopReason::WriteFailure;
+    detail.status = admittance_controller::CheckStatus::ExecutionError;
+    detail.joint = last_sink_result_.joint;
+    detail.component = last_sink_result_.component;
+    detail.value = last_sink_result_.value;
+    detail.limit = last_sink_result_.limit;
+    return false;
+  }
+  // 出口接受后由核心唯一一次提交正式历史、最后命令与最后写入位置。
+  if (!core_.commit_written_command())
+  {
+    // 命令已经写出但提交阶段失败：不能宣称未写出，也不能部分提交。
+    detail.reason = admittance_controller::StopReason::ExecutionNotReady;
+    detail.status = admittance_controller::CheckStatus::ExecutionError;
+    return false;
+  }
+  return true;
+}
+
+void MoonJtacController::deliver_goal_results()
+{
+  std::lock_guard<std::mutex> lock(non_realtime_mutex_);
+  deliver_goal_results_locked();
+}
+
+void MoonJtacController::deliver_goal_results_locked()
+{
+  GoalLedger::ResultReceipt receipt;
+  while (core_.goal_ledger_.take_ready(receipt))
+  {
+    const size_t slot = receipt.slot;
+    const bool was_active = core_.goal_ledger_.active_slot() == slot;
+    std::shared_ptr<GoalHandle> handle = goal_handles_[slot];
+    const auto * context = core_.goal_ledger_.context(slot);
+    if (handle == nullptr || context == nullptr)
+    {
+      // 非实时线程暂忙或 handle 尚未就绪：保留 ResultReady 状态，下次重试。
+      RCLCPP_ERROR(
+        get_node()->get_logger(), "目标结果缺少 handle 或上下文，槽位 %zu，保留待发送",
+        slot);
+      core_.goal_ledger_.requeue(receipt);
+      break;
+    }
+
+    // 终态发送前先构造结果；准备阶段（final 反馈补发、结果分配、错误字符串）
+    // 的任何异常都必须把本次领取放回待发送，不能把槽位永久留在 Delivering。
+    std::shared_ptr<FollowJointTrajectory::Result> result;
+    // 宿主停止服务不经过 Action Cancel 协议，EXECUTING 不能直接进入 CANCELED。
+    // 核心仍按取消执行受控停止；ROS 层以停用原因返回 ABORTED。
+    const bool host_stop_abort = context->outcome == GoalOutcome::Cancelled &&
+      exit_requested_.load(std::memory_order_acquire) &&
+      exit_goal_id_.load(std::memory_order_acquire) == context->goal_id &&
+      !handle->is_canceling();
+    try
+    {
+      // 终态发送前确保 final 反馈已经交付；即使周期发布被限频或延迟，
+      // 这里也按槽位独立锁存补发一次。
+      publish_final_feedback_locked(slot);
+
+      result = std::make_shared<FollowJointTrajectory::Result>();
+      const auto mapping = map_action_result(
+        context->outcome, context->original_reason, context->stop_failure_reason);
+      result->error_code = mapping.error_code;
+
+      if (context->outcome == GoalOutcome::Succeeded)
+      {
+        result->error_string = "succeeded";
+      }
+      else if (context->outcome == GoalOutcome::Cancelled)
+      {
+        if (host_stop_abort)
+        {
+          result->error_code = result_code::kProjectDeactivated;
+          result->error_string =
+            "aborted; code=PROJECT_DEACTIVATED; host stop requested; stop confirmed";
+        }
+        else
+        {
+          result->error_string = "cancelled";
+        }
+      }
+      else
+      {
+        result->error_string = std::string("aborted; code=") + mapping.code_name;
+        if (context->original_reason != admittance_controller::StopReason::None)
+        {
+          result->error_string += std::string("; task=") + stop_reason_name(
+            static_cast<int>(context->original_reason));
+        }
+        if (context->stop_failure_reason != admittance_controller::StopReason::None)
+        {
+          result->error_string += std::string("; stop=") + stop_reason_name(
+            static_cast<int>(context->stop_failure_reason));
+        }
+        const auto & detail = context->result_detail;
+        if (detail.joint >= 0 &&
+            static_cast<size_t>(detail.joint) < joint_names_.size())
+        {
+          result->error_string += "; joint=" + joint_names_[detail.joint] +
+            " error=" + std::to_string(detail.value) +
+            " limit=" + std::to_string(detail.limit);
+        }
+        const auto & stop_detail = context->stop_failure_detail;
+        if (stop_detail.joint >= 0 &&
+            static_cast<size_t>(stop_detail.joint) < joint_names_.size())
+        {
+          result->error_string += "; stop_joint=" + joint_names_[stop_detail.joint] +
+            " stop_error=" + std::to_string(stop_detail.value);
+        }
+        if (mapping.stop_unconfirmed)
+        {
+          result->error_string += "; stop not confirmed";
+        }
+      }
+    }
+    catch (const std::exception & exception)
+    {
+      RCLCPP_ERROR(
+        get_node()->get_logger(),
+        "目标结果准备失败，保留待发送: 槽位 %zu, %s", slot, exception.what());
+      core_.goal_ledger_.requeue(receipt);
+      break;
+    }
+    catch (...)
+    {
+      RCLCPP_ERROR(
+        get_node()->get_logger(),
+        "目标结果准备发生未知异常，保留待发送: 槽位 %zu", slot);
+      core_.goal_ledger_.requeue(receipt);
+      break;
+    }
+
+    // 每个已接受目标只允许一次终态调用。若发送抛出异常：
+    // - handle 仍 active：终态未完成，放回 ResultReady 保留待发送；
+    // - handle 已不 active：终态已经生效（或已被其它路径终结），不得再次发送。
+    bool send_complete = false;
+    try
+    {
+      switch (context->outcome)
+      {
+        case GoalOutcome::Succeeded:
+          handle->succeed(result);
+          break;
+        case GoalOutcome::Cancelled:
+          if (host_stop_abort)
+          {
+            handle->abort(result);
+          }
+          else
+          {
+            handle->canceled(result);
+          }
+          break;
+        case GoalOutcome::Aborted:
+        default:
+          handle->abort(result);
+          break;
+      }
+      send_complete = true;
+    }
+    catch (const std::exception & exception)
+    {
+      if (handle->is_active())
+      {
+        RCLCPP_ERROR(
+          get_node()->get_logger(),
+          "目标结果发送失败，保留待发送: 槽位 %zu, %s", slot, exception.what());
+        core_.goal_ledger_.requeue(receipt);
+        break;
+      }
+      // 终态已不可逆地生效，重复发送会产生第二个终态；只记录并回收。
+      RCLCPP_ERROR(
+        get_node()->get_logger(),
+        "目标终态已生效但结果发送报错，不重复发送: 槽位 %zu, %s", slot,
+        exception.what());
+      send_complete = true;
+    }
+
+    if (!send_complete)
+    {
+      core_.goal_ledger_.requeue(receipt);
+      break;
+    }
+
+    // 结果发布后再回收目标资源；只有核心确认本次领取凭据仍有效时才释放。
+    // 释放后槽位才允许接收下一目标；旧确认不能作用到已复用的槽位。
+    if (!core_.goal_ledger_.acknowledge_result(receipt))
+    {
+      RCLCPP_ERROR(
+        get_node()->get_logger(),
+        "目标结果送达确认失败，槽位 %zu 状态不符；保留 handle 以便诊断", slot);
+      break;
+    }
+    goal_handles_[slot].reset();
+    // 该槽位的 final 只属于刚发送的目标；清空后才允许下一目标复用。
+    core_.final_feedback_slots_[slot] = GoalFeedbackSnapshot{};
+    core_.final_feedback_sequences_[slot].store(0, std::memory_order_release);
+    core_.last_published_final_sequence_[slot] = 0;
+    if (was_active)
+    {
+      core_.goal_active_.store(false);
+    }
+  }
+}
+
+void MoonJtacController::enrich_feedback_snapshot(
+  GoalFeedbackSnapshot & snapshot)
+{
+  // 核心已经填好控制数值、目标身份、事件类型与提交标记；这里只补宿主
+  // 才能提供的字符串和完整 ROS update 耗时统计，不再重复填充/发布。
+  snapshot.cycle_sequence = cycle_sequence_;
+  snapshot.cycle_compute_ns = cycle_compute_ns_;
+  snapshot.cycle_compute_max_ns = cycle_compute_max_ns_;
+  snapshot.cycle_overrun_count = cycle_overrun_count_;
+  snapshot.measured_cycle_count = measured_cycle_count_;
+  if (core_.wrench_sample_fresh_)
+  {
+    copy_frame_name(snapshot.raw_wrench_frame, core_.raw_wrench_frame_);
+    copy_frame_name(
+      snapshot.compensated_wrench_frame, core_.compensated_wrench_frame_);
+  }
+  copy_frame_name(snapshot.configuration_name, configuration_name_);
+  copy_frame_name(snapshot.configuration_source, configuration_source_);
+  copy_frame_name(snapshot.configuration_session, configuration_session_id_);
+  copy_frame_name(
+    snapshot.configuration_parameter_digest, configuration_parameter_digest_);
+  copy_frame_name(
+    snapshot.configuration_source_digest, configuration_source_digest_);
+  copy_frame_name(snapshot.configuration_code_version, configuration_code_version_);
+}
+
+void MoonJtacController::publish_feedback()
+{
+  std::lock_guard<std::mutex> lock(non_realtime_mutex_);
+  publish_feedback_locked();
+}
+
+void MoonJtacController::publish_feedback_locked()
+{
+  // 周期快照：消费者从三缓冲取一份完整副本；发布线程慢于更新线程时只会
+  // 跳过中间帧，不会读到撕裂或混合周期的字段。
+  const GoalFeedbackSnapshot snapshot = core_.feedback_buffer_.read();
+  if (snapshot.sequence != 0)
+  {
+    core_.latest_feedback_snapshot_ = snapshot;
+  }
+  if (
+    snapshot.sequence != 0 && !snapshot.final &&
+    snapshot.sequence != core_.last_feedback_sequence_.load(std::memory_order_acquire))
+  {
+    if (publish_feedback_snapshot_locked(snapshot, false))
+    {
+      core_.last_feedback_sequence_.store(snapshot.sequence, std::memory_order_release);
+    }
+  }
+  // final 反馈按槽位独立交付，不受周期快照覆盖和限频影响。
+  for (size_t slot = 0; slot < GoalLedger::kSlotCount; ++slot)
+  {
+    publish_final_feedback_locked(slot);
+  }
+}
+
+bool MoonJtacController::publish_final_feedback_locked(size_t slot)
+{
+  if (slot >= GoalLedger::kSlotCount)
+  {
+    return false;
+  }
+  const uint64_t sequence =
+    core_.final_feedback_sequences_[slot].load(std::memory_order_acquire);
+  if (
+    sequence == 0 || sequence == core_.last_published_final_sequence_[slot])
+  {
+    return false;
+  }
+  const GoalFeedbackSnapshot snapshot = core_.final_feedback_slots_[slot];
+  if (!publish_feedback_snapshot_locked(snapshot, true))
+  {
+    return false;
+  }
+  core_.last_published_final_sequence_[slot] = sequence;
+  return true;
+}
+
+bool MoonJtacController::publish_feedback_snapshot_locked(
+  const GoalFeedbackSnapshot & snapshot, bool bypass_rate)
+{
+  if (
+    snapshot.sequence == 0 || snapshot.slot >= GoalLedger::kSlotCount ||
+    snapshot.joint_count == 0)
+  {
+    return false;
+  }
+  const size_t slot = snapshot.slot;
+  // 周期反馈只属于活动目标；final 反馈在槽位进入 ResultReady、结果尚未发送时
+  // 仍可发布，即使新目标已接管运动输出权。
+  if (!core_.goal_ledger_.is_active(slot) && !core_.goal_ledger_.is_ready(slot))
+  {
+    return false;
+  }
+  const auto * context = core_.goal_ledger_.context(slot);
+  std::shared_ptr<GoalHandle> handle = goal_handles_[slot];
+  if (
+    context == nullptr || handle == nullptr || context->goal_id != snapshot.goal_id ||
+    context->execution_generation != snapshot.execution_generation)
+  {
+    return false;
+  }
+  if (!bypass_rate)
+  {
+    if (feedback_rate_hz_ <= 0.0)
+    {
+      return false;
+    }
+    const auto now = std::chrono::steady_clock::now();
+    const auto period = std::chrono::duration<double>(1.0 / feedback_rate_hz_);
+    if (
+      last_feedback_publish_ != std::chrono::steady_clock::time_point{} &&
+      now - last_feedback_publish_ < period)
+    {
+      return false;
+    }
+    last_feedback_publish_ = now;
+  }
+
+  auto feedback = std::make_shared<FollowJointTrajectory::Feedback>();
+  feedback->header.stamp = get_node()->now();
+  // 标准 Feedback 没有阶段字段；用 frame_id 明确标记执行/停止/故障阶段，
+  // 不增加非标准消息字段，MoveIt 等客户端会忽略该标签。
+  feedback->header.frame_id = feedback_phase_name(
+    snapshot.goal_phase, snapshot.execution_state, snapshot.stop_phase);
+  feedback->joint_names = joint_names_;
+  feedback->desired.positions.assign(
+    snapshot.desired_position.begin(),
+    snapshot.desired_position.begin() + static_cast<std::ptrdiff_t>(snapshot.joint_count));
+  feedback->desired.velocities.assign(
+    snapshot.desired_velocity.begin(),
+    snapshot.desired_velocity.begin() + static_cast<std::ptrdiff_t>(snapshot.joint_count));
+  feedback->actual.positions.assign(
+    snapshot.actual_position.begin(),
+    snapshot.actual_position.begin() + static_cast<std::ptrdiff_t>(snapshot.joint_count));
+  feedback->error.positions.assign(
+    snapshot.error.begin(),
+    snapshot.error.begin() + static_cast<std::ptrdiff_t>(snapshot.joint_count));
+  if (snapshot.velocity_valid)
+  {
+    feedback->actual.velocities.assign(
+      snapshot.actual_velocity.begin(),
+      snapshot.actual_velocity.begin() +
+        static_cast<std::ptrdiff_t>(snapshot.joint_count));
+    feedback->error.velocities.assign(
+      snapshot.error_velocity.begin(),
+      snapshot.error_velocity.begin() +
+        static_cast<std::ptrdiff_t>(snapshot.joint_count));
+  }
+  // 实际加速度没有可靠来源：不填 accelerations，也不补零冒充测量。
+  try
+  {
+    handle->publish_feedback(feedback);
+  }
+  catch (const std::exception & exception)
+  {
+    // 终态已发送或 handle 已失效时反馈发布可能抛异常；不能让它拖垮
+    // 非实时定时器，也不能因此丢弃仍待发送的终态结果。
+    RCLCPP_ERROR(
+      get_node()->get_logger(),
+      "反馈发布失败（槽位 %zu，序号 %llu）: %s", slot,
+      static_cast<unsigned long long>(snapshot.sequence), exception.what());
+    return false;
+  }
+  return true;
+}
+
+void MoonJtacController::publish_diagnostic_status_locked()
+{
+  if (diagnostic_status_publisher_ == nullptr)
+  {
+    return;
+  }
+  // 事件通道优先且不受 diagnostic_rate_hz 影响：候选拒绝、目标终态和停止
+  // 失败必须逐条交付，不能被采样限频或“0 关闭周期诊断”吞掉。
+  GoalFeedbackSnapshot event;
+  while (core_.diagnostic_events_.pop(event))
+  {
+    if (event.sequence == 0 || event.joint_count == 0)
+    {
+      continue;
+    }
+    std_msgs::msg::String message;
+    message.data = feedback_status_json(
+      event, get_node()->now().nanoseconds());
+    diagnostic_status_publisher_->publish(message);
+  }
+  const uint64_t dropped_events = core_.diagnostic_events_.dropped();
+  if (dropped_events != last_reported_diagnostic_event_drops_)
+  {
+    RCLCPP_WARN(
+      get_node()->get_logger(),
+      "诊断事件丢弃 %llu 条：非实时侧消费不及时",
+      static_cast<unsigned long long>(
+        dropped_events - last_reported_diagnostic_event_drops_));
+    last_reported_diagnostic_event_drops_ = dropped_events;
+  }
+
+  // 周期采样使用周期发布器最近取出的完整快照；事件已经单独发布，
+  // 不再作为采样重复发送。
+  const auto & snapshot = core_.latest_feedback_snapshot_;
+  if (
+    snapshot.sequence == 0 || snapshot.slot == GoalLedger::kInvalidSlot ||
+    snapshot.sequence == last_diagnostic_sequence_ || snapshot.event)
+  {
+    return;
+  }
+  if (
+    !core_.goal_ledger_.is_active(snapshot.slot) &&
+    !core_.goal_ledger_.is_ready(snapshot.slot))
+  {
+    return;
+  }
+  if (!snapshot.final)
+  {
+    if (diagnostic_rate_hz_ <= 0.0)
+    {
+      return;
+    }
+    const auto now = std::chrono::steady_clock::now();
+    const auto period = std::chrono::duration<double>(1.0 / diagnostic_rate_hz_);
+    if (
+      last_diagnostic_publish_ != std::chrono::steady_clock::time_point{} &&
+      now - last_diagnostic_publish_ < period)
+    {
+      return;
+    }
+    last_diagnostic_publish_ = now;
+  }
+  last_diagnostic_sequence_ = snapshot.sequence;
+
+  std_msgs::msg::String message;
+  message.data = feedback_status_json(
+    snapshot, get_node()->now().nanoseconds());
+  diagnostic_status_publisher_->publish(message);
+}
+
+void MoonJtacController::publish_traces()
+{
+  std::lock_guard<std::mutex> lock(non_realtime_mutex_);
+  publish_traces_locked();
+}
+
+void MoonJtacController::publish_traces_locked()
+{
+  // 非实时侧消费定长记录。逐周期记录为 DEBUG；目标开始/首次提交/结束为 INFO；
+  // 取消、中止、超时、周期异常为 WARN。记录本身包含采样 tau、写入命令序号与
+  // 提交后的 tau，因此可以从日志逐周期对应“采样了哪份参考、写入了哪份命令”。
+  auto logger = get_node()->get_logger();
+  ExecutionTrace trace;
+  if (!trace_logging_enabled_.load(std::memory_order_acquire))
+  {
+    // 诊断参数可独立关闭日志；仍然排空缓冲，避免下一次开启时打印陈旧记录。
+    while (trace_buffer_.pop(trace))
+    {
+    }
+    last_reported_trace_drops_ = trace_buffer_.dropped();
+    return;
+  }
+  while (trace_buffer_.pop(trace))
+  {
+    if (trace.kind == TraceKind::Cycle && !trace.have_goal)
+    {
+      continue;
+    }
+    const auto * format =
+      "[trace] cycle=%llu kind=%s src=%s state=%s phase=%s goal=%llu gen=%llu slot=%llu "
+      "dt=%.6f sample_tau=%.6f seg=%zu first=%d write#%llu ok=%d commit=%d "
+      "cand_attempt=%d cand_ok=%d "
+      "tau_before=%.6f tau_after=%.6f frozen=%d wait=%.3f "
+      "goal_check=%d goal_err=%.6f goal_vel=%.6f goal_joint=%d "
+      "path_check=%d follow_check=%d completion_check=%d "
+      "path_err=%.6f follow_err=%.6f actual_vel=%.6f vel_src=%s "
+      "stop_fail=%s stop(j=%d,val=%.6f,lim=%.6f) "
+      "check(j=%d,c=%d,val=%.6f,lim=%.6f) "
+      "adm=%d cand=%d acc_src=%s acc_valid=%d "
+      "ref(q=%.6f,v=%.6f,a=%.6f) corr(q=%.6f,v=%.6f,a=%.6f) "
+      "cmd(q=%.6f,v=%.6f,a=%.6f) ref_hash=%016llx hash=%016llx reason=%s";
+    const auto cycle = static_cast<unsigned long long>(trace.cycle);
+    const auto goal = static_cast<unsigned long long>(trace.goal_id);
+    const auto generation = static_cast<unsigned long long>(trace.execution_generation);
+    const auto slot = static_cast<unsigned long long>(trace.trajectory_slot);
+    const auto write_sequence = static_cast<unsigned long long>(trace.command_sequence);
+    const auto hash = static_cast<unsigned long long>(trace.command_hash);
+    const auto ref_hash = static_cast<unsigned long long>(trace.reference_hash);
+    const auto * kind = trace_kind_name(trace.kind);
+    const auto * source_name = output_source_name(trace.output_source);
+    const auto * state = execution_state_name(trace.execution_state);
+    const auto * phase = goal_phase_name(trace.goal_phase);
+    const auto * acc_src = acceleration_source_name(trace.reference_acceleration_source);
+    const auto * reason = stop_reason_name(trace.reason);
+    if (trace_is_warning(trace.kind))
+    {
+      RCLCPP_WARN(
+        logger, format, cycle, kind, source_name, state, phase, goal, generation, slot,
+        trace.dt,
+        trace.sampled_time, trace.segment_index, static_cast<int>(trace.first_sample),
+        write_sequence, static_cast<int>(trace.write_ok),
+        static_cast<int>(trace.committed),
+        static_cast<int>(trace.candidate_write_attempted),
+        static_cast<int>(trace.candidate_write_ok), trace.committed_before,
+        trace.committed_after, static_cast<int>(trace.frozen), trace.wait_elapsed,
+        static_cast<int>(trace.goal_check), trace.goal_position_error,
+        trace.goal_velocity_error, static_cast<int>(trace.goal_worst_joint),
+        static_cast<int>(trace.path_check), static_cast<int>(trace.following_check),
+        static_cast<int>(trace.completion_check), trace.path_error0,
+        trace.following_error0, trace.actual_velocity0,
+        velocity_source_name(trace.velocity_source),
+        stop_reason_name(trace.stop_failure_reason),
+        static_cast<int>(trace.stop_failure_joint), trace.stop_failure_value,
+        trace.stop_failure_limit,
+        static_cast<int>(trace.check_joint), static_cast<int>(trace.check_component),
+        trace.check_value, trace.check_limit,
+        static_cast<int>(trace.admittance_enabled),
+        static_cast<int>(trace.admittance_candidate_prepared), acc_src,
+        static_cast<int>(trace.reference_acceleration_valid),
+        trace.reference_position0, trace.reference_velocity0,
+        trace.reference_acceleration0, trace.correction_position0,
+        trace.correction_velocity0, trace.correction_acceleration0,
+        trace.command_position0, trace.command_velocity0,
+        trace.command_acceleration0, ref_hash, hash, reason);
+    }
+    else if (trace.kind == TraceKind::Cycle)
+    {
+      RCLCPP_DEBUG(
+        logger, format, cycle, kind, source_name, state, phase, goal, generation, slot,
+        trace.dt,
+        trace.sampled_time, trace.segment_index, static_cast<int>(trace.first_sample),
+        write_sequence, static_cast<int>(trace.write_ok),
+        static_cast<int>(trace.committed),
+        static_cast<int>(trace.candidate_write_attempted),
+        static_cast<int>(trace.candidate_write_ok), trace.committed_before,
+        trace.committed_after, static_cast<int>(trace.frozen), trace.wait_elapsed,
+        static_cast<int>(trace.goal_check), trace.goal_position_error,
+        trace.goal_velocity_error, static_cast<int>(trace.goal_worst_joint),
+        static_cast<int>(trace.path_check), static_cast<int>(trace.following_check),
+        static_cast<int>(trace.completion_check), trace.path_error0,
+        trace.following_error0, trace.actual_velocity0,
+        velocity_source_name(trace.velocity_source),
+        stop_reason_name(trace.stop_failure_reason),
+        static_cast<int>(trace.stop_failure_joint), trace.stop_failure_value,
+        trace.stop_failure_limit,
+        static_cast<int>(trace.check_joint), static_cast<int>(trace.check_component),
+        trace.check_value, trace.check_limit,
+        static_cast<int>(trace.admittance_enabled),
+        static_cast<int>(trace.admittance_candidate_prepared), acc_src,
+        static_cast<int>(trace.reference_acceleration_valid),
+        trace.reference_position0, trace.reference_velocity0,
+        trace.reference_acceleration0, trace.correction_position0,
+        trace.correction_velocity0, trace.correction_acceleration0,
+        trace.command_position0, trace.command_velocity0,
+        trace.command_acceleration0, ref_hash, hash, reason);
+    }
+    else
+    {
+      RCLCPP_INFO(
+        logger, format, cycle, kind, source_name, state, phase, goal, generation, slot,
+        trace.dt,
+        trace.sampled_time, trace.segment_index, static_cast<int>(trace.first_sample),
+        write_sequence, static_cast<int>(trace.write_ok),
+        static_cast<int>(trace.committed),
+        static_cast<int>(trace.candidate_write_attempted),
+        static_cast<int>(trace.candidate_write_ok), trace.committed_before,
+        trace.committed_after, static_cast<int>(trace.frozen), trace.wait_elapsed,
+        static_cast<int>(trace.goal_check), trace.goal_position_error,
+        trace.goal_velocity_error, static_cast<int>(trace.goal_worst_joint),
+        static_cast<int>(trace.path_check), static_cast<int>(trace.following_check),
+        static_cast<int>(trace.completion_check), trace.path_error0,
+        trace.following_error0, trace.actual_velocity0,
+        velocity_source_name(trace.velocity_source),
+        stop_reason_name(trace.stop_failure_reason),
+        static_cast<int>(trace.stop_failure_joint), trace.stop_failure_value,
+        trace.stop_failure_limit,
+        static_cast<int>(trace.check_joint), static_cast<int>(trace.check_component),
+        trace.check_value, trace.check_limit,
+        static_cast<int>(trace.admittance_enabled),
+        static_cast<int>(trace.admittance_candidate_prepared), acc_src,
+        static_cast<int>(trace.reference_acceleration_valid),
+        trace.reference_position0, trace.reference_velocity0,
+        trace.reference_acceleration0, trace.correction_position0,
+        trace.correction_velocity0, trace.correction_acceleration0,
+        trace.command_position0, trace.command_velocity0,
+        trace.command_acceleration0, ref_hash, hash, reason);
+    }
+  }
+  const uint64_t dropped = trace_buffer_.dropped();
+  if (dropped != last_reported_trace_drops_)
+  {
+    RCLCPP_WARN(
+      logger, "轨迹诊断记录丢弃 %llu 条：非实时侧消费不及时",
+      static_cast<unsigned long long>(dropped - last_reported_trace_drops_));
+    last_reported_trace_drops_ = dropped;
+  }
+}
+
+rclcpp_action::GoalResponse MoonJtacController::handle_goal(
+  const rclcpp_action::GoalUUID & uuid,
+  std::shared_ptr<const FollowJointTrajectory::Goal> goal)
+{
+  std::lock_guard<std::mutex> lock(non_realtime_mutex_);
+  GoalAdmissionInput admission_input;
+  admission_input.controller_active = core_.active();
+  admission_input.exit_requested = exit_requested_.load(std::memory_order_acquire);
+  admission_input.execution_state = core_.state_machine_.state();
+  admission_input.has_reserved_goal =
+    core_.reserved_goal_slot_ != GoalLedger::kInvalidSlot;
+  admission_input.ledger_has_active_goal = core_.goal_ledger_.has_active_goal();
+  admission_input.ledger_has_free_slot = core_.goal_ledger_.has_free_slot();
+  const GoalAdmissionDecision admission = evaluate_goal_admission(admission_input);
+  if (!admission.accepted)
+  {
+    const char * message = "目标接收被拒绝";
+    switch (admission.reason)
+    {
+      case GoalRejectionReason::ControllerInactive:
+        message = "控制器未激活";
+        break;
+      case GoalRejectionReason::ExitRequested:
+        message = "停止并退出已请求：拒绝新目标，避免与停止确认竞争";
+        break;
+      case GoalRejectionReason::ExecutionStateNotHold:
+        message = "控制器当前执行状态不接受新目标";
+        break;
+      case GoalRejectionReason::ReservedGoalExists:
+      case GoalRejectionReason::ActiveGoalExists:
+        message = "已有活动/预留目标，拒绝新目标";
+        break;
+      case GoalRejectionReason::NoFreeSlot:
+        message = "目标账本没有空闲槽位，拒绝新目标";
+        break;
+      default:
+        break;
+    }
+    RCLCPP_WARN(get_node()->get_logger(), "%s", message);
+    return rclcpp_action::GoalResponse::REJECT;
+  }
+  // ROS 字段只在这里转换一次；后续校验和容差解析都使用纯请求。
+  TrajectoryRequest request;
+  ConversionError conversion_error;
+  static_cast<void>(
+    trajectory_request_from_ros(*goal, 0, request, conversion_error));
+  const int64_t now_ns = get_node()->now().nanoseconds();
+  TrajectoryStartState start;
+  GoalPreparationInput preparation_input;
+  preparation_input.request = request;
+  preparation_input.start_snapshot_available = make_start_state(start);
+  preparation_input.start = start;
+  preparation_input.joint_names = joint_names_;
+  preparation_input.limits = core_.limits_;
+  preparation_input.tolerance_defaults = core_.tolerance_defaults_;
+  preparation_input.continuous_joints = core_.continuous_joints_;
+  preparation_input.now_ns = now_ns;
+  preparation_input.start_lateness_tolerance = core_.goal_start_lateness_tolerance_;
+  preparation_input.build_tolerances = false;
+  GoalPreparationResult preparation;
+  if (!prepare_goal(preparation_input, preparation))
+  {
+    if (
+      preparation.rejection == GoalRejectionReason::InvalidStartTimestamp ||
+      preparation.rejection == GoalRejectionReason::ExpiredStartTimestamp)
+    {
+      RCLCPP_WARN(
+        get_node()->get_logger(), "拒绝非法目标: %s",
+        preparation.error.format().c_str());
+    }
+    else
+    {
+      RCLCPP_WARN(
+        get_node()->get_logger(), "拒绝目标: %s",
+        preparation.error.format().c_str());
+    }
+    return rclcpp_action::GoalResponse::REJECT;
+  }
+
+  // 通过校验后立即预留账本槽位；此时还没有 pending 请求，实时侧不会启动。
+  GoalContext reservation;
+  reservation.uuid = uuid;
+  reservation.goal_id = core_.next_goal_id_++;
+  reservation.execution_generation = core_.next_execution_generation_++;
+  reservation.received_time_ns = now_ns;
+  reservation.phase = GoalPhase::Pending;
+  reservation.parameter_version = core_.parameter_version_.load(std::memory_order_acquire);
+  const size_t slot = core_.goal_ledger_.admit(reservation);
+  if (slot == GoalLedger::kInvalidSlot)
+  {
+    RCLCPP_WARN(get_node()->get_logger(), "目标账本预留失败，拒绝新目标");
+    return rclcpp_action::GoalResponse::REJECT;
+  }
+  core_.reserved_goal_slot_ = slot;
+  core_.goal_active_.store(true);
+  return rclcpp_action::GoalResponse::ACCEPT_AND_EXECUTE;
+}
+
+rclcpp_action::CancelResponse MoonJtacController::handle_cancel(
+  const std::shared_ptr<GoalHandle> goal_handle)
+{
+  std::lock_guard<std::mutex> lock(non_realtime_mutex_);
+  const size_t slot = core_.goal_ledger_.active_slot();
+  const auto * context = core_.goal_ledger_.context(slot);
+  if (
+    slot == GoalLedger::kInvalidSlot || context == nullptr ||
+    goal_handles_[slot].get() != goal_handle.get())
+  {
+    return rclcpp_action::CancelResponse::REJECT;
+  }
+  const auto match = core_.goal_ledger_.match_cancel(
+    goal_handle->get_goal_id(), context->goal_id,
+    context->execution_generation);
+  if (match.status != GoalLedger::CancelMatchStatus::Matched)
+  {
+    return rclcpp_action::CancelResponse::REJECT;
+  }
+
+  PendingCancel cancel;
+  cancel.slot = match.slot;
+  cancel.goal_id = context->goal_id;
+  cancel.execution_generation = context->execution_generation;
+  cancel.request_sequence = core_.next_cancel_sequence_++;
+  pending_cancel_.writeFromNonRT(cancel);
+  return rclcpp_action::CancelResponse::ACCEPT;
+}
+
+void MoonJtacController::handle_accepted(const std::shared_ptr<GoalHandle> goal_handle)
+{
+  std::lock_guard<std::mutex> lock(non_realtime_mutex_);
+  const auto goal = goal_handle->get_goal();
+  const auto goal_uuid = goal_handle->get_goal_id();
+  size_t slot = core_.reserved_goal_slot_;
+  auto * context = slot == GoalLedger::kInvalidSlot
+    ? nullptr : core_.goal_ledger_.context(slot);
+  if (context == nullptr || !GoalLedger::same_uuid(context->uuid, goal_uuid))
+  {
+    // 停用/清理可能已清空 reserved_goal_slot_，但账本仍保留该目标的终态。
+    // handle 晚到时必须按 UUID 找到它，不能把槽位非 Active 当成过期预留。
+    slot = core_.goal_ledger_.find_by_uuid(goal_uuid);
+    context = core_.goal_ledger_.context(slot);
+  }
+  if (context == nullptr)
+  {
+    auto result = std::make_shared<FollowJointTrajectory::Result>();
+    result->error_code = FollowJointTrajectory::Result::INVALID_GOAL;
+    result->error_string = "goal reservation is missing or stale";
+    try
+    {
+      goal_handle->abort(result);
+    }
+    catch (const std::exception & exception)
+    {
+      RCLCPP_ERROR(
+        get_node()->get_logger(),
+        "accepted 预留失效终态发送失败（不重复发送）: %s", exception.what());
+    }
+    return;
+  }
+  if (context->result_decided())
+  {
+    // 目标在 handle 绑定前已因停用/清理被结案：绑定 handle 后交给同一
+    // 非实时发送通道；不得重新发布 pending 或重新启动运动。
+    if (core_.reserved_goal_slot_ == slot)
+    {
+      core_.reserved_goal_slot_ = GoalLedger::kInvalidSlot;
+    }
+    goal_handles_[slot] = goal_handle;
+    deliver_goal_results_locked();
+    return;
+  }
+  if (!core_.goal_ledger_.is_active(slot))
+  {
+    auto result = std::make_shared<FollowJointTrajectory::Result>();
+    result->error_code = FollowJointTrajectory::Result::INVALID_GOAL;
+    result->error_string = "goal reservation is missing or stale";
+    try
+    {
+      goal_handle->abort(result);
+    }
+    catch (const std::exception & exception)
+    {
+      RCLCPP_ERROR(
+        get_node()->get_logger(),
+        "accepted 预留失效终态发送失败（不重复发送）: %s", exception.what());
+    }
+    return;
+  }
+  // 预留资源在 accepted 阶段转换为正式目标；失败时必须撤销。
+  // 撤销按目标身份校验，避免把已复用槽位上的其它目标误回收。
+  core_.reserved_goal_slot_ = GoalLedger::kInvalidSlot;
+  const uint64_t reservation_goal_id = context->goal_id;
+  const uint64_t reservation_generation = context->execution_generation;
+  const auto release_reservation =
+    [this, slot, reservation_goal_id, reservation_generation]() {
+      goal_handles_[slot].reset();
+      if (
+        !core_.goal_ledger_.cancel_reservation(
+          slot, reservation_goal_id, reservation_generation))
+      {
+        RCLCPP_ERROR(
+          get_node()->get_logger(),
+          "accepted 阶段撤销预留失败，槽位 %zu 身份不符或结果已决定", slot);
+      }
+      core_.goal_active_.store(false);
+    };
+
+  // 新目标接收是延迟运动/停止参数的唯一应用点：此时旧目标的运动输出权已经
+  // 释放，本目标尚未启动，且 handle_accepted 与参数回调共用 non_realtime_mutex_。
+  const bool had_deferred_parameters =
+    pending_motion_parameter_update_.load(std::memory_order_acquire) ||
+    pending_stop_parameter_update_.load(std::memory_order_acquire);
+  const bool deferred_version_changed = apply_admittance_parameters_locked();
+  if (had_deferred_parameters && !deferred_parameter_names_.empty())
+  {
+    bool deferred_has_stop = false;
+    bool deferred_has_motion = false;
+    for (const auto & name : deferred_parameter_names_)
+    {
+      const auto parameter_class = classify_parameter(name);
+      deferred_has_stop = deferred_has_stop || parameter_class == ParameterClass::Stop;
+      deferred_has_motion =
+        deferred_has_motion || parameter_class == ParameterClass::Motion;
+    }
+    if (stop_parameter_apply_rejected_)
+    {
+      publish_parameter_status(
+        ParameterClass::Stop, ParameterDecision::Rejected,
+        deferred_parameter_names_,
+        "invalid stop values; previous values retained");
+    }
+    else
+    {
+      publish_parameter_status(
+        deferred_has_motion ? ParameterClass::Motion : ParameterClass::Stop,
+        ParameterDecision::Applied, deferred_parameter_names_,
+        deferred_version_changed
+          ? "deferred update applied at goal acceptance"
+          : "deferred values applied; no configuration delta");
+    }
+  }
+  deferred_parameter_names_.clear();
+
+  const int64_t now_ns = get_node()->now().nanoseconds();
+  // ROS 字段只在这里转换一次；启动时间戳无效仍对应 OLD_HEADER_TIMESTAMP，
+  // 其余时间/字段错误由纯准备入口按字段和点定位。
+  TrajectoryRequest request;
+  ConversionError conversion_error;
+  static_cast<void>(
+    trajectory_request_from_ros(*goal, 0, request, conversion_error));
+  // accepted 阶段的直接终态也必须保证只发送一次并释放预留资源。
+  const auto abort_direct =
+    [this, &goal_handle, &release_reservation](
+      int32_t code, const std::string & message) {
+      auto result = std::make_shared<FollowJointTrajectory::Result>();
+      result->error_code = code;
+      result->error_string = message;
+      try
+      {
+        goal_handle->abort(result);
+      }
+      catch (const std::exception & exception)
+      {
+        // 已经处于终态时不再重复发送；资源仍然必须释放。
+        RCLCPP_ERROR(
+          get_node()->get_logger(),
+          "accepted 阶段终态发送失败（不重复发送）: %s", exception.what());
+      }
+      release_reservation();
+    };
+
+  if (exit_requested_.load(std::memory_order_acquire))
+  {
+    abort_direct(
+      result_code::kProjectDeactivated,
+      "JTAC stop-and-exit requested before goal start; target not executed");
+    return;
+  }
+
+  TrajectoryStartState start;
+  GoalPreparationInput preparation_input;
+  preparation_input.request = request;
+  preparation_input.start_snapshot_available = make_start_state(start);
+  preparation_input.start = start;
+  preparation_input.joint_names = joint_names_;
+  preparation_input.limits = core_.limits_;
+  preparation_input.tolerance_defaults = core_.tolerance_defaults_;
+  preparation_input.continuous_joints = core_.continuous_joints_;
+  preparation_input.now_ns = now_ns;
+  preparation_input.start_lateness_tolerance = core_.goal_start_lateness_tolerance_;
+  GoalPreparationResult preparation;
+  if (!prepare_goal(preparation_input, preparation))
+  {
+    const bool timestamp_error =
+      preparation.rejection == GoalRejectionReason::InvalidStartTimestamp ||
+      preparation.rejection == GoalRejectionReason::ExpiredStartTimestamp;
+    abort_direct(
+      timestamp_error
+        ? FollowJointTrajectory::Result::OLD_HEADER_TIMESTAMP
+        : (goal_rejection_is_joint_related(preparation.rejection)
+          ? FollowJointTrajectory::Result::INVALID_JOINTS
+          : FollowJointTrajectory::Result::INVALID_GOAL),
+      preparation.error.format());
+    return;
+  }
+
+  // 就地补全预留上下文；pending 请求写入后实时侧才会读取这些字段。
+  context->start_time_ns = preparation.start_time_ns;
+  context->start_position = start.position;
+  context->start_velocity = start.velocity;
+  context->prepared_execution_state =
+    static_cast<int32_t>(core_.state_machine_.state());
+  context->trajectory_slot = core_.next_trajectory_slot_++;
+  context->phase = GoalPhase::Pending;
+  context->trajectory = std::move(preparation.prepared);
+  context->path_tolerance = request.path_tolerance;
+  context->goal_tolerance = request.goal_tolerance;
+  context->tolerances = std::move(preparation.tolerances);
+  // 在参数应用完成后固化三个版本；本目标只会使用这一份配置。
+  capture_parameter_versions(*context);
+  context->stop_unconfirmed = false;
+
+  // 有效容差来源只在非实时侧输出；控制周期不打印、不查找名称。
+  size_t path_enabled = 0;
+  size_t goal_enabled = 0;
+  size_t following_enabled = 0;
+  size_t completion_enabled = 0;
+  size_t path_action_overrides = 0;
+  size_t goal_action_overrides = 0;
+  for (size_t joint = 0; joint < joint_names_.size(); ++joint)
+  {
+    const auto & path = context->tolerances.path[joint];
+    const auto & goal_state = context->tolerances.goal[joint];
+    const auto & following = context->tolerances.following[joint];
+    const auto & completion = context->tolerances.completion[joint];
+    RCLCPP_DEBUG(
+      get_node()->get_logger(),
+      "目标容差 %s: path(q=%d/%.6g/%s,v=%d/%.6g/%s) "
+      "goal(q=%d/%.6g/%s,v=%d/%.6g/%s) follow(q=%d/%.6g/%s) "
+      "completion(q=%d/%.6g/%s,v=%d/%.6g/%s) continuous=%d",
+      joint_names_[joint].c_str(),
+      static_cast<int>(path.position.enabled), path.position.value,
+      tolerance_source_name(path.position.source),
+      static_cast<int>(path.velocity.enabled), path.velocity.value,
+      tolerance_source_name(path.velocity.source),
+      static_cast<int>(goal_state.position.enabled), goal_state.position.value,
+      tolerance_source_name(goal_state.position.source),
+      static_cast<int>(goal_state.velocity.enabled), goal_state.velocity.value,
+      tolerance_source_name(goal_state.velocity.source),
+      static_cast<int>(following.position.enabled), following.position.value,
+      tolerance_source_name(following.position.source),
+      static_cast<int>(completion.position.enabled), completion.position.value,
+      tolerance_source_name(completion.position.source),
+      static_cast<int>(completion.velocity.enabled), completion.velocity.value,
+      tolerance_source_name(completion.velocity.source),
+      static_cast<int>(path.continuous));
+    path_enabled +=
+      (path.position.enabled || path.velocity.enabled) ? 1u : 0u;
+    goal_enabled +=
+      (goal_state.position.enabled || goal_state.velocity.enabled) ? 1u : 0u;
+    following_enabled += following.position.enabled ? 1u : 0u;
+    completion_enabled +=
+      (completion.position.enabled || completion.velocity.enabled) ? 1u : 0u;
+    path_action_overrides +=
+      (path.position.source == ToleranceSource::Action ||
+      path.velocity.source == ToleranceSource::Action) ? 1u : 0u;
+    goal_action_overrides +=
+      (goal_state.position.source == ToleranceSource::Action ||
+      goal_state.velocity.source == ToleranceSource::Action) ? 1u : 0u;
+  }
+  RCLCPP_INFO(
+    get_node()->get_logger(),
+    "目标有效容差: path=%zu/%zu goal=%zu/%zu following=%zu/%zu "
+    "completion=%zu/%zu goal_time=%.3f completion_timeout=%.3f",
+    path_enabled, joint_names_.size(), goal_enabled, joint_names_.size(),
+    following_enabled, joint_names_.size(), completion_enabled, joint_names_.size(),
+    context->tolerances.action_goal_time_tolerance,
+    context->tolerances.completion_timeout);
+  RCLCPP_INFO(
+    get_node()->get_logger(),
+    "目标容差快照: 会话=%s 配置摘要=%s Action覆盖(path=%zu关节, goal=%zu关节) "
+    "goal_time=%.3f; 这是单次 Action 覆盖，不改变运行配置摘要",
+    configuration_session_id_.c_str(), configuration_parameter_digest_.c_str(),
+    path_action_overrides, goal_action_overrides,
+    context->tolerances.action_goal_time_tolerance);
+
+  PendingGoal pending;
+  pending.slot = slot;
+  pending.goal_id = context->goal_id;
+  pending.execution_generation = context->execution_generation;
+  pending.request_sequence = core_.next_request_sequence_++;
+  if (!core_.goal_ledger_.publish_pending(slot, pending.request_sequence))
+  {
+    abort_direct(
+      FollowJointTrajectory::Result::INVALID_GOAL,
+      "goal reservation could not be published for execution");
+    return;
+  }
+  goal_handles_[slot] = goal_handle;
+  pending_goal_.writeFromNonRT(pending);
+}
+
+MoonJtacController::UpdateTimingGuard::UpdateTimingGuard(
+  MoonJtacController & controller, double dt)
+: controller_(controller), start_(std::chrono::steady_clock::now()), dt_(dt)
+{
+}
+
+MoonJtacController::UpdateTimingGuard::~UpdateTimingGuard()
+{
+  const auto elapsed = std::chrono::duration_cast<std::chrono::nanoseconds>(
+    std::chrono::steady_clock::now() - start_).count();
+  controller_.record_cycle_timing(
+    elapsed > 0 ? static_cast<uint64_t>(elapsed) : 0u, dt_);
+}
+
+void MoonJtacController::record_cycle_timing(uint64_t elapsed_ns, double dt)
+{
+  cycle_compute_ns_ = elapsed_ns;
+  if (elapsed_ns > cycle_compute_max_ns_)
+  {
+    cycle_compute_max_ns_ = elapsed_ns;
+  }
+  ++measured_cycle_count_;
+  // 超周期只按本次 update() 的执行时间与调用方给出的周期比较；实际调度
+  // 抖动由上层/硬件统计，不在这里用 ROS 时间差猜测。
+  if (std::isfinite(dt) && dt > 0.0)
+  {
+    const double period_ns = dt * 1e9;
+    if (period_ns >= 1.0 && static_cast<double>(elapsed_ns) > period_ns)
+    {
+      ++cycle_overrun_count_;
+    }
+  }
+}
+
+void MoonJtacController::reset_cycle_timing()
+{
+  cycle_compute_ns_ = 0;
+  cycle_compute_max_ns_ = 0;
+  cycle_overrun_count_ = 0;
+  measured_cycle_count_ = 0;
+}
+
+controller_interface::return_type MoonJtacController::update(
+  const rclcpp::Time & time, const rclcpp::Duration & period)
+{
+  if (!core_.configured())
+  {
+    return return_type_for(CycleStatus::NotConfigured);
+  }
+
+  // 整个 ROS 入口的耗时统计；控制计算唯一使用周期 dt。
+  const double dt = period.seconds();
+  UpdateTimingGuard timing_guard(*this, dt);
+
+  // 槽位访问登记覆盖整个 ROS 入口；核心周期函数在登记范围内运行。
+  RtSlotGuard rt_slot_guard(core_.goal_ledger_);
+  rt_slot_guard.enter(core_.current_goal_slot_);
+
+  // 输入由宿主读取一次；FT/力/变换仍由核心在原有检查点按需读取。
+  read_joint_feedback(time.nanoseconds(), feedback_input_);
+  const PendingGoal * pending = pending_goal_.readFromRT();
+  const PendingCancel * cancel = pending_cancel_.readFromRT();
+  if (pending != nullptr)
+  {
+    rt_slot_guard.enter(pending->slot);
+  }
+
+  ExecutionTrace trace;
+  trace.cycle = ++cycle_sequence_;
+  CycleClock clock;
+  clock.dt_seconds = dt;
+  clock.cycle_index = trace.cycle;
+  clock.scheduled_now_ns = time.nanoseconds();
+  clock.monotonic_receive_ns = time.nanoseconds();
+
+  CycleInput input;
+  input.joint_feedback = &feedback_input_;
+  input.pending_goal = pending;
+  input.pending_cancel = cancel;
+  input.exit_requested = exit_requested_.load(std::memory_order_acquire);
+  input.input_source = &host_input_source_;
+  input.trace = &trace;
+  input.sampling_hook = CycleSamplingHook{
+    [](void * user, const PreparedTrajectory & trajectory, double sample_time,
+      size_t & segment_index, bool & at_trajectory_end) {
+      return static_cast<MoonJtacController *>(user)->sample_reference(
+        trajectory, sample_time, segment_index, at_trajectory_end);
+    },
+    this};
+  input.write_hook = CycleWriteHook{
+    [](void * user, const std::vector<double> & positions,
+      const std::vector<double> & velocities,
+      const std::vector<double> & accelerations, double write_dt,
+      bool require_normal_tracking,
+      admittance_controller::FaultDetail & detail) {
+      return static_cast<MoonJtacController *>(user)->write_checked_command(
+        positions, velocities, accelerations, write_dt, require_normal_tracking,
+        detail);
+    },
+    this};
+  input.event_hook = CycleEventHook{
+    [](void * user, GoalFeedbackSnapshot & snapshot) {
+      static_cast<MoonJtacController *>(user)->enrich_feedback_snapshot(snapshot);
+    },
+    this};
+  input.result_hook = CycleResultHook{
+    [](void * user, GoalFeedbackSnapshot & snapshot) {
+      static_cast<MoonJtacController *>(user)->enrich_feedback_snapshot(snapshot);
+    },
+    this};
+
+  const CycleStatus status = core_.update(clock, input, ros_command_sink_);
+  if (exit_requested_.load(std::memory_order_acquire))
+  {
+    if (core_.cycle_exit_state() == CycleExitState::Stopped)
+    {
+      // 目标终态已决定且停止反馈已确认；结果发送完成后非实时侧再发布
+      // exit_status=stopped，避免入口在目标终态之前卸载控制器。
+      exit_stop_confirmed_.store(true, std::memory_order_release);
+    }
+    else if (core_.cycle_exit_state() == CycleExitState::Fault)
+    {
+      exit_phase_.store(static_cast<uint8_t>(ExitPhase::Fault));
+      exit_stop_confirmed_.store(false, std::memory_order_release);
+    }
+  }
+  trace_buffer_.push(trace);
+  return return_type_for(status);
+}
+
+}  // namespace moon_jtac_controller
+
+PLUGINLIB_EXPORT_CLASS(
+  moon_jtac_controller::MoonJtacController, controller_interface::ControllerInterface)

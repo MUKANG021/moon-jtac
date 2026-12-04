@@ -23,9 +23,9 @@
 #include <vector>
 
 #include "admittance_controller/fault_types.hpp"
-#include "control_msgs/msg/joint_tolerance.hpp"
 #include "moon_jtac_controller/prepared_trajectory.hpp"
 #include "moon_jtac_controller/trajectory_tolerances.hpp"
+#include "moon_jtac_controller/types/trajectory_request.hpp"
 
 namespace moon_jtac_controller
 {
@@ -61,6 +61,7 @@ struct GoalContext
   uint64_t goal_id = 0;              // 内部目标序号，接收时唯一分配
   uint64_t execution_generation = 0; // 本目标所属执行代次
   uint64_t trajectory_slot = 0;      // 当前使用的不可变轨迹标识
+  uint64_t pending_request_sequence = 0;  // 已发布待执行请求的序列号；0=未发布
   PreparedTrajectory trajectory;      // 本目标的不可变轨迹
 
   // 轨迹时间 tau：与关节点数无关的独立时间轴，只由控制周期 dt 推进。
@@ -85,8 +86,8 @@ struct GoalContext
   // 目标阶段与本目标执行条件。
   GoalPhase phase = GoalPhase::Idle;
   // 原始 Action 容差只保留用于非实时诊断；实时侧只使用下面的有效快照。
-  std::vector<control_msgs::msg::JointTolerance> path_tolerance;
-  std::vector<control_msgs::msg::JointTolerance> goal_tolerance;
+  std::vector<JointToleranceRequest> path_tolerance;
+  std::vector<JointToleranceRequest> goal_tolerance;
   // 非实时侧按控制器关节顺序生成；执行期间只读、不查找名称、不读参数。
   TrajectoryToleranceSnapshot tolerances;
   // 接收目标时固化的三个独立版本。启动前必须全部与当前版本一致，

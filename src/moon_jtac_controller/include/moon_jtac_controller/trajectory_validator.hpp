@@ -19,9 +19,8 @@
 #include <string>
 #include <vector>
 
-#include "control_msgs/action/follow_joint_trajectory.hpp"
 #include "moon_jtac_controller/prepared_trajectory.hpp"
-#include "trajectory_msgs/msg/joint_trajectory.hpp"
+#include "moon_jtac_controller/types/trajectory_request.hpp"
 
 namespace moon_jtac_controller
 {
@@ -67,29 +66,36 @@ struct TrajectoryStartState
 class TrajectoryValidator
 {
 public:
-  using Goal = control_msgs::action::FollowJointTrajectory::Goal;
-
-  /// 验证完整 Action 目标：轨迹、路径/目标容差与 goal_time_tolerance。
+  /// 验证完整纯请求：轨迹、路径/目标容差与 goal_time_tolerance。
   /// start 非空时用于起点连续性检查或首点前过渡段构造；首点 t>0 时必须提供。
-  /// 时间策略：trajectory.header.stamp 是目标启动时间；stamp=0 表示下一个允许
-  /// 接管的控制周期启动。轨迹点的 time_from_start 相对该启动时刻。
+  /// 时间策略：start_time 是目标启动时间；trajectory point 的 time_from_start
+  /// 相对该启动时刻。纯层只读取 time.nanoseconds 且要求 time.valid。
   bool validate(
-    const Goal & goal, const std::vector<std::string> & configured_joints,
-    const JointLimits & limits, PreparedTrajectory & prepared,
-    TrajectoryValidationError & error, const TrajectoryStartState * start = nullptr) const;
+    const TrajectoryRequest & request,
+    const std::vector<std::string> & configured_joints, const JointLimits & limits,
+    PreparedTrajectory & prepared, TrajectoryValidationError & error,
+    const TrajectoryStartState * start = nullptr) const;
 
   /// 仅验证轨迹的便利入口；容差与 goal_time_tolerance 视为未提供。
   bool validate(
-    const trajectory_msgs::msg::JointTrajectory & trajectory,
+    const std::vector<std::string> & joint_names,
+    const std::vector<TrajectoryPoint> & points,
     const std::vector<std::string> & configured_joints, const JointLimits & limits,
     PreparedTrajectory & prepared, TrajectoryValidationError & error,
     const TrajectoryStartState * start = nullptr) const;
 
 private:
   bool validate_tolerances(
-    const std::vector<control_msgs::msg::JointTolerance> & tolerances,
+    const std::vector<JointToleranceRequest> & tolerances,
     const std::string & field_prefix, const std::vector<std::string> & configured_joints,
     TrajectoryValidationError & error) const;
+
+  bool validate_trajectory(
+    const std::vector<std::string> & joint_names,
+    const std::vector<TrajectoryPoint> & points,
+    const std::vector<std::string> & configured_joints, const JointLimits & limits,
+    PreparedTrajectory & prepared, TrajectoryValidationError & error,
+    const TrajectoryStartState * start) const;
 };
 
 }  // namespace moon_jtac_controller
