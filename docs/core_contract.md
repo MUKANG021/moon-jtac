@@ -1325,5 +1325,7 @@ wrapper: take_ready → receipt → ROS result → acknowledge(receipt) → core
   目录并把消费者源码复制到源码树外构建。`admittance_consumer` 仅链接
   `MoonJtac::admittance`。
 - 清除 ROS 环境后的普通 CMake 构建/测试/消费者验收由
-  `tools/verify_install.sh` 覆盖；真正无 ROS 的干净镜像仍需外部执行，
-  本仓库不把清空环境变量等同于该镜像验收。
+  `tools/verify_install.sh` 覆盖。真正无 ROS 的干净环境验收已在官方
+  Ubuntu 22.04 基础镜像容器中执行：容器无 `/opt/ros`、无 ROS/ament 包，
+  同一脚本完成纯构建、测试、示例、安装、更换前缀后的消费者和最小生产库
+  构建；记录见 `validation/decoupling/step11_rosfree_container/`。

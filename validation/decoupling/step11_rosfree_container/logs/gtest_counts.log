@@ -1,0 +1,33 @@
+== test_admittance_core
+[==========] 26 tests from 2 test suites ran. (12 ms total)
+[  PASSED  ] 26 tests.
+== test_admittance_equivalence
+[==========] 4 tests from 1 test suite ran. (2 ms total)
+[  PASSED  ] 4 tests.
+== test_admittance_runtime
+[==========] 12 tests from 1 test suite ran. (3 ms total)
+[  PASSED  ] 12 tests.
+== test_admittance_runtime_adapter
+[==========] 2 tests from 1 test suite ran. (0 ms total)
+[  PASSED  ] 2 tests.
+== test_configuration_pure
+[==========] 14 tests from 2 test suites ran. (0 ms total)
+[  PASSED  ] 14 tests.
+== test_execution_common
+[==========] 15 tests from 3 test suites ran. (0 ms total)
+[  PASSED  ] 15 tests.
+== test_execution_state_machine
+[==========] 9 tests from 1 test suite ran. (0 ms total)
+[  PASSED  ] 9 tests.
+== test_goal_management_pure
+[==========] 15 tests from 3 test suites ran. (74 ms total)
+[  PASSED  ] 15 tests.
+== test_jtac_core_pure
+[==========] 82 tests from 16 test suites ran. (83 ms total)
+[  PASSED  ] 82 tests.
+== test_stop_generator
+[==========] 14 tests from 1 test suite ran. (0 ms total)
+[  PASSED  ] 14 tests.
+== test_trajectory_pure
+[==========] 47 tests from 11 test suites ran. (149 ms total)
+[  PASSED  ] 47 tests.

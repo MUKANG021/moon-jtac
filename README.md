@@ -62,7 +62,7 @@ bash tools/verify_portable.sh
 bash tools/verify_install.sh
 ```
 
-日志与安装树在 `.artifacts/install/`。真正无 ROS 的干净镜像需在外部环境重复；本仓库只验证清除 ROS 环境变量后的普通 CMake 构建和依赖审计。
+日志与安装树在 `.artifacts/install/`。真正无 ROS 的干净环境验收已在官方 Ubuntu 22.04 基础镜像容器中完成：容器无 `/opt/ros`、无 ROS/ament 包，仅安装编译器、CMake、Eigen、GoogleTest 和基础系统工具；纯构建、240 个 gtest、完整示例、安装、更换前缀后的消费者和最小生产库构建均通过。记录见 [无 ROS 容器验收](validation/decoupling/step11_rosfree_container/README.md)。
 
 ## 录制/回放验收
 

@@ -1,0 +1,10 @@
+commit=2e65d468098a39c481ad6dda1c8cfd0ab714fce9
+branch=codex/jtac-core-decoupling
+worktree_clean=yes
+container_id=63ff9e95b93e954ff405257ca06b6b71bc7928071d8505dfed6c3ff2be9f41fb
+container_image=docker.io/library/ubuntu:22.04
+image_id=4c738ec33362ed21d54f5e6ca4eadc9f2707fd6516cd7eb5be2a772dfdfaa938
+image_digest=sha256:b000e69a50ff940390233025e7a337fb8469b509e2334fa4d018ac30f3e18cdb
+network_mode=host
+source_mount=/home/swh/lanyue/jtac/.artifacts/rosfree_container -> /work ([rbind])
+/home/swh/lanyue/jtac -> /src ([rbind])

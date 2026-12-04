@@ -1,0 +1,18 @@
+=== core_consumer link ===
+/usr/bin/c++ -O3 -DNDEBUG CMakeFiles/core_consumer.dir/core_consumer.cpp.o -o core_consumer  /work/verify_install/relocated/lib/libjtac_portable_core.a /work/verify_install/relocated/lib/libjtac_portable_trajectory.a /work/verify_install/relocated/lib/libjtac_portable_execution.a /work/verify_install/relocated/lib/libjtac_portable_admittance.a 
+=== admittance_consumer link ===
+/usr/bin/c++ -O3 -DNDEBUG CMakeFiles/admittance_consumer.dir/admittance_consumer.cpp.o -o admittance_consumer  /work/verify_install/relocated/lib/libjtac_portable_admittance.a 
+=== ldd core_consumer ===
+	linux-vdso.so.1 (0x00007ffd70dfc000)
+	libstdc++.so.6 => /lib/x86_64-linux-gnu/libstdc++.so.6 (0x00007ab80e508000)
+	libm.so.6 => /lib/x86_64-linux-gnu/libm.so.6 (0x00007ab80e421000)
+	libgcc_s.so.1 => /lib/x86_64-linux-gnu/libgcc_s.so.1 (0x00007ab80e401000)
+	libc.so.6 => /lib/x86_64-linux-gnu/libc.so.6 (0x00007ab80e1d8000)
+	/lib64/ld-linux-x86-64.so.2 (0x00007ab80e774000)
+=== ldd admittance_consumer ===
+	linux-vdso.so.1 (0x00007ffeaa145000)
+	libstdc++.so.6 => /lib/x86_64-linux-gnu/libstdc++.so.6 (0x000073bba20f2000)
+	libm.so.6 => /lib/x86_64-linux-gnu/libm.so.6 (0x000073bba200b000)
+	libgcc_s.so.1 => /lib/x86_64-linux-gnu/libgcc_s.so.1 (0x000073bba1feb000)
+	libc.so.6 => /lib/x86_64-linux-gnu/libc.so.6 (0x000073bba1dc2000)
+	/lib64/ld-linux-x86-64.so.2 (0x000073bba232c000)

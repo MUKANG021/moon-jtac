@@ -1,7 +1,9 @@
 # 第 11 步：独立构建、安装导出和宿主示例
 
-- 状态：**仓库内独立入口、安装导出、示例和安装消费者完成；真正无 ROS 的干净
-  镜像未在本机执行，单包交付待第 12 步**。
+- 状态：**仓库内独立入口、安装导出、示例和安装消费者完成；真正无 ROS 的
+  干净容器验收已完成（见
+  [step11_rosfree_container](../step11_rosfree_container/)），单包交付待第
+  12 步**。
 - 起始提交：`4cf4a50`（第 10 步 ROS 封装收敛）。
 - 提交后补丁：纯安装清单曾包含只有 ROS 插件才实现的
   `result_mapping.hpp`，已由 [step11fix_installed_api](../step11fix_installed_api/)
@@ -97,10 +99,17 @@ bash tools/verify_ros.sh .artifacts/step11_ros
 | 消费者动态依赖 | `ldd` 无 ROS/rclcpp/ament |
 | 安装前缀 | 无 GTest/GMock |
 | ROS 回归 | 608 tests，0 errors/failures/skipped（ROS 构建仍用 colcon） |
+| 无 ROS 容器 | Ubuntu 22.04 基础镜像，无 `/opt/ros`、无 ROS/ament 包；纯构建、12/12 ctest、240 个 gtest、示例、安装、移动前缀消费者、最小生产库全部通过 |
 
 `tools/verify_install.sh` 以 `env -i` 清空继承环境后执行，因此构建/测试/
-消费者不读取 `/opt/ros` 或继承的 workspace。它**不能**替代真正没有 ROS 的
-干净镜像：本机未执行该镜像，本记录不宣称已完成“无 ROS 机器”验收。
+消费者不读取 `/opt/ros` 或继承的 workspace。
+
+真正无 ROS 的环境验收已在官方 Ubuntu 22.04 基础镜像容器中完成：容器没有
+`/opt/ros`、没有 ROS/ament 包，只安装编译器、CMake、Eigen、GoogleTest 和
+基础系统工具。同一脚本在该容器中完成纯构建、12/12 ctest、240 个 gtest
+用例、完整示例、安装、更换前缀后的消费者构建/运行，以及关闭测试和示例的
+最小生产库构建。记录与完整日志见
+[step11_rosfree_container](../step11_rosfree_container/)。
 
 ## 五、边界
 

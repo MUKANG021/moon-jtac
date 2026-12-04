@@ -1,0 +1,40 @@
++ cat /etc/os-release
+PRETTY_NAME="Ubuntu 22.04.5 LTS"
+NAME="Ubuntu"
+VERSION_ID="22.04"
+VERSION="22.04.5 LTS (Jammy Jellyfish)"
+VERSION_CODENAME=jammy
+ID=ubuntu
+ID_LIKE=debian
+HOME_URL="https://www.ubuntu.com/"
+SUPPORT_URL="https://help.ubuntu.com/"
+BUG_REPORT_URL="https://bugs.launchpad.net/ubuntu/"
+PRIVACY_POLICY_URL="https://www.ubuntu.com/legal/terms-and-policies/privacy-policy"
+UBUNTU_CODENAME=jammy
++ cmake --version
++ head -1
+cmake version 3.22.1
++ g++ --version
++ head -1
+g++ (Ubuntu 11.4.0-1ubuntu1~22.04.3) 11.4.0
++ head -1
++ ldd --version
+ldd (Ubuntu GLIBC 2.35-0ubuntu3.18) 2.35
++ dpkg-query -W '-f=${Package}=${Version}\n' build-essential cmake libeigen3-dev libgtest-dev python3 binutils g++ gcc libc6
+binutils=2.38-4ubuntu2.14
+build-essential=12.9ubuntu3
+cmake=3.22.1-1ubuntu1.22.04.2
+g++=4:11.2.0-1ubuntu1
+gcc=4:11.2.0-1ubuntu1
+libc6=2.35-0ubuntu3.18
+libeigen3-dev=3.4.0-2ubuntu2
+libgtest-dev=1.11.0-3
+python3=3.10.6-1~22.04.1
++ grep -m1 'EIGEN_WORLD_VERSION\|EIGEN_MAJOR_VERSION\|EIGEN_MINOR_VERSION' /usr/include/eigen3/Eigen/src/Core/util/Macros.h
+#define EIGEN_WORLD_VERSION 3
++ ls /opt/ros
+ls: cannot access '/opt/ros': No such file or directory
++ dpkg-query -W '-f=${Package}\n'
++ grep -Ei '^ros-|^ros2|^ament|^rclcpp|^colcon'
+no ROS/ament packages
++ echo 'no ROS/ament packages'
