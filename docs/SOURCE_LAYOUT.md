@@ -26,8 +26,9 @@ src/moon_jtac_controller/
   test/                  共用测试及夹具（路径保持稳定）
   examples/              pure_jtac_demo、installed_consumer
   docs/                  迁移计划与历史设计资料
-standalone/              普通 CMake 兼容入口，无第二份源码/示例/安装规则
 ```
+
+纯构建只使用统一包入口 `cmake -S src/moon_jtac_controller -DJTAC_BUILD_ROS=OFF`；旧 `standalone/` 兼容入口已移除。
 
 [逐文件迁移表](source_layout.tsv)记录第十二步到第十三步的路径对应。旧包处置表维持第十二步的历史路径，`check_legacy_disposition.py --require-targets` 通过这份迁移表检查当前目标。测试文件仍共用同一目录，避免改动夹具相对路径、参数文件资源查找与回放基线。
 

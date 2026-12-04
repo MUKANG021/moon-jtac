@@ -1207,7 +1207,7 @@ wrapper: take_ready → receipt → ROS result → acknowledge(receipt) → core
 
 ### 13.18 无 ROS 完整循环验收与双入口对照
 
-- `standalone/` 的普通 CMake 构建以纯 `CommandSink`、纯 `KinematicsModel` 和
+- 第 9 步的 `standalone/` 普通 CMake 构建以纯 `CommandSink`、纯 `KinematicsModel` 和
   真实 `AdmittanceRuntimeAdapter` 运行完整目标；不链接 ROS、不初始化节点。
 - 纯核心夹具 `test/pure_core_goal_harness.hpp` 覆盖：正常执行与末端等待、
   取消、故障与恢复、双实例交错；导纳路径使用真实 `AdmittanceRuntime`，
@@ -1308,7 +1308,7 @@ wrapper: take_ready → receipt → ROS result → acknowledge(receipt) → core
 
 ## 15. 第 11 步：独立构建、安装导出与宿主示例
 
-- `standalone/` 是当前独立纯 CMake 入口，直接编译 `src/` 中唯一一份源码。
+- 第 11 步引入 `standalone/` 作为独立纯 CMake 入口，直接编译 `src/` 中唯一一份源码。
   选项 `JTAC_BUILD_TESTS`、`JTAC_BUILD_EXAMPLES` 默认开启；
   `JTAC_BUILD_ROS`/`JTAC_BUILD_LEGACY_PLUGIN` 在本入口显式报错，ROS 构建仍
   由 colcon 包完成，统一根入口留到第 12 步。
@@ -1364,7 +1364,7 @@ wrapper: take_ready → receipt → ROS result → acknowledge(receipt) → core
   （`admittance_core.cpp`、`wrench_processor.cpp`）与 `moon_jtac_execution`
   （停止、状态机、命令历史、运动学契约、导纳运行时、制动）。JTAC 的
   `moon_jtac_trajectory`、`moon_jtac_core_types`、`moon_jtac_core` 链接这些
-  纯目标；`standalone/` 用同一份源码装配 `MoonJtac::*`。
+  纯目标；第 12 步的 `standalone/` 用同一份源码装配 `MoonJtac::*`。
 - 共享 ROS/KDL 适配 `moon_jtac_admittance_ros`（`RosKdlKinematicsModel`）始终
   构建；JTAC 的导纳输入和 legacy 插件共用它，不依赖可选 legacy 库。
 - 可选 `JTAC_BUILD_LEGACY_PLUGIN`（默认 ON）构建
@@ -1388,6 +1388,6 @@ wrapper: take_ready → receipt → ROS result → acknowledge(receipt) → core
 
 ## 18. 第 13 步：源码目录与接入资料
 
-生产源码按 types/trajectory/admittance/execution/core/ros 分组，公共头路径、namespace、插件标识、参数 YAML 内容与控制流程不变。两种构建共用 `cmake/SourceLists.cmake`；统一包支持 `JTAC_BUILD_ROS=OFF`，`standalone` 转为薄兼容入口。纯安装保持四个目标及 33 个头。
+生产源码按 types/trajectory/admittance/execution/core/ros 分组，公共头路径、namespace、插件标识、参数 YAML 内容与控制流程不变。两种构建共用 `cmake/SourceLists.cmake`；统一包支持 `JTAC_BUILD_ROS=OFF`。第 13 步曾把 `standalone` 转为薄兼容入口，该入口已在后续清理中移除，当前只使用统一包入口。纯安装保持四个目标及 33 个头。
 
 当前构建、配置、时钟/命令出口/线程契约与接收侧验收入口见 [BUILDING.md](BUILDING.md)、[PORTING.md](PORTING.md) 和 [configuration_mapping.md](configuration_mapping.md)。路径变更见 [source_layout.tsv](source_layout.tsv)，前后回放与验收证据见 [第十三步记录](../validation/decoupling/step13_layout/README.md)。

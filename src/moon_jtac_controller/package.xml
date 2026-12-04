@@ -5,7 +5,7 @@
   <version>0.1.0</version>
   <description>Independent JTAC controller with FollowJointTrajectory action interface. The legacy serial admittance controller is merged into this package as the optional jtac_legacy_admittance_ros target.</description>
 
-  <maintainer email="mukang021@example.com">MoonDynamics</maintainer>
+  <maintainer email="mukang021@example.com">swh</maintainer>
   <maintainer email="bence.magyar.robotics@gmail.com">Bence Magyar</maintainer>
   <maintainer email="denis@stoglrobotics.de">Denis Štogl</maintainer>
   <maintainer email="christoph.froehlich@ait.ac.at">Christoph Froehlich</maintainer>

@@ -34,7 +34,7 @@ cmake --build .artifacts/pure/consumer -j2
 | `JTAC_BUILD_EXAMPLES` | ON（纯构建） | 编译并注册完整示例；可独立于单元测试打开 |
 | `BUILD_TESTING` | ROS 遵循 ament | ROS 回归开关；纯测试使用上面的 JTAC 专用开关 |
 
-只构建生产库：加 `-DJTAC_BUILD_TESTS=OFF -DJTAC_BUILD_EXAMPLES=OFF`。得到四个纯静态库和纯头，无插件、参数生成或测试依赖。`standalone/` 是兼容的纯入口，默认 ROS/legacy OFF，共用统一包的 `PureBuild.cmake`，不支持 ROS 构建。
+只构建生产库：加 `-DJTAC_BUILD_TESTS=OFF -DJTAC_BUILD_EXAMPLES=OFF`。得到四个纯静态库和纯头，无插件、参数生成或测试依赖。纯构建只使用统一包入口，通过 `JTAC_BUILD_ROS=OFF` 选择；仓库不维护第二套纯构建入口。
 
 完整纯验收脚本：
 

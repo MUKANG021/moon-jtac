@@ -90,7 +90,7 @@ if find "$out/relocated" -iname '*gtest*' -o -iname '*gmock*' | grep -q .; then
   echo "Test dependency leaked into install prefix" >&2
   exit 1
 fi
-if grep -RInE 'FetchContent|ExternalProject|git clone|curl |wget ' "$root/standalone" "$root/src/moon_jtac_controller/cmake" >/dev/null; then
+if grep -RInE 'FetchContent|ExternalProject|git clone|curl |wget ' "$root/src/moon_jtac_controller/cmake" >/dev/null; then
   echo "Pure build must not download dependencies" >&2
   exit 1
 fi

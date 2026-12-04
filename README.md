@@ -15,7 +15,6 @@
 
 ```text
 src/moon_jtac_controller/   唯一控制器包：纯实现、ROS 封装、参数、测试、示例
-standalone/                兼容的纯构建入口，共用统一包 CMake 模块
 tools/                     构建/安装、回放、插件来源、依赖和迁移检查
 docs/                      当前接入文档、来源清单与历史资料
 validation/                本地验收证据（Git 忽略，不随仓库分发）

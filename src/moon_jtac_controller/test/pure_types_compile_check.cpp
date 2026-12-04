@@ -13,7 +13,7 @@
 // limitations under the License.
 
 // 编译期边界检查：这些纯类型头只允许标准库，不得引入 ROS 头。
-// standalone 构建不提供 /opt/ros 头路径；若纯头意外包含 ROS，此目标直接编译失败。
+// 纯构建不提供 /opt/ros 头路径；若纯头意外包含 ROS，此目标直接编译失败。
 
 #include "admittance_controller/admittance_runtime.hpp"
 #include "admittance_controller/joint_command_types.hpp"

@@ -6,8 +6,9 @@ history as authoritative for new work; the import manifest records provenance.
 - Do not add source, install-prefix, symlink, submodule or Git-object dependencies
   on the former full-robot workspace. System ROS dependencies remain valid for
   the ROS build until the decoupling plan is complete.
-- Keep algorithm implementations single-sourced in `src/`. The `standalone/`
-  baseline compiles those same sources; do not copy a second algorithm into it.
+- Keep algorithm implementations single-sourced in `src/`. The unified package
+  entry (`src/moon_jtac_controller`, `JTAC_BUILD_ROS=OFF`) compiles those same
+  sources; do not add a second build entry or copy a second algorithm.
 - Read the root README for current validation commands. The package README and
   migrated execution checklist retain some full-robot historical context;
   full-robot/MoveIt tests are external integration, not repository prerequisites.

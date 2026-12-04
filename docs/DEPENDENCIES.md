@@ -20,4 +20,4 @@ ROS 验证脚本清除继承环境、只加载 `/opt/ros/humble` 和本次安装
 
 C++17 编译器、CMake >= 3.16、Eigen >= 3.3；运行回归需 GoogleTest。Ubuntu 开发包对应 `build-essential`、`cmake`、`libeigen3-dev`、`libgtest-dev`。没有自动依赖下载。
 
-生产源码仍只有一份，统一位于 `src/moon_jtac_controller`；统一包入口以 `JTAC_BUILD_ROS=OFF` 装配完整核心，`standalone/` 保留为兼容入口。纯构建包含命令历史和完整执行循环；ROS 运动学插件、legacy 串联插件、ROS 消息转换和 Action 通信由 ROS 构建提供。具体选项与安装命令见 [BUILDING.md](BUILDING.md)。
+生产源码仍只有一份，统一位于 `src/moon_jtac_controller`；统一包入口以 `JTAC_BUILD_ROS=OFF` 装配完整核心，仓库只维护这一套构建入口。纯构建包含命令历史和完整执行循环；ROS 运动学插件、legacy 串联插件、ROS 消息转换和 Action 通信由 ROS 构建提供。具体选项与安装命令见 [BUILDING.md](BUILDING.md)。
