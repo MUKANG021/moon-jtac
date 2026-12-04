@@ -1298,3 +1298,26 @@ wrapper: take_ready → receipt → ROS result → acknowledge(receipt) → core
 - 包名/插件 ID、C++ 类型、动态库名、Action 名称/字段/错误码、FT/position
   接口、参数前缀/版本和状态话题 QoS 保持兼容。配置包、MoveIt 与整机启动
   验收属于仓库外集成，单独记录，不因本步通过而宣称完成。
+
+---
+
+## 15. 第 11 步：独立构建、安装导出与宿主示例
+
+- `standalone/` 是当前独立纯 CMake 入口，直接编译 `src/` 中唯一一份源码。
+  选项 `JTAC_BUILD_TESTS`、`JTAC_BUILD_EXAMPLES` 默认开启；
+  `JTAC_BUILD_ROS`/`JTAC_BUILD_LEGACY_PLUGIN` 在本入口显式报错，ROS 构建仍
+  由 colcon 包完成，统一根入口留到第 12 步。
+- 安装导出 `MoonJtac::admittance`、`MoonJtac::execution`、
+  `MoonJtac::trajectory`、`MoonJtac::core`，C++17、静态库 PIC；
+  `MoonJtacConfig.cmake` 只依赖 Eigen3，不依赖 ament、ROS 或 GTest。
+- 只安装纯头；ROS 适配头不进入独立安装前缀。安装树/导出文件不得包含源码
+  绝对路径或 ROS 依赖。
+- `standalone/examples/pure_jtac_demo` 完成配置、假运动学、目标提交、周期
+  输入、命令出口、非零速度取消、故障停止和结果领取/确认。
+- `standalone/examples/installed_consumer` 只通过
+  `find_package(MoonJtac CONFIG REQUIRED)` 消费安装前缀；验收会移动安装
+  目录并把消费者源码复制到源码树外构建。`admittance_consumer` 仅链接
+  `MoonJtac::admittance`。
+- 清除 ROS 环境后的普通 CMake 构建/测试/消费者验收由
+  `tools/verify_install.sh` 覆盖；真正无 ROS 的干净镜像仍需外部执行，
+  本仓库不把清空环境变量等同于该镜像验收。

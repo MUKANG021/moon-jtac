@@ -1,0 +1,12 @@
+# 第 11 步独立构建/导出的依赖说明
+
+- 纯入口只依赖 C++17、CMake、Eigen3；测试额外依赖 GTest/Threads，不进入安装
+  导出。
+- 安装目标只导出 Eigen3 依赖；没有 ament、ROS、生成消息、pluginlib、
+  realtime_tools 或 tf2。
+- 未使用 FetchContent/ExternalProject/git/curl/wget；依赖由系统包提供。
+- 示例使用既有 `AdmittanceRuntimeAdapter`/`AdmittanceRuntime` 与纯
+  `JtacCore`，没有复制滤波、积分或轨迹算法。
+- 安装消费者只通过 `find_package(MoonJtac CONFIG REQUIRED)` 消费安装前缀。
+- ROS 构建仍由 `tools/verify_ros.sh` 和两个 colcon 包完成；第 11 步不改变
+  ROS 依赖或插件路径。

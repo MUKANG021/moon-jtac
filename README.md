@@ -2,7 +2,7 @@
 
 这个仓库包含 JTAC 当前必需的控制器、导纳/执行模块及其测试。源码是独立副本，不使用原 `robot_hardware` 的工作树、软链接、安装目录或 Git 对象库。
 
-**当前阶段：仓库独立，完整 JTAC 尚未完成 ROS 解耦。** 完整控制器可在 ROS 2 Humble 下独立构建和验收；已无 ROS 依赖的导纳、停止和执行状态机有单独的普通 CMake 验证入口。完整 JTAC 无 ROS 接入按 [执行清单](src/moon_jtac_controller/docs/jtac_ros_decoupling_execution_checklist.md) 继续推进；第 1 步冻结的核心接口、数据所有权和线程边界见 [核心契约](docs/core_contract.md)。
+**当前阶段：仓库独立，完整无 ROS 核心与安装导出已可用；ROS 插件仍是现有 colcon 入口，统一根包合并按第 12 步推进。** 完整控制器可在 ROS 2 Humble 下独立构建和验收；纯 `JtacCore` 可在普通 CMake 中构建、测试、安装并由独立消费者 `find_package(MoonJtac)` 使用。完整 JTAC 无 ROS 接入按 [执行清单](src/moon_jtac_controller/docs/jtac_ros_decoupling_execution_checklist.md) 继续推进；第 1 步冻结的核心接口、数据所有权和线程边界见 [核心契约](docs/core_contract.md)。
 
 ## 仓库内容
 
@@ -48,9 +48,20 @@ bash tools/verify_ros.sh /tmp/jtac-ros-clean-check
 bash tools/verify_portable.sh
 ```
 
-该入口只构建现有纯导纳、力处理、停止生成、执行状态机和制动可行性源码。四组原测试覆盖导纳核心、公式一致性、停止和状态机；它不声称完整 JTAC 或命令历史模块已脱离 ROS。
+该入口构建纯导纳、力处理、执行/停止、轨迹、目标账本和完整 `JtacCore`，并从 `src/` 编译唯一一份源码，不复制算法。入口提供：
 
-`standalone/` 引用本仓库 `src/` 的唯一源码，不复制导纳算法。这个过渡入口后续由统一包的 `JTAC_BUILD_ROS=OFF` 入口替代。
+- `JTAC_BUILD_TESTS` / `JTAC_BUILD_EXAMPLES`（默认 ON）；
+- `JTAC_BUILD_ROS=OFF` 与 `JTAC_BUILD_LEGACY_PLUGIN=OFF`；在统一根包合并（第 12 步）前，显式打开会报错，ROS 构建仍用 `tools/verify_ros.sh`，不会在本入口悄悄查找 ament/ROS；
+- 安装导出 `MoonJtac::admittance`、`MoonJtac::execution`、`MoonJtac::trajectory`、`MoonJtac::core` 和 `MoonJtacConfig.cmake`（仅依赖 Eigen）；
+- 非 ROS 完整示例 `pure_jtac_demo`（正常、非零速度取消、故障停止、结果轮询）和安装消费者工程。
+
+安装/移动安装目录/独立消费者验收：
+
+```bash
+bash tools/verify_install.sh
+```
+
+日志与安装树在 `.artifacts/install/`。真正无 ROS 的干净镜像需在外部环境重复；本仓库只验证清除 ROS 环境变量后的普通 CMake 构建和依赖审计。
 
 ## 录制/回放验收
 

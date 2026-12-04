@@ -1,0 +1,1 @@
+/usr/bin/c++ -O3 -DNDEBUG CMakeFiles/admittance_consumer.dir/admittance_consumer.cpp.o -o admittance_consumer  /home/swh/lanyue/jtac/.artifacts/step11_installcheck/relocated/lib/libjtac_portable_admittance.a 
