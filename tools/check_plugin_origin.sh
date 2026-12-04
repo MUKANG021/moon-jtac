@@ -47,12 +47,17 @@ mkdir -p "$out"
 out=$(realpath "$out")
 exec > >(tee "$out/check.log") 2>&1
 
-if [[ -z "${ROS_DISTRO:-}" ]]; then
-  source /opt/ros/humble/setup.bash
+# ROS/colcon setup scripts intentionally read optional, unset variables (for
+# example COLCON_CURRENT_PREFIX). Keep strict checking for our own code only.
+set +u
+if [[ -z "${AMENT_PREFIX_PATH:-}" ]]; then
+  # Official ROS containers can set ROS_DISTRO before any setup is sourced.
+  source "/opt/ros/${ROS_DISTRO:-humble}/setup.bash"
 fi
 if [[ -n "$workspace_setup" ]]; then
   source "$workspace_setup"
 fi
+set -u
 
 # 环境前置检查：同类别名插件只能有一个声明包，且必须是指定包。
 python3 - "$class_name" "$expect_package" <<'PY'

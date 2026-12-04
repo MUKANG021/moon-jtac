@@ -1,0 +1,24 @@
+OK brake_infeasible                     records=27
+OK candidate_limit                      records=1
+OK delayed_cancel                       records=3
+OK delayed_first_point                  records=8
+OK derivative_field_combinations        records=6
+OK dual_instance_interleaving           records=11
+OK endpoint_wait_cancel                 records=2
+OK endpoint_wait_timeout                records=210
+OK expired_start                        records=2
+OK feedback_unavailable                 records=1
+OK ft_freeze                            records=7
+OK future_start                         records=4
+OK invalid_period_hold                  records=1
+OK nonzero_velocity_cancel              records=14
+OK normal_trajectory                    records=203
+OK parameter_version_mismatch           records=3
+OK result_consumer_lag                  records=3
+OK second_goal_after_cancel             records=210
+OK stop_confirmation_timeout            records=5
+OK stop_write_failure                   records=1
+OK transform_interruption               records=7
+OK write_failure_same_cycle_stop        records=2
+
+PASS: 22 scenarios, 731 deterministic records identical

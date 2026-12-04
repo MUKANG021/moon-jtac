@@ -1,5 +1,7 @@
 # JTAC 核心接口与数据所有权契约
 
+当前接入入口见 [PORTING.md](PORTING.md)，目录与构建目标见 [SOURCE_LAYOUT.md](SOURCE_LAYOUT.md)。本文保留逐步冻结/落地的设计记录；早期示意签名与路径由后续章节及实际公共头文件补充。
+
 - 状态：**第 1 步冻结契约**，尚未迁移实现。
 - 基线提交：`22fe82642adaa0074e0fc55c7b3dc86fc6ce1b0d`（`codex/jtac-core-decoupling`）。
 - 适用范围：最终 `moon_jtac_controller` 包内的 `jtac_types`、`jtac_execution`、
@@ -1318,9 +1320,9 @@ wrapper: take_ready → receipt → ROS result → acknowledge(receipt) → core
   非 ROS 宿主使用该映射，必须拆出不依赖 ROS 的实现并纳入纯库与消费者测试；
   `tools/check_installed_api.py` 对安装头做声明/定义一致性审计，验收脚本还会
   注入一个只有声明没有定义的头确认审计会失败。
-- `standalone/examples/pure_jtac_demo` 完成配置、假运动学、目标提交、周期
+- `src/moon_jtac_controller/examples/pure_jtac_demo.cpp` 完成配置、假运动学、目标提交、周期
   输入、命令出口、非零速度取消、故障停止和结果领取/确认。
-- `standalone/examples/installed_consumer` 只通过
+- `src/moon_jtac_controller/examples/installed_consumer` 只通过
   `find_package(MoonJtac CONFIG REQUIRED)` 消费安装前缀；验收会移动安装
   目录并把消费者源码复制到源码树外构建。`admittance_consumer` 仅链接
   `MoonJtac::admittance`。
@@ -1380,3 +1382,9 @@ wrapper: take_ready → receipt → ROS result → acknowledge(receipt) → core
   legacy ON 608 tests、OFF 429 tests；插件来源检查确认加载
   `libjtac_legacy_admittance_ros.so`；纯构建、安装消费者和最小生产库在
   无 ROS 容器中重跑通过。
+
+## 18. 第 13 步：源码目录与接入资料
+
+生产源码按 types/trajectory/admittance/execution/core/ros 分组，公共头路径、namespace、插件标识、参数 YAML 内容与控制流程不变。两种构建共用 `cmake/SourceLists.cmake`；统一包支持 `JTAC_BUILD_ROS=OFF`，`standalone` 转为薄兼容入口。纯安装保持四个目标及 33 个头。
+
+当前构建、配置、时钟/命令出口/线程契约与接收侧验收入口见 [BUILDING.md](BUILDING.md)、[PORTING.md](PORTING.md) 和 [configuration_mapping.md](configuration_mapping.md)。路径变更见 [source_layout.tsv](source_layout.tsv)，前后回放与验收证据见 [第十三步记录](../validation/decoupling/step13_layout/README.md)。

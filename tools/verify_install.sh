@@ -11,7 +11,7 @@ mkdir -p "$out"
 out=$(realpath "$out")
 exec > >(tee "$out/run.log") 2>&1
 
-cmake -S "$root/standalone" -B "$out/build" \
+cmake -S "$root/src/moon_jtac_controller" -DJTAC_BUILD_ROS=OFF -B "$out/build" \
   -DCMAKE_BUILD_TYPE=Release -DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
   -DJTAC_BUILD_TESTS=ON -DJTAC_BUILD_EXAMPLES=ON \
   -DCMAKE_INSTALL_PREFIX="$out/prefix"
@@ -53,7 +53,7 @@ rm -rf "$probe"
 # 移动安装目录后再消费，证明安装内容不依赖原前缀。
 rm -rf "$out/relocated" "$out/consumer_src" "$out/consumer_build"
 cp -a "$out/prefix" "$out/relocated"
-cp -a "$root/standalone/examples/installed_consumer" "$out/consumer_src"
+cp -a "$root/src/moon_jtac_controller/examples/installed_consumer" "$out/consumer_src"
 cmake -S "$out/consumer_src" -B "$out/consumer_build" \
   -DCMAKE_BUILD_TYPE=Release \
   -DCMAKE_PREFIX_PATH="$out/relocated"
@@ -90,7 +90,7 @@ if find "$out/relocated" -iname '*gtest*' -o -iname '*gmock*' | grep -q .; then
   echo "Test dependency leaked into install prefix" >&2
   exit 1
 fi
-if grep -RInE 'FetchContent|ExternalProject|git clone|curl |wget ' "$root/standalone" >/dev/null; then
+if grep -RInE 'FetchContent|ExternalProject|git clone|curl |wget ' "$root/standalone" "$root/src/moon_jtac_controller/cmake" >/dev/null; then
   echo "Pure build must not download dependencies" >&2
   exit 1
 fi

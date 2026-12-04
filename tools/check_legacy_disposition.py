@@ -66,6 +66,17 @@ def main() -> int:
     args = parser.parse_args()
 
     errors: list[str] = []
+    # Keep the step-12 disposition evidence frozen. Later path-only moves are
+    # recorded separately, so --require-targets still checks the current tree.
+    relocations: dict[str, str] = {}
+    layout = root / "docs/source_layout.tsv"
+    if layout.exists():
+        with layout.open(encoding="utf-8") as stream:
+            for move in csv.DictReader(stream, delimiter="\t"):
+                old, new = move["step12_path"], move["step13_path"]
+                if old in relocations:
+                    errors.append(f"duplicate relocation: {old}")
+                relocations[old] = new
     with args.table.open(encoding="utf-8") as stream:
         reader = csv.DictReader(stream, delimiter="\t")
         if tuple(reader.fieldnames or ()) != COLUMNS:
@@ -92,6 +103,7 @@ def main() -> int:
         if args.require_targets and disposition != "废弃":
             target = (row.get("new_path_or_target") or "").split("；", 1)[0]
             target = target.split(";", 1)[0].strip()
+            target = relocations.get(target, target)
             if target.startswith(("src/", "docs/", "include/")) and \
                     not (root / target).exists():
                 errors.append(

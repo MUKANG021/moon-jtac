@@ -1,0 +1,182 @@
+[
+  {
+    "step12_path": "src/moon_jtac_controller/src/admittance_core.cpp",
+    "step13_path": "src/moon_jtac_controller/src/admittance/admittance_core.cpp",
+    "sha256": "67137a9b735c0f3c5dc90a87a2aa7ecd5b06b11ae03e8393d70555607e4323e2"
+  },
+  {
+    "step12_path": "src/moon_jtac_controller/src/wrench_processor.cpp",
+    "step13_path": "src/moon_jtac_controller/src/admittance/wrench_processor.cpp",
+    "sha256": "4b9619f736bd5e2e667708c77ee7a24bdff6df692cec92e1724820e63b180b9d"
+  },
+  {
+    "step12_path": "src/moon_jtac_controller/src/admittance_runtime.cpp",
+    "step13_path": "src/moon_jtac_controller/src/admittance/admittance_runtime.cpp",
+    "sha256": "ef58463860279b4b553195f5c748b326a3ef75fed3b7001d473e5ef3f32e23eb"
+  },
+  {
+    "step12_path": "src/moon_jtac_controller/src/stop_generator.cpp",
+    "step13_path": "src/moon_jtac_controller/src/execution/stop_generator.cpp",
+    "sha256": "0d8af82c9816a8f7b2dc865737abaa0142104bc5a792f2b42a63a5d607eef3ea"
+  },
+  {
+    "step12_path": "src/moon_jtac_controller/src/execution_state_machine.cpp",
+    "step13_path": "src/moon_jtac_controller/src/execution/execution_state_machine.cpp",
+    "sha256": "c4c0c3b60ce935b7e4febecd9d67bb8b4859a669fdc9b3eb1767a5ead6f9b732"
+  },
+  {
+    "step12_path": "src/moon_jtac_controller/src/command_history.cpp",
+    "step13_path": "src/moon_jtac_controller/src/execution/command_history.cpp",
+    "sha256": "de6664d148e05f0dde0204822901ecdf0e2f22a9f6503e1024e1e39a06c4bed2"
+  },
+  {
+    "step12_path": "src/moon_jtac_controller/src/kinematics_contract.cpp",
+    "step13_path": "src/moon_jtac_controller/src/execution/kinematics_contract.cpp",
+    "sha256": "18cf6dc75b9854b036703a1323339f503cbbf75cf5f08b98e711317b27c2117e"
+  },
+  {
+    "step12_path": "src/moon_jtac_controller/src/brake_feasibility.cpp",
+    "step13_path": "src/moon_jtac_controller/src/execution/brake_feasibility.cpp",
+    "sha256": "a90076c5625bf5406b16d3bf50f92f892ce3343a10829ff57eb60574ef9019f8"
+  },
+  {
+    "step12_path": "src/moon_jtac_controller/src/trajectory_validator.cpp",
+    "step13_path": "src/moon_jtac_controller/src/trajectory/trajectory_validator.cpp",
+    "sha256": "341e5e993a182c2b2bbbbe147a11a1325d63c41e2905fb32697abd9e9a6a0fa9"
+  },
+  {
+    "step12_path": "src/moon_jtac_controller/src/trajectory_tolerances.cpp",
+    "step13_path": "src/moon_jtac_controller/src/trajectory/trajectory_tolerances.cpp",
+    "sha256": "f6dce42825f7854d7da04d0cd40b755632d6efbf3dcb35cfde64a4703c1ec9e3"
+  },
+  {
+    "step12_path": "src/moon_jtac_controller/src/trajectory_sampler.cpp",
+    "step13_path": "src/moon_jtac_controller/src/trajectory/trajectory_sampler.cpp",
+    "sha256": "38ee73091742b98275bd85d21f3d9032084678e278b546a100f6ac08fa9229ab"
+  },
+  {
+    "step12_path": "src/moon_jtac_controller/src/goal_management.cpp",
+    "step13_path": "src/moon_jtac_controller/src/trajectory/goal_management.cpp",
+    "sha256": "5063024946b4a3b9d1295d11c2698b4c2f01284a845e4cd24d4f0c6232ae001c"
+  },
+  {
+    "step12_path": "src/moon_jtac_controller/src/jtac_core.cpp",
+    "step13_path": "src/moon_jtac_controller/src/core/jtac_core.cpp",
+    "sha256": "c76c607853704a701226fd16c24a9f89f0f8f86806bb91f704f39d656964505f"
+  },
+  {
+    "step12_path": "src/moon_jtac_controller/src/admittance_runtime_adapter.cpp",
+    "step13_path": "src/moon_jtac_controller/src/core/admittance_runtime_adapter.cpp",
+    "sha256": "67e9f15c1f5c0e5f29f5b2e10cedeacf7a5fa0be755b296075ee2e940653168e"
+  },
+  {
+    "step12_path": "src/moon_jtac_controller/src/goal_ledger.cpp",
+    "step13_path": "src/moon_jtac_controller/src/core/goal_ledger.cpp",
+    "sha256": "d68d5dffd335ff327d869d0ea916e334f271dc39c17c011831b36ce7c759e2e0"
+  },
+  {
+    "step12_path": "src/moon_jtac_controller/src/parameter_snapshot.cpp",
+    "step13_path": "src/moon_jtac_controller/src/core/parameter_snapshot.cpp",
+    "sha256": "d7ed5d40d6ad2dd5c1ea6c2a8b9ca4e030d619fcaac833e690587e1cd0d15536"
+  },
+  {
+    "step12_path": "src/moon_jtac_controller/src/feedback_snapshot.cpp",
+    "step13_path": "src/moon_jtac_controller/src/core/feedback_snapshot.cpp",
+    "sha256": "f47a2c6a8f5c811419e07fe3c69ff6809560d84e02fb1d957347cf7ae5e5b330"
+  },
+  {
+    "step12_path": "src/moon_jtac_controller/src/configuration_record.cpp",
+    "step13_path": "src/moon_jtac_controller/src/types/configuration_record.cpp",
+    "sha256": "e7207ea2aa9592d59ee5ee77654142df537b61eab19d9b564b0daf68cc6d98f9"
+  },
+  {
+    "step12_path": "src/moon_jtac_controller/src/jtac_configuration.cpp",
+    "step13_path": "src/moon_jtac_controller/src/types/jtac_configuration.cpp",
+    "sha256": "938e8b833c34db87fc343527d3d351ebfdfe67997895bff1337b74b25f7904dd"
+  },
+  {
+    "step12_path": "src/moon_jtac_controller/src/cycle_clock.cpp",
+    "step13_path": "src/moon_jtac_controller/src/types/cycle_clock.cpp",
+    "sha256": "5ce8d9bbbe60ce885f3c6d953d102d9e8bd1ea17fd219e7be704732864f375dd"
+  },
+  {
+    "step12_path": "src/moon_jtac_controller/src/moon_jtac_controller.cpp",
+    "step13_path": "src/moon_jtac_controller/src/ros/moon_jtac_controller.cpp",
+    "sha256": "c134ca93e62b7db34a14e0b42ed89f7e7dcdbaf28de803bbe0ada7af7bbcf4f2"
+  },
+  {
+    "step12_path": "src/moon_jtac_controller/src/admittance_input.cpp",
+    "step13_path": "src/moon_jtac_controller/src/ros/admittance_input.cpp",
+    "sha256": "1e4e851e852fced26b5b84905ef32e558b4fec8964c96e950c1d03c9adb3e85d"
+  },
+  {
+    "step12_path": "src/moon_jtac_controller/src/configuration_adapter_ros.cpp",
+    "step13_path": "src/moon_jtac_controller/src/ros/configuration_adapter_ros.cpp",
+    "sha256": "280c8a6b63ac0ad4144604f3c01fdaa147d55b2fb6588d871aa02816e9e6282c"
+  },
+  {
+    "step12_path": "src/moon_jtac_controller/src/external_transform_buffer.cpp",
+    "step13_path": "src/moon_jtac_controller/src/ros/external_transform_buffer.cpp",
+    "sha256": "3a64c1646ddaf0f20b4f2710b0468e47d387aab5600103d3baa9cd7e695dfa4a"
+  },
+  {
+    "step12_path": "src/moon_jtac_controller/src/ros_conversions.cpp",
+    "step13_path": "src/moon_jtac_controller/src/ros/ros_conversions.cpp",
+    "sha256": "82d15293a13538a93bc406a9016a5f7b1254e5da29e8339ab5ce45c7aefd755e"
+  },
+  {
+    "step12_path": "src/moon_jtac_controller/src/result_mapping.cpp",
+    "step13_path": "src/moon_jtac_controller/src/ros/result_mapping.cpp",
+    "sha256": "213ec439f3842edf491ec32d0b9e71646ef379c7f6b2448b31b1a5673178e098"
+  },
+  {
+    "step12_path": "src/moon_jtac_controller/src/legacy/admittance_controller.cpp",
+    "step13_path": "src/moon_jtac_controller/src/ros/legacy/admittance_controller.cpp",
+    "sha256": "4c36715ef7cc6ec85c8e67fc179ef36793deef11188beb2e2564fa1917afc365"
+  },
+  {
+    "step12_path": "src/moon_jtac_controller/src/legacy/ros_kdl_kinematics_model.cpp",
+    "step13_path": "src/moon_jtac_controller/src/ros/ros_kdl_kinematics_model.cpp",
+    "sha256": "0655c551091d887cebe44bd09df4b9d926bfebfaedc23b844aa982a6aed9a15b"
+  },
+  {
+    "step12_path": "src/moon_jtac_controller/src/moon_jtac_controller_parameters.yaml",
+    "step13_path": "src/moon_jtac_controller/config/moon_jtac_controller_parameters.yaml",
+    "sha256": "e35251c1aedb06b5a73d02559819dfaebdef84c71deb716dc5bcc477f40b4ca1"
+  },
+  {
+    "step12_path": "src/moon_jtac_controller/src/jtac_legacy_admittance_parameters.yaml",
+    "step13_path": "src/moon_jtac_controller/config/jtac_legacy_admittance_parameters.yaml",
+    "sha256": "c2448787e34032a2e1570cbf0043bcbfac37397f0ed4a1e36097dd19945caedc"
+  },
+  {
+    "step12_path": "standalone/examples/installed_consumer/CMakeLists.txt",
+    "step13_path": "src/moon_jtac_controller/examples/installed_consumer/CMakeLists.txt",
+    "sha256": "abdef786a853a1282d51d622b3775c6cba8bb67ef7cac5b7504fa7eab3598467"
+  },
+  {
+    "step12_path": "standalone/examples/installed_consumer/admittance_consumer.cpp",
+    "step13_path": "src/moon_jtac_controller/examples/installed_consumer/admittance_consumer.cpp",
+    "sha256": "fb67d7d6bfc8375f2dbc2635fade734ed1aa519b34669f01de1ae5b2ef27abc5"
+  },
+  {
+    "step12_path": "standalone/examples/installed_consumer/core_consumer.cpp",
+    "step13_path": "src/moon_jtac_controller/examples/installed_consumer/core_consumer.cpp",
+    "sha256": "9f3bc5bf91608f40501246a082abbe44be7d0e62b21cd594f394f4f5cd562c2c"
+  },
+  {
+    "step12_path": "standalone/examples/pure_jtac_demo.cpp",
+    "step13_path": "src/moon_jtac_controller/examples/pure_jtac_demo.cpp",
+    "sha256": "bd3182d8a34d33b27b64ec8d5450eb414348241fc4fa9480b07577356ce62cf2"
+  },
+  {
+    "step12_path": "standalone/pure_types_compile_check.cpp",
+    "step13_path": "src/moon_jtac_controller/test/pure_types_compile_check.cpp",
+    "sha256": "53bd339c3fc11b3a2f84e2dc4a9446e7a7bdabfff32a778345125342c4c0873f"
+  },
+  {
+    "step12_path": "standalone/cmake/MoonJtacConfig.cmake.in",
+    "step13_path": "src/moon_jtac_controller/cmake/MoonJtacConfig.cmake.in",
+    "sha256": "44f04ac7b0d12953e208f6cd6029fd08e4298d470cd1544a0893149b90286306"
+  }
+]

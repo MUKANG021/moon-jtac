@@ -1,0 +1,33 @@
+# Shared source inventory for ROS and non-ROS builds.
+set(JTAC_ADMITTANCE_SOURCES
+  "${moon_source}/src/admittance/admittance_core.cpp"
+  "${moon_source}/src/admittance/wrench_processor.cpp"
+)
+set(JTAC_EXECUTION_SOURCES
+  "${moon_source}/src/execution/stop_generator.cpp"
+  "${moon_source}/src/execution/execution_state_machine.cpp"
+  "${moon_source}/src/execution/command_history.cpp"
+  "${moon_source}/src/execution/kinematics_contract.cpp"
+  "${moon_source}/src/admittance/admittance_runtime.cpp"
+  "${moon_source}/src/execution/brake_feasibility.cpp"
+)
+set(JTAC_TRAJECTORY_SOURCES
+  "${moon_source}/src/trajectory/trajectory_validator.cpp"
+  "${moon_source}/src/trajectory/trajectory_tolerances.cpp"
+  "${moon_source}/src/trajectory/trajectory_sampler.cpp"
+  "${moon_source}/src/trajectory/goal_management.cpp"
+)
+set(JTAC_CORE_TYPES_SOURCES
+  "${moon_source}/src/types/configuration_record.cpp"
+  "${moon_source}/src/core/goal_ledger.cpp"
+  "${moon_source}/src/core/parameter_snapshot.cpp"
+  "${moon_source}/src/core/feedback_snapshot.cpp"
+  "${moon_source}/src/types/jtac_configuration.cpp"
+  "${moon_source}/src/types/cycle_clock.cpp"
+)
+set(JTAC_RUNTIME_ADAPTER_SOURCES
+  "${moon_source}/src/core/admittance_runtime_adapter.cpp"
+)
+set(JTAC_CORE_SOURCES
+  "${moon_source}/src/core/jtac_core.cpp"
+)

@@ -1,6 +1,6 @@
 # JTAC 配置字段映射
 
-本表是第 5 步冻结的配置映射。ROS 外部名称保持不变：
+本表是第 5 步冻结并沿用的配置映射。完整接入顺序、对象寿命与线程约束见 [PORTING.md](PORTING.md)。第十三步仅将参数生成 YAML 移至统一包 `config/`，字段及默认值保持不变。ROS 外部名称保持不变：
 - 控制器参数继续使用 `moon_jtac_controller.*`；
 - 导纳规则参数继续使用 `admittance_controller.*`。
 

@@ -1,0 +1,4 @@
++ [[ -z humble ]]
++ [[ -n /work/step13_ros_on/install/local_setup.bash ]]
++ source /work/step13_ros_on/install/local_setup.bash
+/work/step13_ros_on/install/local_setup.bash: line 7: COLCON_CURRENT_PREFIX: unbound variable

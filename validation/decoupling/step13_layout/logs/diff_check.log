@@ -1,0 +1,1 @@
+PASS: git diff --check; new text files have no trailing whitespace; moved source and existing headers/tests remain byte-identical.
