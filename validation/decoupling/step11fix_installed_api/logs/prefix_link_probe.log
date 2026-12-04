@@ -1,4 +1,0 @@
-/usr/bin/ld: /tmp/ccaOwXh6.o: in function `main':
-probe.cpp:(.text+0x32): undefined reference to `moon_jtac_controller::map_action_result(moon_jtac_controller::GoalOutcome, admittance_controller::StopReason, admittance_controller::StopReason)'
-collect2: error: ld returned 1 exit status
-link_exit=1

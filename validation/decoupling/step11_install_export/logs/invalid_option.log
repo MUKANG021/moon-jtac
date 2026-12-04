@@ -1,8 +1,0 @@
-$ cmake -S standalone -B .artifacts/step11_bad -DJTAC_BUILD_LEGACY_PLUGIN=ON
-CMake Error at CMakeLists.txt:17 (message):
-  JTAC_BUILD_LEGACY_PLUGIN=ON requires ROS; use colcon until the merged
-  package entry lands in step 12.
-
-
--- Configuring incomplete, errors occurred!
-See also "/home/swh/lanyue/jtac/.artifacts/step11_bad/CMakeFiles/CMakeOutput.log".

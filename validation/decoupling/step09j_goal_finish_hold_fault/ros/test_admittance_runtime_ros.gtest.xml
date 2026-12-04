@@ -1,6 +1,0 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<testsuites tests="1" failures="0" disabled="0" errors="0" time="0.017" timestamp="2026-12-03T01:46:08" name="AllTests">
-  <testsuite name="AdmittanceRuntimeRosTest" tests="1" failures="0" disabled="0" errors="0" time="0.017" timestamp="2026-12-03T01:46:08">
-    <testcase name="real_kdl_model_matches_component_pipeline" status="run" result="completed" time="0.017" timestamp="2026-12-03T01:46:08" classname="admittance_controller.AdmittanceRuntimeRosTest" />
-  </testsuite>
-</testsuites>

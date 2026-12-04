@@ -1,6 +1,0 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<testsuites tests="1" failures="0" disabled="0" errors="0" time="0.029" timestamp="2026-12-03T02:44:10" name="AllTests">
-  <testsuite name="TestLoadAdmittanceController" tests="1" failures="0" disabled="0" errors="0" time="0.029" timestamp="2026-12-03T02:44:10">
-    <testcase name="load_controller" status="run" result="completed" time="0.029" timestamp="2026-12-03T02:44:10" classname="admittance_controller.TestLoadAdmittanceController" />
-  </testsuite>
-</testsuites>

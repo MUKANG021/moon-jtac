@@ -1,4 +1,0 @@
-dpkg package: ros-humble-admittance-controller: /opt/ros/humble/share/admittance_controller/admittance_controller.xml
-ros-humble-admittance-controller=2.54.1-1jammy.20261005.215353
-system share: /opt/ros/humble/share/admittance_controller
-system library: /opt/ros/humble/lib/libadmittance_controller.so

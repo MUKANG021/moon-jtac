@@ -1,9 +1,0 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<testsuites tests="4" failures="0" disabled="0" errors="0" time="0.001" timestamp="2026-12-03T02:39:53" name="AllTests">
-  <testsuite name="AdmittanceEquivalenceTest" tests="4" failures="0" disabled="0" errors="0" time="0.001" timestamp="2026-12-03T02:39:53">
-    <testcase name="six_joint_multicycle_matches_baseline_2a4a5d9" status="run" result="completed" time="0" timestamp="2026-12-03T02:39:53" classname="admittance_controller.AdmittanceEquivalenceTest" />
-    <testcase name="seven_joint_multicycle_matches_baseline_2a4a5d9" status="run" result="completed" time="0.001" timestamp="2026-12-03T02:39:53" classname="admittance_controller.AdmittanceEquivalenceTest" />
-    <testcase name="reset_matches_fresh_instance" status="run" result="completed" time="0" timestamp="2026-12-03T02:39:53" classname="admittance_controller.AdmittanceEquivalenceTest" />
-    <testcase name="two_instances_do_not_share_state" status="run" result="completed" time="0" timestamp="2026-12-03T02:39:53" classname="admittance_controller.AdmittanceEquivalenceTest" />
-  </testsuite>
-</testsuites>

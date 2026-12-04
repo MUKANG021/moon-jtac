@@ -1,9 +1,0 @@
-# 9.7b 正常候选准备的依赖说明
-
-- 核心代码只依赖纯 `AdmittanceInput`、`CycleInputSource`、`AdmittanceCycleInput`
-  和现有 `AdmittanceRuntime` 接口；不包含 ROS 头。
-- 控制器新增的 `HostInputSource` 只读 FT 元数据/力 state 接口，并填纯视图；
-  变换仍由 AdmittanceInput 实现读取。
-- `admittance_runtime_adapter.cpp` 仍在纯 `moon_jtac_core`/portable 目标中；
-  新核心测试使用真实运行层和测试宿主运动学。
-- 未新增 CMake 目标、ROS 消息类型、第三方库或实时分配。

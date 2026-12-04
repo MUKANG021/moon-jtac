@@ -1,7 +1,0 @@
-legacy plugin library / XML / FTS test plugin:
-(empty above means absent)
-shared adapter and parameter header (expected):
-/work/verify_ros_final_off/install/moon_jtac_controller/include/moon_jtac_controller/jtac_legacy_admittance_parameters.hpp
-/work/verify_ros_final_off/install/moon_jtac_controller/lib/libmoon_jtac_admittance_ros.a
-core plugin dependency on legacy:
-none

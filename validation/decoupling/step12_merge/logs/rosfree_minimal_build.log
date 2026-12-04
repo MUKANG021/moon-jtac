@@ -1,6 +1,0 @@
-libs:
-/work/step12_minimal_final_prefix/lib/libjtac_portable_admittance.a
-/work/step12_minimal_final_prefix/lib/libjtac_portable_core.a
-/work/step12_minimal_final_prefix/lib/libjtac_portable_execution.a
-/work/step12_minimal_final_prefix/lib/libjtac_portable_trajectory.a
-executable_count=0

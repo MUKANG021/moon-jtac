@@ -1,4 +1,0 @@
-pluginlib discovery: ament_index_cpp::get_resources returns std::map<package, prefix> (sorted by package)
-pluginlib declaration merge: classes_available.insert(...) first declaration wins
-233:    auto plugin_packages_with_prefixes = ament_index_cpp::get_resources(resource_name);
-763:        classes_available.insert(std::pair<std::string, ClassDesc>(lookup_name,

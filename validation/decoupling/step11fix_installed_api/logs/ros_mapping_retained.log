@@ -1,2 +1,0 @@
-ROS install header: .artifacts/step11fix_ros/install/moon_jtac_controller/include/moon_jtac_controller/moon_jtac_controller/result_mapping.hpp
-00000000001734a0 T moon_jtac_controller::map_action_result(moon_jtac_controller::GoalOutcome, admittance_controller::StopReason, admittance_controller::StopReason)

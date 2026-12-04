@@ -18,7 +18,7 @@ src/moon_jtac_controller/   唯一控制器包：纯实现、ROS 封装、参数
 standalone/                兼容的纯构建入口，共用统一包 CMake 模块
 tools/                     构建/安装、回放、插件来源、依赖和迁移检查
 docs/                      当前接入文档、来源清单与历史资料
-validation/                各阶段实际验收证据
+validation/                本地验收证据（Git 忽略，不随仓库分发）
 .artifacts/                本地生成的构建/安装/测试产物，Git 忽略
 ```
 
@@ -56,6 +56,8 @@ cmake --install .artifacts/production --prefix "$PWD/.artifacts/prefix"
 ROS 默认打开 legacy，保留旧插件 ID `admittance_controller/AdmittanceController`，实际库为 `libjtac_legacy_admittance_ros.so`。系统中不应有另一个 `admittance_controller` 包提供同名插件；[来源检查命令](docs/BUILDING.md)同时核对声明与实际加载库。原包名查找和旧导出目标须改用统一包，公共 include 路径及参数前缀保持兼容。
 
 ## 当前实际验收
+
+> **验收证据仅本地保留。** 自 2026-12-04 起 `validation/` 已加入 `.gitignore` 并从 Git 跟踪中移除；仓库克隆不包含该目录，下方验收记录链接仅能在保留本地证据的机器上打开。
 
 2026-12-04，本次 [第十三步记录](validation/decoupling/step13_layout/README.md)：
 

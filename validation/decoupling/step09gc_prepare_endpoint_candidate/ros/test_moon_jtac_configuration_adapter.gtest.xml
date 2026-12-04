@@ -1,9 +1,0 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<testsuites tests="4" failures="0" disabled="0" errors="0" time="0" timestamp="2026-12-03T00:10:19" name="AllTests">
-  <testsuite name="ConfigurationAdapterTest" tests="4" failures="0" disabled="0" errors="0" time="0" timestamp="2026-12-03T00:10:19">
-    <testcase name="maps_generated_params_to_pure_configuration" status="run" result="completed" time="0" timestamp="2026-12-03T00:10:19" classname="moon_jtac_controller.ConfigurationAdapterTest" />
-    <testcase name="disabled_admittance_does_not_require_admittance_params" status="run" result="completed" time="0" timestamp="2026-12-03T00:10:19" classname="moon_jtac_controller.ConfigurationAdapterTest" />
-    <testcase name="enabled_admittance_without_params_fails_at_admittance_stage" status="run" result="completed" time="0" timestamp="2026-12-03T00:10:19" classname="moon_jtac_controller.ConfigurationAdapterTest" />
-    <testcase name="correction_limit_arrays_follow_shared_rule" status="run" result="completed" time="0" timestamp="2026-12-03T00:10:19" classname="moon_jtac_controller.ConfigurationAdapterTest" />
-  </testsuite>
-</testsuites>

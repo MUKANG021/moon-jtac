@@ -1,4 +1,0 @@
-normal outcome=1 reason=0 sink_ok=1
-cancel outcome=2 reason=1 stop_cycles=8 cancel_velocity=0.14877 sink_ok=1
-fault outcome=3 reason=1 stop_failure=15 sink_ok=1
-pure JTAC demo passed

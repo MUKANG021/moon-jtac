@@ -1,3 +1,0 @@
-legacy on: JTAC/shared adapter present; legacy library/XML presence matches switch
-legacy off: JTAC/shared adapter present; legacy library/XML presence matches switch
-minimal pure: four archives; no executables; exports contain no source/ROS absolute path

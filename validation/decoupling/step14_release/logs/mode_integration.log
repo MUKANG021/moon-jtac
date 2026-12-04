@@ -1,7 +1,0 @@
-PASS: 底座启动，joint_state_broadcaster 与 torso_controller active
-Traceback (most recent call last):
-  File "/src/.artifacts/step14_external/src/moon_moveit_config/test/run_jtac_mode_integration.py", line 829, in <module>
-    main()
-  File "/src/.artifacts/step14_external/src/moon_moveit_config/test/run_jtac_mode_integration.py", line 609, in main
-    assert "部署配置未核定" in gate_log, "部署门槛未给出明确原因"
-AssertionError: 部署门槛未给出明确原因
