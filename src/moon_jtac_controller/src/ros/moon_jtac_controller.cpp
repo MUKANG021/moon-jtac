@@ -922,13 +922,11 @@ void MoonJtacController::update_exit_state_locked()
   {
     return;
   }
-  // 接收/回收与本函数共用非实时锁。RT 只改变槽位阶段，不释放槽位；
-  // 检查全部占用槽位，覆盖 accepted 晚到、等待接管及刚决定终态的目标。
-  bool outstanding_goal = false;
-  for (size_t slot = 0; slot < GoalLedger::kSlotCount; ++slot)
-  {
-    outstanding_goal = outstanding_goal || core_.goal_ledger_.context(slot) != nullptr;
-  }
+  // 接收/回收与本函数共用非实时锁；账本最多有一个 Reserved/Active 目标。
+  // 必须先查活动/预留目标，再查结果：RT 若在两次读取间决定终态，
+  // 后一次仍会看到 ResultReady；发送回收只能由持有本锁的非实时侧完成。
+  const bool outstanding_goal =
+    core_.goal_ledger_.has_active_goal() || core_.goal_ledger_.has_pending_results();
   if (phase == ExitPhase::Stopped)
   {
     exit_detail_ =
