@@ -1,0 +1,1095 @@
+{
+  "version": 1,
+  "created_at": "2026-12-18T09:15:22Z",
+  "updated_at": "2026-12-18T09:23:58Z",
+  "files": {
+    ".gitattributes": {
+      "role": "index",
+      "sha256": "21fa16a2122e2b0360b47502c577428b645437e08e9e87ffba661f84853cb476",
+      "size": 291,
+      "normalized_sha256": "21fa16a2122e2b0360b47502c577428b645437e08e9e87ffba661f84853cb476"
+    },
+    ".gitignore": {
+      "role": "index",
+      "sha256": "478271b0f0a2c28b49ba193d6e7af7342fbe59e911deaafb533997eff22df41c",
+      "size": 192,
+      "normalized_sha256": "478271b0f0a2c28b49ba193d6e7af7342fbe59e911deaafb533997eff22df41c"
+    },
+    "AGENTS.md": {
+      "role": "index",
+      "sha256": "d5ea0268600f6c3e128626bfb9668472ce2bcc4882be20f087d4fb75265e609d",
+      "size": 17063,
+      "normalized_sha256": "d5ea0268600f6c3e128626bfb9668472ce2bcc4882be20f087d4fb75265e609d"
+    },
+    "LICENSE": {
+      "role": "index",
+      "sha256": "53e0df08b4fec8c9468b93bc11b2b8e18675d1b2c566e43504e8ed4b17cbfe7e",
+      "size": 11357,
+      "normalized_sha256": "53e0df08b4fec8c9468b93bc11b2b8e18675d1b2c566e43504e8ed4b17cbfe7e"
+    },
+    "README.md": {
+      "role": "index",
+      "sha256": "a5ba09f306c0422b1c0df1e57e83dfc6f67574c87f80d6c61e105ea427d434ab",
+      "size": 4826,
+      "normalized_sha256": "a5ba09f306c0422b1c0df1e57e83dfc6f67574c87f80d6c61e105ea427d434ab"
+    },
+    "aoci.code.txt": {
+      "role": "index",
+      "sha256": "a13f0bf3582c01eefaf61731f91e5f281781562b28ab36c44e9654dbd8177fc1",
+      "size": 89660,
+      "normalized_sha256": "a13f0bf3582c01eefaf61731f91e5f281781562b28ab36c44e9654dbd8177fc1"
+    },
+    "aoci.meta.txt": {
+      "role": "index",
+      "sha256": "5ccd06dd2198435423141174e4f3eaed7e7645644070e0b5cc2e20dbc889172a",
+      "size": 2187,
+      "normalized_sha256": "5ccd06dd2198435423141174e4f3eaed7e7645644070e0b5cc2e20dbc889172a"
+    },
+    "aoci.txt": {
+      "role": "index",
+      "sha256": "099f9c28848aca26a9388811181dfb354d852cf14e13f4c9c61e2771e5ee2aec",
+      "size": 293,
+      "normalized_sha256": "099f9c28848aca26a9388811181dfb354d852cf14e13f4c9c61e2771e5ee2aec"
+    },
+    "docs/ACCEPTANCE_SCOPE.md": {
+      "role": "index",
+      "sha256": "2540b162e77bfa140d9bcb7183bb95d48f0f5c2d38778db5177f3ec5844124ac",
+      "size": 1784,
+      "normalized_sha256": "2540b162e77bfa140d9bcb7183bb95d48f0f5c2d38778db5177f3ec5844124ac"
+    },
+    "docs/BUILDING.md": {
+      "role": "index",
+      "sha256": "6f4800c3d9b9d973b6f3b2f63c7a05d2177e1d313dda61b13a95232aa29b079c",
+      "size": 5198,
+      "normalized_sha256": "6f4800c3d9b9d973b6f3b2f63c7a05d2177e1d313dda61b13a95232aa29b079c"
+    },
+    "docs/DEPENDENCIES.md": {
+      "role": "index",
+      "sha256": "2e02d18f70fe7002ae66e7d4df763416e84eb0a5d801abe144d1ed623274a672",
+      "size": 2052,
+      "normalized_sha256": "2e02d18f70fe7002ae66e7d4df763416e84eb0a5d801abe144d1ed623274a672"
+    },
+    "docs/PORTING.md": {
+      "role": "index",
+      "sha256": "5f16dc0cba7d2190a3ccbe58bd34d38df60c4c201eab3d35e20e26f5e0be074e",
+      "size": 9548,
+      "normalized_sha256": "5f16dc0cba7d2190a3ccbe58bd34d38df60c4c201eab3d35e20e26f5e0be074e"
+    },
+    "docs/RELEASE.md": {
+      "role": "index",
+      "sha256": "b1a1ba21a957b6f1065c8f82dbad848d56b8f8fa4a979db99f063a3ca6bfd075",
+      "size": 5931,
+      "normalized_sha256": "b1a1ba21a957b6f1065c8f82dbad848d56b8f8fa4a979db99f063a3ca6bfd075"
+    },
+    "docs/SINGLE_MODULE_MIGRATION.md": {
+      "role": "index",
+      "sha256": "71318893be7a691e0fb1f74eb261befdaa5a460a36d5d4c92ac85ff729208873",
+      "size": 1423,
+      "normalized_sha256": "71318893be7a691e0fb1f74eb261befdaa5a460a36d5d4c92ac85ff729208873"
+    },
+    "docs/SOURCE_IMPORT.json": {
+      "role": "index",
+      "sha256": "93a39dad5a41e55e042ad1eba27f3d65c0509bac5689fd6bee487752841dbd99",
+      "size": 22250,
+      "normalized_sha256": "93a39dad5a41e55e042ad1eba27f3d65c0509bac5689fd6bee487752841dbd99"
+    },
+    "docs/SOURCE_LAYOUT.md": {
+      "role": "index",
+      "sha256": "0baadadd6cf981dd51f30340e6f72c49507bba55de349ec928bb80f41bbdd634",
+      "size": 3438,
+      "normalized_sha256": "0baadadd6cf981dd51f30340e6f72c49507bba55de349ec928bb80f41bbdd634"
+    },
+    "docs/configuration_mapping.md": {
+      "role": "index",
+      "sha256": "a804eddfe308531961c0951da38845c6f16073c0a4cd8657f0bb91ed32750b43",
+      "size": 11747,
+      "normalized_sha256": "a804eddfe308531961c0951da38845c6f16073c0a4cd8657f0bb91ed32750b43"
+    },
+    "docs/core_contract.md": {
+      "role": "index",
+      "sha256": "fe09f1bd958b5852af55a32c031f1788b48265afc23ce2b8af3dcb3dfabcbd2f",
+      "size": 78204,
+      "normalized_sha256": "fe09f1bd958b5852af55a32c031f1788b48265afc23ce2b8af3dcb3dfabcbd2f"
+    },
+    "docs/legacy/admittance_controller/CHANGELOG.rst": {
+      "role": "index",
+      "sha256": "82cb7fbda4e7b3b8a6b65eb72b947cc57d5ca29061cc59f3f4d8a93a1bbdb0d8",
+      "size": 12327,
+      "normalized_sha256": "82cb7fbda4e7b3b8a6b65eb72b947cc57d5ca29061cc59f3f4d8a93a1bbdb0d8"
+    },
+    "docs/legacy/admittance_controller/README.md": {
+      "role": "index",
+      "sha256": "a051f53d147f975714e331c073652d0fda62234dbf6d28aae4cebab30735979b",
+      "size": 919,
+      "normalized_sha256": "a051f53d147f975714e331c073652d0fda62234dbf6d28aae4cebab30735979b"
+    },
+    "docs/legacy/admittance_controller/userdoc.rst": {
+      "role": "index",
+      "sha256": "fb267f007bf7ea4530a509a6500197b37fae7030c97698a1135bc100779c0155",
+      "size": 3497,
+      "normalized_sha256": "fb267f007bf7ea4530a509a6500197b37fae7030c97698a1135bc100779c0155"
+    },
+    "docs/legacy/jtac_original_handover.md": {
+      "role": "index",
+      "sha256": "2c114f44e1f0b3ddb32d759281795d15615d4b045813b3ef652a4e1522e20448",
+      "size": 69050,
+      "normalized_sha256": "2c114f44e1f0b3ddb32d759281795d15615d4b045813b3ef652a4e1522e20448"
+    },
+    "docs/source_layout.tsv": {
+      "role": "index",
+      "sha256": "11726d443aed67b74607f49af0cd784393ce921038ad06577a319e49c596080d",
+      "size": 4104,
+      "normalized_sha256": "11726d443aed67b74607f49af0cd784393ce921038ad06577a319e49c596080d"
+    },
+    "src/moon_jtac_controller/CMakeLists.txt": {
+      "role": "index",
+      "sha256": "b12791cab87524b99be8573747a44e13ebc67d0cc5e6ef669742b7ff48319069",
+      "size": 780,
+      "normalized_sha256": "b12791cab87524b99be8573747a44e13ebc67d0cc5e6ef669742b7ff48319069"
+    },
+    "src/moon_jtac_controller/README.md": {
+      "role": "index",
+      "sha256": "9de706bab063c7f6c81cf8ba36894fbb0cb41d82f13f0c56f2b5357d7468f264",
+      "size": 1115,
+      "normalized_sha256": "9de706bab063c7f6c81cf8ba36894fbb0cb41d82f13f0c56f2b5357d7468f264"
+    },
+    "src/moon_jtac_controller/cmake/MoonJtacConfig.cmake.in": {
+      "role": "index",
+      "sha256": "44f04ac7b0d12953e208f6cd6029fd08e4298d470cd1544a0893149b90286306",
+      "size": 184,
+      "normalized_sha256": "44f04ac7b0d12953e208f6cd6029fd08e4298d470cd1544a0893149b90286306"
+    },
+    "src/moon_jtac_controller/cmake/PureBuild.cmake": {
+      "role": "index",
+      "sha256": "1c7975fc2b20b59e4c013dc430c9761c1566ebd0326f9a010f86f4db6bbdb2d6",
+      "size": 8998,
+      "normalized_sha256": "1c7975fc2b20b59e4c013dc430c9761c1566ebd0326f9a010f86f4db6bbdb2d6"
+    },
+    "src/moon_jtac_controller/cmake/RosBuild.cmake": {
+      "role": "index",
+      "sha256": "25adb596c4c1b97e73b15147c8261680dd8d1fb81593c764a403d0c61bad0848",
+      "size": 8229,
+      "normalized_sha256": "25adb596c4c1b97e73b15147c8261680dd8d1fb81593c764a403d0c61bad0848"
+    },
+    "src/moon_jtac_controller/cmake/RosTests.cmake": {
+      "role": "index",
+      "sha256": "64051c27cd9b786c49ddd181b23a3ed9fa845681ed5b8006d8622b14855f57f4",
+      "size": 10246,
+      "normalized_sha256": "64051c27cd9b786c49ddd181b23a3ed9fa845681ed5b8006d8622b14855f57f4"
+    },
+    "src/moon_jtac_controller/cmake/SourceLists.cmake": {
+      "role": "index",
+      "sha256": "84be0f853858fb5140ebd4486f3b4faa234a3bc225b2e9635b4a02aaa5f0b075",
+      "size": 1303,
+      "normalized_sha256": "84be0f853858fb5140ebd4486f3b4faa234a3bc225b2e9635b4a02aaa5f0b075"
+    },
+    "src/moon_jtac_controller/cmake/SourceVersion.cmake": {
+      "role": "index",
+      "sha256": "633640cc154a954f5d3ecb2de80a95f99c54f101a9524c9b3a0e595d831c7b80",
+      "size": 1978,
+      "normalized_sha256": "633640cc154a954f5d3ecb2de80a95f99c54f101a9524c9b3a0e595d831c7b80"
+    },
+    "src/moon_jtac_controller/config/jtac_legacy_admittance_parameters.yaml": {
+      "role": "index",
+      "sha256": "c2448787e34032a2e1570cbf0043bcbfac37397f0ed4a1e36097dd19945caedc",
+      "size": 16151,
+      "normalized_sha256": "c2448787e34032a2e1570cbf0043bcbfac37397f0ed4a1e36097dd19945caedc"
+    },
+    "src/moon_jtac_controller/config/moon_jtac_controller_parameters.yaml": {
+      "role": "index",
+      "sha256": "e35251c1aedb06b5a73d02559819dfaebdef84c71deb716dc5bcc477f40b4ca1",
+      "size": 15561,
+      "normalized_sha256": "e35251c1aedb06b5a73d02559819dfaebdef84c71deb716dc5bcc477f40b4ca1"
+    },
+    "src/moon_jtac_controller/docs/jtac_ros_decoupling_execution_checklist.md": {
+      "role": "index",
+      "sha256": "2df36e96d7380f60a9e2e0a867b1f59732f889a304e6c7d4b0beac685c43a57a",
+      "size": 68369,
+      "normalized_sha256": "2df36e96d7380f60a9e2e0a867b1f59732f889a304e6c7d4b0beac685c43a57a"
+    },
+    "src/moon_jtac_controller/examples/installed_consumer/CMakeLists.txt": {
+      "role": "index",
+      "sha256": "abdef786a853a1282d51d622b3775c6cba8bb67ef7cac5b7504fa7eab3598467",
+      "size": 368,
+      "normalized_sha256": "abdef786a853a1282d51d622b3775c6cba8bb67ef7cac5b7504fa7eab3598467"
+    },
+    "src/moon_jtac_controller/examples/installed_consumer/admittance_consumer.cpp": {
+      "role": "index",
+      "sha256": "fb67d7d6bfc8375f2dbc2635fade734ed1aa519b34669f01de1ae5b2ef27abc5",
+      "size": 1864,
+      "normalized_sha256": "fb67d7d6bfc8375f2dbc2635fade734ed1aa519b34669f01de1ae5b2ef27abc5"
+    },
+    "src/moon_jtac_controller/examples/installed_consumer/core_consumer.cpp": {
+      "role": "index",
+      "sha256": "9f3bc5bf91608f40501246a082abbe44be7d0e62b21cd594f394f4f5cd562c2c",
+      "size": 1414,
+      "normalized_sha256": "9f3bc5bf91608f40501246a082abbe44be7d0e62b21cd594f394f4f5cd562c2c"
+    },
+    "src/moon_jtac_controller/examples/pure_jtac_demo.cpp": {
+      "role": "index",
+      "sha256": "bd3182d8a34d33b27b64ec8d5450eb414348241fc4fa9480b07577356ce62cf2",
+      "size": 15965,
+      "normalized_sha256": "bd3182d8a34d33b27b64ec8d5450eb414348241fc4fa9480b07577356ce62cf2"
+    },
+    "src/moon_jtac_controller/include/admittance_controller/admittance_controller.hpp": {
+      "role": "index",
+      "sha256": "dbc673023113c53152b1f3ee94cdbc93f1d9bf97cb0b2bf6ce85330b2fa8ec13",
+      "size": 46319,
+      "normalized_sha256": "dbc673023113c53152b1f3ee94cdbc93f1d9bf97cb0b2bf6ce85330b2fa8ec13"
+    },
+    "src/moon_jtac_controller/include/admittance_controller/admittance_controller_parameters.hpp": {
+      "role": "index",
+      "sha256": "43ad66b261e90e73bbbb9450f12a3d986e4b967dc460c7ec2b963bb220d4183f",
+      "size": 1039,
+      "normalized_sha256": "43ad66b261e90e73bbbb9450f12a3d986e4b967dc460c7ec2b963bb220d4183f"
+    },
+    "src/moon_jtac_controller/include/admittance_controller/admittance_core.hpp": {
+      "role": "index",
+      "sha256": "bd5dab82b1d6acf12d7fadd887df63e1466f881690eb0e6d1d883136896a91dd",
+      "size": 7636,
+      "normalized_sha256": "bd5dab82b1d6acf12d7fadd887df63e1466f881690eb0e6d1d883136896a91dd"
+    },
+    "src/moon_jtac_controller/include/admittance_controller/admittance_limit_rule.hpp": {
+      "role": "index",
+      "sha256": "ae7b232d6814536ad2c54abaaa3e01332e10293353436bbb22d406f3a20a7af5",
+      "size": 2895,
+      "normalized_sha256": "ae7b232d6814536ad2c54abaaa3e01332e10293353436bbb22d406f3a20a7af5"
+    },
+    "src/moon_jtac_controller/include/admittance_controller/admittance_rule.hpp": {
+      "role": "index",
+      "sha256": "88c616b2b75fcbb94af142849f5cf224fad50e3260f93b8d1a68daed0f7e5298",
+      "size": 9741,
+      "normalized_sha256": "88c616b2b75fcbb94af142849f5cf224fad50e3260f93b8d1a68daed0f7e5298"
+    },
+    "src/moon_jtac_controller/include/admittance_controller/admittance_rule_impl.hpp": {
+      "role": "index",
+      "sha256": "87dbb9e4817b765a01d875940f8a117a152280e26d629dd66af6fe192d2073f2",
+      "size": 17094,
+      "normalized_sha256": "87dbb9e4817b765a01d875940f8a117a152280e26d629dd66af6fe192d2073f2"
+    },
+    "src/moon_jtac_controller/include/admittance_controller/admittance_runtime.hpp": {
+      "role": "index",
+      "sha256": "0440650c70e9007048f729bd5ef3240358df1798850b458ada54fad330a7aad5",
+      "size": 9610,
+      "normalized_sha256": "0440650c70e9007048f729bd5ef3240358df1798850b458ada54fad330a7aad5"
+    },
+    "src/moon_jtac_controller/include/admittance_controller/brake_feasibility.hpp": {
+      "role": "index",
+      "sha256": "12f358556647c23d8246f04d8ac161a27d29249f8af61a934bee437546587729",
+      "size": 2227,
+      "normalized_sha256": "12f358556647c23d8246f04d8ac161a27d29249f8af61a934bee437546587729"
+    },
+    "src/moon_jtac_controller/include/admittance_controller/command_history.hpp": {
+      "role": "index",
+      "sha256": "879919241fbd4cc58afc1e9b72910264ea70bfe65966311ea7fcc0811e5b94b3",
+      "size": 8277,
+      "normalized_sha256": "879919241fbd4cc58afc1e9b72910264ea70bfe65966311ea7fcc0811e5b94b3"
+    },
+    "src/moon_jtac_controller/include/admittance_controller/command_history_ros.hpp": {
+      "role": "index",
+      "sha256": "9be73a0ca5f4ee3d5673267a74fed0ba9dad766efae35513543a13f00020f9d4",
+      "size": 2370,
+      "normalized_sha256": "9be73a0ca5f4ee3d5673267a74fed0ba9dad766efae35513543a13f00020f9d4"
+    },
+    "src/moon_jtac_controller/include/admittance_controller/execution_common.hpp": {
+      "role": "index",
+      "sha256": "f5367bb643f04367b443fd2dc6d865f042a98d9e8768f69129cd7f5552fe0f1f",
+      "size": 1294,
+      "normalized_sha256": "f5367bb643f04367b443fd2dc6d865f042a98d9e8768f69129cd7f5552fe0f1f"
+    },
+    "src/moon_jtac_controller/include/admittance_controller/execution_state_machine.hpp": {
+      "role": "index",
+      "sha256": "52e1fa51815e73f9bdb509f0dcca76514a4da55b9a9dfa2cc26eb616a0d4de5b",
+      "size": 4095,
+      "normalized_sha256": "52e1fa51815e73f9bdb509f0dcca76514a4da55b9a9dfa2cc26eb616a0d4de5b"
+    },
+    "src/moon_jtac_controller/include/admittance_controller/fault_types.hpp": {
+      "role": "index",
+      "sha256": "b03f878278a814b5aa2e1c5d1743283ec3387198e3fb5a4a58787b4cd9957f8a",
+      "size": 7646,
+      "normalized_sha256": "b03f878278a814b5aa2e1c5d1743283ec3387198e3fb5a4a58787b4cd9957f8a"
+    },
+    "src/moon_jtac_controller/include/admittance_controller/joint_command_types.hpp": {
+      "role": "index",
+      "sha256": "7de7f39552a77d5ffdcb52215c58e3cef192742b34ad8c6b974d483924908d30",
+      "size": 4704,
+      "normalized_sha256": "7de7f39552a77d5ffdcb52215c58e3cef192742b34ad8c6b974d483924908d30"
+    },
+    "src/moon_jtac_controller/include/admittance_controller/kinematics_adapter.hpp": {
+      "role": "index",
+      "sha256": "41976942fff917feb991b949dfc0b076fd10e43617d4ba7f8c715883be9a1bf3",
+      "size": 4586,
+      "normalized_sha256": "41976942fff917feb991b949dfc0b076fd10e43617d4ba7f8c715883be9a1bf3"
+    },
+    "src/moon_jtac_controller/include/admittance_controller/kinematics_contract.hpp": {
+      "role": "index",
+      "sha256": "f7aab1df706841685561163faccb2b0e3554251e566951865e8270e775251722",
+      "size": 4185,
+      "normalized_sha256": "f7aab1df706841685561163faccb2b0e3554251e566951865e8270e775251722"
+    },
+    "src/moon_jtac_controller/include/admittance_controller/ros_kdl_kinematics_model.hpp": {
+      "role": "index",
+      "sha256": "90f97fb39656a41cc0451055c300ed7b76c6bfb30670664ee6459c45b01ad644",
+      "size": 2665,
+      "normalized_sha256": "90f97fb39656a41cc0451055c300ed7b76c6bfb30670664ee6459c45b01ad644"
+    },
+    "src/moon_jtac_controller/include/admittance_controller/stop_generator.hpp": {
+      "role": "index",
+      "sha256": "2fddcadda8632f9521cfba3e292725aefb712812741e45b70067c9c2fc8cb6e0",
+      "size": 4553,
+      "normalized_sha256": "2fddcadda8632f9521cfba3e292725aefb712812741e45b70067c9c2fc8cb6e0"
+    },
+    "src/moon_jtac_controller/include/admittance_controller/visibility_control.h": {
+      "role": "index",
+      "sha256": "2d3231b4e6295fe6bc26a28c651f104c31d309476daaea5e87a2b8a1d14f4c65",
+      "size": 1916,
+      "normalized_sha256": "2d3231b4e6295fe6bc26a28c651f104c31d309476daaea5e87a2b8a1d14f4c65"
+    },
+    "src/moon_jtac_controller/include/admittance_controller/wrench_processor.hpp": {
+      "role": "index",
+      "sha256": "e1a3b9f5b75f05476cf432c7a4bcefe716cf0b3232abe050b0461c5b7b954434",
+      "size": 4882,
+      "normalized_sha256": "e1a3b9f5b75f05476cf432c7a4bcefe716cf0b3232abe050b0461c5b7b954434"
+    },
+    "src/moon_jtac_controller/include/moon_jtac_controller/admittance_input.hpp": {
+      "role": "index",
+      "sha256": "860803f9f3abd3e1c08f816f8c14a8aff9b749177372442d9997d1f3fb64df1b",
+      "size": 5797,
+      "normalized_sha256": "860803f9f3abd3e1c08f816f8c14a8aff9b749177372442d9997d1f3fb64df1b"
+    },
+    "src/moon_jtac_controller/include/moon_jtac_controller/admittance_input_ros.hpp": {
+      "role": "index",
+      "sha256": "cdb0563a4f8bc45c5bed342969a8b9d0943ba6413c961bfafbdd05fa6b15bb89",
+      "size": 1599,
+      "normalized_sha256": "cdb0563a4f8bc45c5bed342969a8b9d0943ba6413c961bfafbdd05fa6b15bb89"
+    },
+    "src/moon_jtac_controller/include/moon_jtac_controller/admittance_runtime_adapter.hpp": {
+      "role": "index",
+      "sha256": "aebee1a9ebee30ad75bd6e6352fc801d0affdafb9f87bf948c9ff5ac16c5ee7c",
+      "size": 3560,
+      "normalized_sha256": "aebee1a9ebee30ad75bd6e6352fc801d0affdafb9f87bf948c9ff5ac16c5ee7c"
+    },
+    "src/moon_jtac_controller/include/moon_jtac_controller/command_sink.hpp": {
+      "role": "index",
+      "sha256": "3787af3264c03c3de22e50b665d53bc74e9499e884e36033ba17de254ce4fc3d",
+      "size": 2583,
+      "normalized_sha256": "3787af3264c03c3de22e50b665d53bc74e9499e884e36033ba17de254ce4fc3d"
+    },
+    "src/moon_jtac_controller/include/moon_jtac_controller/configuration_adapter_ros.hpp": {
+      "role": "index",
+      "sha256": "532ebed039e25bce945ec2aafd88ad14d2e1a03bbd059661505e6ceeeee8c53b",
+      "size": 2131,
+      "normalized_sha256": "532ebed039e25bce945ec2aafd88ad14d2e1a03bbd059661505e6ceeeee8c53b"
+    },
+    "src/moon_jtac_controller/include/moon_jtac_controller/configuration_record.hpp": {
+      "role": "index",
+      "sha256": "86923f4228481857332a9b75e55708691ed360bab06ef31c99101ab933eba0f0",
+      "size": 4010,
+      "normalized_sha256": "86923f4228481857332a9b75e55708691ed360bab06ef31c99101ab933eba0f0"
+    },
+    "src/moon_jtac_controller/include/moon_jtac_controller/execution_trace.hpp": {
+      "role": "index",
+      "sha256": "d750e088c7a729f7a7f4ecdd5e5e5f5a60adffa4adc97dbbf484a61fe2a6fe7c",
+      "size": 11587,
+      "normalized_sha256": "d750e088c7a729f7a7f4ecdd5e5e5f5a60adffa4adc97dbbf484a61fe2a6fe7c"
+    },
+    "src/moon_jtac_controller/include/moon_jtac_controller/external_transform_buffer.hpp": {
+      "role": "index",
+      "sha256": "24c1d276e4a962668d2ec5fe6916646dbe6eeb52c08b0c8900c740a4a9aee6b0",
+      "size": 2310,
+      "normalized_sha256": "24c1d276e4a962668d2ec5fe6916646dbe6eeb52c08b0c8900c740a4a9aee6b0"
+    },
+    "src/moon_jtac_controller/include/moon_jtac_controller/feedback_snapshot.hpp": {
+      "role": "index",
+      "sha256": "ab810f9fe3983b2e321562086790448be8846dc7f7d326e09cc599a6799a8402",
+      "size": 14421,
+      "normalized_sha256": "ab810f9fe3983b2e321562086790448be8846dc7f7d326e09cc599a6799a8402"
+    },
+    "src/moon_jtac_controller/include/moon_jtac_controller/goal_context.hpp": {
+      "role": "index",
+      "sha256": "4cfd8662c74f80da03a253afd3583c0f2853e1586662bd95ef723b7bc6b49f6f",
+      "size": 9171,
+      "normalized_sha256": "4cfd8662c74f80da03a253afd3583c0f2853e1586662bd95ef723b7bc6b49f6f"
+    },
+    "src/moon_jtac_controller/include/moon_jtac_controller/goal_ledger.hpp": {
+      "role": "index",
+      "sha256": "9a8f345f608a83477b63d12a0e459ed03b2783777405d38f5c13da03ac823875",
+      "size": 8340,
+      "normalized_sha256": "9a8f345f608a83477b63d12a0e459ed03b2783777405d38f5c13da03ac823875"
+    },
+    "src/moon_jtac_controller/include/moon_jtac_controller/goal_management.hpp": {
+      "role": "index",
+      "sha256": "0911689bea7749b09c4a56131ac2564b3d3cafeaa1cce892db32ccc4db05a30b",
+      "size": 3482,
+      "normalized_sha256": "0911689bea7749b09c4a56131ac2564b3d3cafeaa1cce892db32ccc4db05a30b"
+    },
+    "src/moon_jtac_controller/include/moon_jtac_controller/jtac_core.hpp": {
+      "role": "index",
+      "sha256": "434852f8d2f32e07df8289da3f2116475ca0f83a8ddb6959301caf262a3f4e75",
+      "size": 34337,
+      "normalized_sha256": "434852f8d2f32e07df8289da3f2116475ca0f83a8ddb6959301caf262a3f4e75"
+    },
+    "src/moon_jtac_controller/include/moon_jtac_controller/moon_jtac_controller.hpp": {
+      "role": "index",
+      "sha256": "b42b494e138820d981a5a1155a2d929f4c4000ab4d3e6f1c449baa0f94306501",
+      "size": 23621,
+      "normalized_sha256": "b42b494e138820d981a5a1155a2d929f4c4000ab4d3e6f1c449baa0f94306501"
+    },
+    "src/moon_jtac_controller/include/moon_jtac_controller/parameter_snapshot.hpp": {
+      "role": "index",
+      "sha256": "1b8bf7308c130c74ae06c62e9d236f199ac83a57f22793a867ca61c21871ad27",
+      "size": 4223,
+      "normalized_sha256": "1b8bf7308c130c74ae06c62e9d236f199ac83a57f22793a867ca61c21871ad27"
+    },
+    "src/moon_jtac_controller/include/moon_jtac_controller/prepared_trajectory.hpp": {
+      "role": "index",
+      "sha256": "13d5d0959f3e3a56660be6fb0e4d13cf0a3d8fc22e883d8b9a77c916612cefb7",
+      "size": 2534,
+      "normalized_sha256": "13d5d0959f3e3a56660be6fb0e4d13cf0a3d8fc22e883d8b9a77c916612cefb7"
+    },
+    "src/moon_jtac_controller/include/moon_jtac_controller/result_mapping.hpp": {
+      "role": "index",
+      "sha256": "7fc79126bb29151886056637192d7cdf23372e018e1bebffdef1369c08efd4d1",
+      "size": 3509,
+      "normalized_sha256": "7fc79126bb29151886056637192d7cdf23372e018e1bebffdef1369c08efd4d1"
+    },
+    "src/moon_jtac_controller/include/moon_jtac_controller/ros_conversions.hpp": {
+      "role": "index",
+      "sha256": "d47a318188169ec5f63e72a3de8b94c4427b53960c313b5472eaa2c3deac8dcd",
+      "size": 4326,
+      "normalized_sha256": "d47a318188169ec5f63e72a3de8b94c4427b53960c313b5472eaa2c3deac8dcd"
+    },
+    "src/moon_jtac_controller/include/moon_jtac_controller/trajectory_polynomial.hpp": {
+      "role": "index",
+      "sha256": "0229a2908d3be0a131d20544ac87332be9f836b87357dd057010b821609d168e",
+      "size": 6814,
+      "normalized_sha256": "0229a2908d3be0a131d20544ac87332be9f836b87357dd057010b821609d168e"
+    },
+    "src/moon_jtac_controller/include/moon_jtac_controller/trajectory_sampler.hpp": {
+      "role": "index",
+      "sha256": "2ad2fb2c0d62f489d9f875e74e55b04ddd30296b28665e2cd13a508c57d9e6f1",
+      "size": 2592,
+      "normalized_sha256": "2ad2fb2c0d62f489d9f875e74e55b04ddd30296b28665e2cd13a508c57d9e6f1"
+    },
+    "src/moon_jtac_controller/include/moon_jtac_controller/trajectory_tolerances.hpp": {
+      "role": "index",
+      "sha256": "c97dea3bcc8584afc6c930c1b1bf9eba23ebb76a1bce898d5bfafa0eeeab0807",
+      "size": 6622,
+      "normalized_sha256": "c97dea3bcc8584afc6c930c1b1bf9eba23ebb76a1bce898d5bfafa0eeeab0807"
+    },
+    "src/moon_jtac_controller/include/moon_jtac_controller/trajectory_validator.hpp": {
+      "role": "index",
+      "sha256": "38a91ab976628f56937e22cd3600795da462efa52ed1a74fd140354aefbd261a",
+      "size": 4111,
+      "normalized_sha256": "38a91ab976628f56937e22cd3600795da462efa52ed1a74fd140354aefbd261a"
+    },
+    "src/moon_jtac_controller/include/moon_jtac_controller/triple_buffer.hpp": {
+      "role": "index",
+      "sha256": "0a329513cf3e8de9a0049e13e3c059a6cc8cc94297189e2723b924b6556470ba",
+      "size": 6455,
+      "normalized_sha256": "0a329513cf3e8de9a0049e13e3c059a6cc8cc94297189e2723b924b6556470ba"
+    },
+    "src/moon_jtac_controller/include/moon_jtac_controller/types/cycle_clock.hpp": {
+      "role": "index",
+      "sha256": "f7a078b701ffed562c5cd1dc0c1e846a4fe0004896c71ce063bdc1c07752200c",
+      "size": 3141,
+      "normalized_sha256": "f7a078b701ffed562c5cd1dc0c1e846a4fe0004896c71ce063bdc1c07752200c"
+    },
+    "src/moon_jtac_controller/include/moon_jtac_controller/types/cycle_interface.hpp": {
+      "role": "index",
+      "sha256": "c9a1106867c1a3c541b9f5191b12f2abe58f50089caa06b0ee1a96dc9a9b4585",
+      "size": 6420,
+      "normalized_sha256": "c9a1106867c1a3c541b9f5191b12f2abe58f50089caa06b0ee1a96dc9a9b4585"
+    },
+    "src/moon_jtac_controller/include/moon_jtac_controller/types/jtac_configuration.hpp": {
+      "role": "index",
+      "sha256": "1db07cdd99ca38ebf7b1412f8163c1b18bf8d6458317e86a0f79b3baa72cb776",
+      "size": 11224,
+      "normalized_sha256": "1db07cdd99ca38ebf7b1412f8163c1b18bf8d6458317e86a0f79b3baa72cb776"
+    },
+    "src/moon_jtac_controller/include/moon_jtac_controller/types/trajectory_request.hpp": {
+      "role": "index",
+      "sha256": "5cee8aad3108364f33f8107595b2d8aa896f0f313e0e41b96c64425fa02003b1",
+      "size": 5128,
+      "normalized_sha256": "5cee8aad3108364f33f8107595b2d8aa896f0f313e0e41b96c64425fa02003b1"
+    },
+    "src/moon_jtac_controller/jtac_legacy_admittance.xml": {
+      "role": "index",
+      "sha256": "1ca6c18a78e134a7ab6403ebb1145b408513f22bd14b41c7e9bf173e39473230",
+      "size": 506,
+      "normalized_sha256": "1ca6c18a78e134a7ab6403ebb1145b408513f22bd14b41c7e9bf173e39473230"
+    },
+    "src/moon_jtac_controller/moon_jtac_controller.xml": {
+      "role": "index",
+      "sha256": "7ce6d7af02979e26da78bde7e0b832f43559dc6f833dccae02fcc8c3f4ed8147",
+      "size": 416,
+      "normalized_sha256": "7ce6d7af02979e26da78bde7e0b832f43559dc6f833dccae02fcc8c3f4ed8147"
+    },
+    "src/moon_jtac_controller/package.xml": {
+      "role": "index",
+      "sha256": "373c8c3b15667b5d7f30caedf8ab2a46a6b3953a8abbc92b332513b07101f1c3",
+      "size": 2283,
+      "normalized_sha256": "373c8c3b15667b5d7f30caedf8ab2a46a6b3953a8abbc92b332513b07101f1c3"
+    },
+    "src/moon_jtac_controller/src/admittance/admittance_core.cpp": {
+      "role": "index",
+      "sha256": "67137a9b735c0f3c5dc90a87a2aa7ecd5b06b11ae03e8393d70555607e4323e2",
+      "size": 8392,
+      "normalized_sha256": "67137a9b735c0f3c5dc90a87a2aa7ecd5b06b11ae03e8393d70555607e4323e2"
+    },
+    "src/moon_jtac_controller/src/admittance/admittance_runtime.cpp": {
+      "role": "index",
+      "sha256": "5b139c07212412710af3ea49ada8c6b6cd1b3e6406462f54f1b1712e46463ecb",
+      "size": 22846,
+      "normalized_sha256": "5b139c07212412710af3ea49ada8c6b6cd1b3e6406462f54f1b1712e46463ecb"
+    },
+    "src/moon_jtac_controller/src/admittance/wrench_processor.cpp": {
+      "role": "index",
+      "sha256": "4b9619f736bd5e2e667708c77ee7a24bdff6df692cec92e1724820e63b180b9d",
+      "size": 3360,
+      "normalized_sha256": "4b9619f736bd5e2e667708c77ee7a24bdff6df692cec92e1724820e63b180b9d"
+    },
+    "src/moon_jtac_controller/src/core/admittance_runtime_adapter.cpp": {
+      "role": "index",
+      "sha256": "67e9f15c1f5c0e5f29f5b2e10cedeacf7a5fa0be755b296075ee2e940653168e",
+      "size": 6440,
+      "normalized_sha256": "67e9f15c1f5c0e5f29f5b2e10cedeacf7a5fa0be755b296075ee2e940653168e"
+    },
+    "src/moon_jtac_controller/src/core/feedback_snapshot.cpp": {
+      "role": "index",
+      "sha256": "f47a2c6a8f5c811419e07fe3c69ff6809560d84e02fb1d957347cf7ae5e5b330",
+      "size": 24033,
+      "normalized_sha256": "f47a2c6a8f5c811419e07fe3c69ff6809560d84e02fb1d957347cf7ae5e5b330"
+    },
+    "src/moon_jtac_controller/src/core/goal_ledger.cpp": {
+      "role": "index",
+      "sha256": "d68d5dffd335ff327d869d0ea916e334f271dc39c17c011831b36ce7c759e2e0",
+      "size": 12366,
+      "normalized_sha256": "d68d5dffd335ff327d869d0ea916e334f271dc39c17c011831b36ce7c759e2e0"
+    },
+    "src/moon_jtac_controller/src/core/jtac_core.cpp": {
+      "role": "index",
+      "sha256": "c76c607853704a701226fd16c24a9f89f0f8f86806bb91f704f39d656964505f",
+      "size": 160908,
+      "normalized_sha256": "c76c607853704a701226fd16c24a9f89f0f8f86806bb91f704f39d656964505f"
+    },
+    "src/moon_jtac_controller/src/core/parameter_snapshot.cpp": {
+      "role": "index",
+      "sha256": "d7ed5d40d6ad2dd5c1ea6c2a8b9ca4e030d619fcaac833e690587e1cd0d15536",
+      "size": 8110,
+      "normalized_sha256": "d7ed5d40d6ad2dd5c1ea6c2a8b9ca4e030d619fcaac833e690587e1cd0d15536"
+    },
+    "src/moon_jtac_controller/src/execution/brake_feasibility.cpp": {
+      "role": "index",
+      "sha256": "97721e48d1107b6cc787828cce72ab6a356f0b2a082c26bf927906da95720128",
+      "size": 7588,
+      "normalized_sha256": "97721e48d1107b6cc787828cce72ab6a356f0b2a082c26bf927906da95720128"
+    },
+    "src/moon_jtac_controller/src/execution/command_history.cpp": {
+      "role": "index",
+      "sha256": "346f635b2394b98afb2ad6cad4b5bef9b9d9a92da28ad4da5c58e5ad93a6d589",
+      "size": 17067,
+      "normalized_sha256": "346f635b2394b98afb2ad6cad4b5bef9b9d9a92da28ad4da5c58e5ad93a6d589"
+    },
+    "src/moon_jtac_controller/src/execution/execution_state_machine.cpp": {
+      "role": "index",
+      "sha256": "c0fa7cf3bb9ec97c977c5bdf842fb00ca23d77613a6b58aba957900efb64ad11",
+      "size": 7851,
+      "normalized_sha256": "c0fa7cf3bb9ec97c977c5bdf842fb00ca23d77613a6b58aba957900efb64ad11"
+    },
+    "src/moon_jtac_controller/src/execution/kinematics_contract.cpp": {
+      "role": "index",
+      "sha256": "18cf6dc75b9854b036703a1323339f503cbbf75cf5f08b98e711317b27c2117e",
+      "size": 3751,
+      "normalized_sha256": "18cf6dc75b9854b036703a1323339f503cbbf75cf5f08b98e711317b27c2117e"
+    },
+    "src/moon_jtac_controller/src/execution/stop_generator.cpp": {
+      "role": "index",
+      "sha256": "3bf4f1ba6deb4eb11e21485347cacce4c5951128d6471cc66f7dda11c1c281c6",
+      "size": 6849,
+      "normalized_sha256": "3bf4f1ba6deb4eb11e21485347cacce4c5951128d6471cc66f7dda11c1c281c6"
+    },
+    "src/moon_jtac_controller/src/ros/admittance_input.cpp": {
+      "role": "index",
+      "sha256": "1e4e851e852fced26b5b84905ef32e558b4fec8964c96e950c1d03c9adb3e85d",
+      "size": 14608,
+      "normalized_sha256": "1e4e851e852fced26b5b84905ef32e558b4fec8964c96e950c1d03c9adb3e85d"
+    },
+    "src/moon_jtac_controller/src/ros/configuration_adapter_ros.cpp": {
+      "role": "index",
+      "sha256": "280c8a6b63ac0ad4144604f3c01fdaa147d55b2fb6588d871aa02816e9e6282c",
+      "size": 7762,
+      "normalized_sha256": "280c8a6b63ac0ad4144604f3c01fdaa147d55b2fb6588d871aa02816e9e6282c"
+    },
+    "src/moon_jtac_controller/src/ros/external_transform_buffer.cpp": {
+      "role": "index",
+      "sha256": "3a64c1646ddaf0f20b4f2710b0468e47d387aab5600103d3baa9cd7e695dfa4a",
+      "size": 2165,
+      "normalized_sha256": "3a64c1646ddaf0f20b4f2710b0468e47d387aab5600103d3baa9cd7e695dfa4a"
+    },
+    "src/moon_jtac_controller/src/ros/legacy/admittance_controller.cpp": {
+      "role": "index",
+      "sha256": "4c36715ef7cc6ec85c8e67fc179ef36793deef11188beb2e2564fa1917afc365",
+      "size": 183676,
+      "normalized_sha256": "4c36715ef7cc6ec85c8e67fc179ef36793deef11188beb2e2564fa1917afc365"
+    },
+    "src/moon_jtac_controller/src/ros/moon_jtac_controller.cpp": {
+      "role": "index",
+      "sha256": "ef2d40f576a46165a9448a0d5741203b81db1b3c215dbdcd1dfc0a1dee357477",
+      "size": 122986,
+      "normalized_sha256": "ef2d40f576a46165a9448a0d5741203b81db1b3c215dbdcd1dfc0a1dee357477"
+    },
+    "src/moon_jtac_controller/src/ros/result_mapping.cpp": {
+      "role": "index",
+      "sha256": "213ec439f3842edf491ec32d0b9e71646ef379c7f6b2448b31b1a5673178e098",
+      "size": 6308,
+      "normalized_sha256": "213ec439f3842edf491ec32d0b9e71646ef379c7f6b2448b31b1a5673178e098"
+    },
+    "src/moon_jtac_controller/src/ros/ros_conversions.cpp": {
+      "role": "index",
+      "sha256": "82d15293a13538a93bc406a9016a5f7b1254e5da29e8339ab5ce45c7aefd755e",
+      "size": 13416,
+      "normalized_sha256": "82d15293a13538a93bc406a9016a5f7b1254e5da29e8339ab5ce45c7aefd755e"
+    },
+    "src/moon_jtac_controller/src/ros/ros_kdl_kinematics_model.cpp": {
+      "role": "index",
+      "sha256": "0655c551091d887cebe44bd09df4b9d926bfebfaedc23b844aa982a6aed9a15b",
+      "size": 2179,
+      "normalized_sha256": "0655c551091d887cebe44bd09df4b9d926bfebfaedc23b844aa982a6aed9a15b"
+    },
+    "src/moon_jtac_controller/src/trajectory/goal_management.cpp": {
+      "role": "index",
+      "sha256": "5063024946b4a3b9d1295d11c2698b4c2f01284a845e4cd24d4f0c6232ae001c",
+      "size": 4001,
+      "normalized_sha256": "5063024946b4a3b9d1295d11c2698b4c2f01284a845e4cd24d4f0c6232ae001c"
+    },
+    "src/moon_jtac_controller/src/trajectory/trajectory_sampler.cpp": {
+      "role": "index",
+      "sha256": "38ee73091742b98275bd85d21f3d9032084678e278b546a100f6ac08fa9229ab",
+      "size": 4326,
+      "normalized_sha256": "38ee73091742b98275bd85d21f3d9032084678e278b546a100f6ac08fa9229ab"
+    },
+    "src/moon_jtac_controller/src/trajectory/trajectory_tolerances.cpp": {
+      "role": "index",
+      "sha256": "f6dce42825f7854d7da04d0cd40b755632d6efbf3dcb35cfde64a4703c1ec9e3",
+      "size": 13391,
+      "normalized_sha256": "f6dce42825f7854d7da04d0cd40b755632d6efbf3dcb35cfde64a4703c1ec9e3"
+    },
+    "src/moon_jtac_controller/src/trajectory/trajectory_validator.cpp": {
+      "role": "index",
+      "sha256": "341e5e993a182c2b2bbbbe147a11a1325d63c41e2905fb32697abd9e9a6a0fa9",
+      "size": 28002,
+      "normalized_sha256": "341e5e993a182c2b2bbbbe147a11a1325d63c41e2905fb32697abd9e9a6a0fa9"
+    },
+    "src/moon_jtac_controller/src/types/configuration_record.cpp": {
+      "role": "index",
+      "sha256": "e7207ea2aa9592d59ee5ee77654142df537b61eab19d9b564b0daf68cc6d98f9",
+      "size": 10315,
+      "normalized_sha256": "e7207ea2aa9592d59ee5ee77654142df537b61eab19d9b564b0daf68cc6d98f9"
+    },
+    "src/moon_jtac_controller/src/types/cycle_clock.cpp": {
+      "role": "index",
+      "sha256": "5ce8d9bbbe60ce885f3c6d953d102d9e8bd1ea17fd219e7be704732864f375dd",
+      "size": 3253,
+      "normalized_sha256": "5ce8d9bbbe60ce885f3c6d953d102d9e8bd1ea17fd219e7be704732864f375dd"
+    },
+    "src/moon_jtac_controller/src/types/jtac_configuration.cpp": {
+      "role": "index",
+      "sha256": "938e8b833c34db87fc343527d3d351ebfdfe67997895bff1337b74b25f7904dd",
+      "size": 44033,
+      "normalized_sha256": "938e8b833c34db87fc343527d3d351ebfdfe67997895bff1337b74b25f7904dd"
+    },
+    "src/moon_jtac_controller/test/admittance_runtime_test_support.hpp": {
+      "role": "index",
+      "sha256": "ce482b17aa787408d0bb9c0a2bb605ce07d1023282af294f80faecad0fead0af",
+      "size": 4004,
+      "normalized_sha256": "ce482b17aa787408d0bb9c0a2bb605ce07d1023282af294f80faecad0fead0af"
+    },
+    "src/moon_jtac_controller/test/jtac_replay_recorder.hpp": {
+      "role": "index",
+      "sha256": "77cb9751226633c810cf7b7a29b220f8fccdcce127f3d8196e51422e9c91e9f8",
+      "size": 32153,
+      "normalized_sha256": "77cb9751226633c810cf7b7a29b220f8fccdcce127f3d8196e51422e9c91e9f8"
+    },
+    "src/moon_jtac_controller/test/jtac_sim_hardware.cpp": {
+      "role": "index",
+      "sha256": "efe4c4bfbb1c421227fdd43229dd49219f7d8e565eeae07a5aff3c42be9ac8bb",
+      "size": 12396,
+      "normalized_sha256": "efe4c4bfbb1c421227fdd43229dd49219f7d8e565eeae07a5aff3c42be9ac8bb"
+    },
+    "src/moon_jtac_controller/test/jtac_sim_hardware.xml": {
+      "role": "index",
+      "sha256": "9b2a7e45163ef27aced8b5b8a2f6a097a0ebb96ed06e770de3c0d3a547668ee1",
+      "size": 438,
+      "normalized_sha256": "9b2a7e45163ef27aced8b5b8a2f6a097a0ebb96ed06e770de3c0d3a547668ee1"
+    },
+    "src/moon_jtac_controller/test/jtac_test_hardware_state.cpp": {
+      "role": "index",
+      "sha256": "6026018f1b0495ecae03921e97705e5c7f3fd216025cd0af1104e24708e1b985",
+      "size": 2826,
+      "normalized_sha256": "6026018f1b0495ecae03921e97705e5c7f3fd216025cd0af1104e24708e1b985"
+    },
+    "src/moon_jtac_controller/test/jtac_test_hardware_state.hpp": {
+      "role": "index",
+      "sha256": "fe0648a4ea5a8ca7fe89a3258831e85338718912d176611ab8bddd57b2fdb1d4",
+      "size": 2590,
+      "normalized_sha256": "fe0648a4ea5a8ca7fe89a3258831e85338718912d176611ab8bddd57b2fdb1d4"
+    },
+    "src/moon_jtac_controller/test/measure_core_cycle.cpp": {
+      "role": "index",
+      "sha256": "d510fd0450e95b0fd15ef303ed3a8e69142885f4695f316241bdc2da68fae49a",
+      "size": 10926,
+      "normalized_sha256": "d510fd0450e95b0fd15ef303ed3a8e69142885f4695f316241bdc2da68fae49a"
+    },
+    "src/moon_jtac_controller/test/pure_core_goal_harness.hpp": {
+      "role": "index",
+      "sha256": "c13d450d9fa4475ff3f0efbc664d4ec58a3b4c3f5900e8afac57f412c79c6beb",
+      "size": 26627,
+      "normalized_sha256": "c13d450d9fa4475ff3f0efbc664d4ec58a3b4c3f5900e8afac57f412c79c6beb"
+    },
+    "src/moon_jtac_controller/test/pure_types_compile_check.cpp": {
+      "role": "index",
+      "sha256": "5ed7e00b304fbc21d2dedb7bc665f6a61f1971afa91fab90dc629938a2e89f23",
+      "size": 3393,
+      "normalized_sha256": "5ed7e00b304fbc21d2dedb7bc665f6a61f1971afa91fab90dc629938a2e89f23"
+    },
+    "src/moon_jtac_controller/test/scripted_command_sink.hpp": {
+      "role": "index",
+      "sha256": "014efec2ace4227cdc47f69a4cde788b26d5498e01b511cf0fdb75acfdeaf222",
+      "size": 3612,
+      "normalized_sha256": "014efec2ace4227cdc47f69a4cde788b26d5498e01b511cf0fdb75acfdeaf222"
+    },
+    "src/moon_jtac_controller/test/test_admittance_controller.cpp": {
+      "role": "index",
+      "sha256": "5e21fc5ee0519763a38b162d0c53f0027d9d6a407380606b6ce10427ec3766d5",
+      "size": 310710,
+      "normalized_sha256": "5e21fc5ee0519763a38b162d0c53f0027d9d6a407380606b6ce10427ec3766d5"
+    },
+    "src/moon_jtac_controller/test/test_admittance_controller.hpp": {
+      "role": "index",
+      "sha256": "55571007d17db11edabb9e750eab98afcbcd1bb9577b73e9cc9d27a95448b48e",
+      "size": 33867,
+      "normalized_sha256": "55571007d17db11edabb9e750eab98afcbcd1bb9577b73e9cc9d27a95448b48e"
+    },
+    "src/moon_jtac_controller/test/test_admittance_core.cpp": {
+      "role": "index",
+      "sha256": "fe5ef4a264d1ddc978f1c1682944631bea17c37539c759ed00e362727e39220c",
+      "size": 46426,
+      "normalized_sha256": "fe5ef4a264d1ddc978f1c1682944631bea17c37539c759ed00e362727e39220c"
+    },
+    "src/moon_jtac_controller/test/test_admittance_equivalence.cpp": {
+      "role": "index",
+      "sha256": "38e63beaee4b324022fe086f773663a6696be60f7f79b5b39de4268d9efaff72",
+      "size": 21457,
+      "normalized_sha256": "38e63beaee4b324022fe086f773663a6696be60f7f79b5b39de4268d9efaff72"
+    },
+    "src/moon_jtac_controller/test/test_admittance_runtime.cpp": {
+      "role": "index",
+      "sha256": "b6da64fa6d079fb67584c4643e8d17cb80a4b3715a31a2093e9f365bed873907",
+      "size": 38895,
+      "normalized_sha256": "b6da64fa6d079fb67584c4643e8d17cb80a4b3715a31a2093e9f365bed873907"
+    },
+    "src/moon_jtac_controller/test/test_admittance_runtime_adapter.cpp": {
+      "role": "index",
+      "sha256": "f05abf4b46f19baf47b7d655ec8815c1a7b1f46286bec1da052557f302001ad5",
+      "size": 3894,
+      "normalized_sha256": "f05abf4b46f19baf47b7d655ec8815c1a7b1f46286bec1da052557f302001ad5"
+    },
+    "src/moon_jtac_controller/test/test_admittance_runtime_ros.cpp": {
+      "role": "index",
+      "sha256": "a5d86d3801280e3173cdd77a5173c377ed7ca2bd48bbebbdfe7c4fcd7fdddd04",
+      "size": 9545,
+      "normalized_sha256": "a5d86d3801280e3173cdd77a5173c377ed7ca2bd48bbebbdfe7c4fcd7fdddd04"
+    },
+    "src/moon_jtac_controller/test/test_asset_6d_robot_description.hpp": {
+      "role": "index",
+      "sha256": "855adfd5265f3a0bc9a98819c6528f8e2a96baf73d129ffb56872b73d367658e",
+      "size": 12482,
+      "normalized_sha256": "855adfd5265f3a0bc9a98819c6528f8e2a96baf73d129ffb56872b73d367658e"
+    },
+    "src/moon_jtac_controller/test/test_configuration_adapter.cpp": {
+      "role": "index",
+      "sha256": "b40a5737dd971827541efb845f2b5d7b3d1c311f4f497ecb2a557e417c505711",
+      "size": 11003,
+      "normalized_sha256": "b40a5737dd971827541efb845f2b5d7b3d1c311f4f497ecb2a557e417c505711"
+    },
+    "src/moon_jtac_controller/test/test_configuration_pure.cpp": {
+      "role": "index",
+      "sha256": "969b0bb8ededbf1ca4da5650368b010899f8375985f76d7e3b1efca5722d2187",
+      "size": 28639,
+      "normalized_sha256": "969b0bb8ededbf1ca4da5650368b010899f8375985f76d7e3b1efca5722d2187"
+    },
+    "src/moon_jtac_controller/test/test_core_harness.hpp": {
+      "role": "index",
+      "sha256": "a0e613aae79faefa413cc5482e17d0d48942d78faf2f270a8b2edbb4a1a4213f",
+      "size": 2121,
+      "normalized_sha256": "a0e613aae79faefa413cc5482e17d0d48942d78faf2f270a8b2edbb4a1a4213f"
+    },
+    "src/moon_jtac_controller/test/test_execution_common.cpp": {
+      "role": "index",
+      "sha256": "cdc2761e38816de62102191742a0218fb142c832672a31eafdeca2a9a66abe06",
+      "size": 18252,
+      "normalized_sha256": "cdc2761e38816de62102191742a0218fb142c832672a31eafdeca2a9a66abe06"
+    },
+    "src/moon_jtac_controller/test/test_execution_state_machine.cpp": {
+      "role": "index",
+      "sha256": "b53d8caef15804c1ebd66d9e683b20ecb86517219086768e918b5af453feb7a3",
+      "size": 8206,
+      "normalized_sha256": "b53d8caef15804c1ebd66d9e683b20ecb86517219086768e918b5af453feb7a3"
+    },
+    "src/moon_jtac_controller/test/test_goal_management_pure.cpp": {
+      "role": "index",
+      "sha256": "0e8f68b207615f10ec5a1632e4e85b5a1e7cd3b253b7bb70f298be198bddd0e8",
+      "size": 19124,
+      "normalized_sha256": "0e8f68b207615f10ec5a1632e4e85b5a1e7cd3b253b7bb70f298be198bddd0e8"
+    },
+    "src/moon_jtac_controller/test/test_jtac_core_pure.cpp": {
+      "role": "index",
+      "sha256": "8c521e164f0ffa477e66ef4753c7a46bddef18ced5954e827a697e731ab171cb",
+      "size": 138416,
+      "normalized_sha256": "8c521e164f0ffa477e66ef4753c7a46bddef18ced5954e827a697e731ab171cb"
+    },
+    "src/moon_jtac_controller/test/test_kinematics_adapter.cpp": {
+      "role": "index",
+      "sha256": "7198814910d73528343e3684ec82e91708053c9b28dc8dcae86d215dbf697b55",
+      "size": 2412,
+      "normalized_sha256": "7198814910d73528343e3684ec82e91708053c9b28dc8dcae86d215dbf697b55"
+    },
+    "src/moon_jtac_controller/test/test_kinematics_contract.cpp": {
+      "role": "index",
+      "sha256": "4ee4334ccc5c3b66c538b3d8f2298d1f8cf862eb6e5a47487f3e2c6015ed723e",
+      "size": 7546,
+      "normalized_sha256": "4ee4334ccc5c3b66c538b3d8f2298d1f8cf862eb6e5a47487f3e2c6015ed723e"
+    },
+    "src/moon_jtac_controller/test/test_legacy_admittance_manager_integration.cpp": {
+      "role": "index",
+      "sha256": "ba2940b7678860c9e7d76f12fa4b467fa586ee51fa3d83e469cf44d87283559b",
+      "size": 10259,
+      "normalized_sha256": "ba2940b7678860c9e7d76f12fa4b467fa586ee51fa3d83e469cf44d87283559b"
+    },
+    "src/moon_jtac_controller/test/test_legacy_admittance_manager_integration_params.yaml": {
+      "role": "index",
+      "sha256": "b19d10af9d939d25a5fc46aa4aaaf14fdbacd89108493b1b5813eb481f01cbc7",
+      "size": 1973,
+      "normalized_sha256": "b19d10af9d939d25a5fc46aa4aaaf14fdbacd89108493b1b5813eb481f01cbc7"
+    },
+    "src/moon_jtac_controller/test/test_load_admittance_controller.cpp": {
+      "role": "index",
+      "sha256": "d5532c2fc3477fc06fba8923e8dc7a77e1dab0a773b3001d23f8b6660fd778d0",
+      "size": 5180,
+      "normalized_sha256": "d5532c2fc3477fc06fba8923e8dc7a77e1dab0a773b3001d23f8b6660fd778d0"
+    },
+    "src/moon_jtac_controller/test/test_manager_integration.cpp": {
+      "role": "index",
+      "sha256": "098c1c3f12f153a447ccba5fb513a288ca1c25d35815bbff9a0bb36d06693f73",
+      "size": 27153,
+      "normalized_sha256": "098c1c3f12f153a447ccba5fb513a288ca1c25d35815bbff9a0bb36d06693f73"
+    },
+    "src/moon_jtac_controller/test/test_manager_integration_admittance.cpp": {
+      "role": "index",
+      "sha256": "ca8ed76e28c4ee30c00e81e1013c1015bce267b296d86f9a3098d7f5513285c8",
+      "size": 39949,
+      "normalized_sha256": "ca8ed76e28c4ee30c00e81e1013c1015bce267b296d86f9a3098d7f5513285c8"
+    },
+    "src/moon_jtac_controller/test/test_manager_integration_params.yaml": {
+      "role": "index",
+      "sha256": "15b7a4d7617452e541ce0c3d37fb146bd5984e8c65fa0228d1329ff41a319ae6",
+      "size": 1245,
+      "normalized_sha256": "15b7a4d7617452e541ce0c3d37fb146bd5984e8c65fa0228d1329ff41a319ae6"
+    },
+    "src/moon_jtac_controller/test/test_moon_jtac_controller.cpp": {
+      "role": "index",
+      "sha256": "ffc1aab67a9c7eda8d0931d053b2ec3bc4dc43bacb394df3204a923781a737af",
+      "size": 311764,
+      "normalized_sha256": "ffc1aab67a9c7eda8d0931d053b2ec3bc4dc43bacb394df3204a923781a737af"
+    },
+    "src/moon_jtac_controller/test/test_params.yaml": {
+      "role": "index",
+      "sha256": "b711a4a7689c4d84f42747a7245cf6dd0df30f419f6b8bbc35445e6ea540c8e3",
+      "size": 4752,
+      "normalized_sha256": "b711a4a7689c4d84f42747a7245cf6dd0df30f419f6b8bbc35445e6ea540c8e3"
+    },
+    "src/moon_jtac_controller/test/test_ros_conversions.cpp": {
+      "role": "index",
+      "sha256": "b8484be0cf86702b461964e7447ea7c36f88e1aa4288dabf9e1d712a6934ee76",
+      "size": 24074,
+      "normalized_sha256": "b8484be0cf86702b461964e7447ea7c36f88e1aa4288dabf9e1d712a6934ee76"
+    },
+    "src/moon_jtac_controller/test/test_standard_fts_sensor.cpp": {
+      "role": "index",
+      "sha256": "6fb21763e4c6426ce992bdd48a3046a9556245c2b991839aa2a8d3f2ba54c257",
+      "size": 2316,
+      "normalized_sha256": "6fb21763e4c6426ce992bdd48a3046a9556245c2b991839aa2a8d3f2ba54c257"
+    },
+    "src/moon_jtac_controller/test/test_standard_fts_sensor.xml": {
+      "role": "index",
+      "sha256": "b020f9dad09d7a50e74e47339fe2393219320459e4eae8a8b6300e3c21b1a0e5",
+      "size": 344,
+      "normalized_sha256": "b020f9dad09d7a50e74e47339fe2393219320459e4eae8a8b6300e3c21b1a0e5"
+    },
+    "src/moon_jtac_controller/test/test_stop_generator.cpp": {
+      "role": "index",
+      "sha256": "13439cdca99902fb75cf604c50ac816e25904293b22eac308cae93db0761df0e",
+      "size": 17731,
+      "normalized_sha256": "13439cdca99902fb75cf604c50ac816e25904293b22eac308cae93db0761df0e"
+    },
+    "src/moon_jtac_controller/test/test_trajectory_pure.cpp": {
+      "role": "index",
+      "sha256": "1174c86d4b4f4f67cef4a3a0e4b5628af2be681ceb64b713d399fd9fc74605e9",
+      "size": 72574,
+      "normalized_sha256": "1174c86d4b4f4f67cef4a3a0e4b5628af2be681ceb64b713d399fd9fc74605e9"
+    },
+    "src/moon_jtac_controller/test/test_trajectory_ros.cpp": {
+      "role": "index",
+      "sha256": "5584d84b1f21881505578967985f423c58e3ccf15a315416ea4ca4fa5c1308b5",
+      "size": 27318,
+      "normalized_sha256": "5584d84b1f21881505578967985f423c58e3ccf15a315416ea4ca4fa5c1308b5"
+    },
+    "tools/audit_isolation.py": {
+      "role": "index",
+      "sha256": "bbcc114b52d6db245152fe6abf508d03f4a2df1a4d1974873a6c002a532f7468",
+      "size": 1434,
+      "normalized_sha256": "bbcc114b52d6db245152fe6abf508d03f4a2df1a4d1974873a6c002a532f7468"
+    },
+    "tools/check_installed_api.py": {
+      "role": "index",
+      "sha256": "6e3339c07d50fd6264888c2a40a1ae2da232a1fb6cff3c1f404a337d00a495c8",
+      "size": 4076,
+      "normalized_sha256": "6e3339c07d50fd6264888c2a40a1ae2da232a1fb6cff3c1f404a337d00a495c8"
+    },
+    "tools/check_legacy_disposition.py": {
+      "role": "index",
+      "sha256": "42d997bda923405cf846df23880e4b3b4aa5216635131f4c92501cd390f2cf8e",
+      "size": 5377,
+      "normalized_sha256": "42d997bda923405cf846df23880e4b3b4aa5216635131f4c92501cd390f2cf8e"
+    },
+    "tools/check_plugin_origin.sh": {
+      "role": "index",
+      "sha256": "18cc1e976c18fe1363e03bdc2d0ce44b6f732da51a3314764cad0461725fbc3d",
+      "size": 4557,
+      "normalized_sha256": "18cc1e976c18fe1363e03bdc2d0ce44b6f732da51a3314764cad0461725fbc3d"
+    },
+    "tools/check_release_version.py": {
+      "role": "index",
+      "sha256": "7115a1cc45fb0985df885d37c70e148ac1cdd18b640ec64a5d9a8defef21c7d6",
+      "size": 1760,
+      "normalized_sha256": "7115a1cc45fb0985df885d37c70e148ac1cdd18b640ec64a5d9a8defef21c7d6"
+    },
+    "tools/compare_replay.py": {
+      "role": "index",
+      "sha256": "1d0a43d78c5f7c7dba1671d2ba5ca44c58be095b7b49afbb2f17ba2aad079b04",
+      "size": 4426,
+      "normalized_sha256": "1d0a43d78c5f7c7dba1671d2ba5ca44c58be095b7b49afbb2f17ba2aad079b04"
+    },
+    "tools/export_release_source.py": {
+      "role": "index",
+      "sha256": "b3261679b9edc256be6b6170d91ad48ab9a0353e456670374cf97102c5ddae6d",
+      "size": 2320,
+      "normalized_sha256": "b3261679b9edc256be6b6170d91ad48ab9a0353e456670374cf97102c5ddae6d"
+    },
+    "tools/plugin_origin_probe/CMakeLists.txt": {
+      "role": "index",
+      "sha256": "cb5df0e2a69e3eddd80335b7c96b580485ba477f26eef7976bc826e45bf3f938",
+      "size": 584,
+      "normalized_sha256": "cb5df0e2a69e3eddd80335b7c96b580485ba477f26eef7976bc826e45bf3f938"
+    },
+    "tools/plugin_origin_probe/plugin_origin_probe.cpp": {
+      "role": "index",
+      "sha256": "9513c41c642b68093b70a41598611b24c19b6aa659b5be4eb7f7b94f645eced2",
+      "size": 4758,
+      "normalized_sha256": "9513c41c642b68093b70a41598611b24c19b6aa659b5be4eb7f7b94f645eced2"
+    },
+    "tools/verify_install.sh": {
+      "role": "index",
+      "sha256": "cafc3eb7ce74fd26f74f2824cbba3393ef900d5c6995bdaa45b2db8e11c83bd8",
+      "size": 4185,
+      "normalized_sha256": "cafc3eb7ce74fd26f74f2824cbba3393ef900d5c6995bdaa45b2db8e11c83bd8"
+    },
+    "tools/verify_portable.sh": {
+      "role": "index",
+      "sha256": "415b6e36e3c455f96f45f01fcf3f1480ce3e22c8bdcd44f1c7344cef05835950",
+      "size": 754,
+      "normalized_sha256": "415b6e36e3c455f96f45f01fcf3f1480ce3e22c8bdcd44f1c7344cef05835950"
+    },
+    "tools/verify_replay.sh": {
+      "role": "index",
+      "sha256": "20dc0e6fa44a9c9469ee5b88f2d15263fb07ab6f429c6c1cbe29a28564f582cc",
+      "size": 2701,
+      "normalized_sha256": "20dc0e6fa44a9c9469ee5b88f2d15263fb07ab6f429c6c1cbe29a28564f582cc"
+    },
+    "tools/verify_ros.sh": {
+      "role": "index",
+      "sha256": "2f55f36f3d68c283c97fbdc7084ff5f5cf215660a2296b65d6e370bc5c807d09",
+      "size": 2459,
+      "normalized_sha256": "2f55f36f3d68c283c97fbdc7084ff5f5cf215660a2296b65d6e370bc5c807d09"
+    }
+  },
+  "managed_scope": {
+    "version": "managed-scope-baseline/v1",
+    "policy_identity": "e0f548d87fe5462c412a1c54409871a60ddf2ae5c30609258ff8739fdfcc8e76",
+    "observe_change_policy": "review_required",
+    "budget_policy_identity": "15e9b37a6c57e9bf03c9df3d0d049eb5b9a7f5540f9d34960408114e2538a32d",
+    "budget_policy": {
+      "version": "cognition-budget-policy/v1",
+      "mode": "enforce",
+      "whole_index": {
+        "target_tokens": 200000,
+        "warning_tokens": 300000,
+        "max_tokens": 400000
+      },
+      "r": [
+        {
+          "min_c": 1,
+          "max_c": 4,
+          "target_tokens": 25,
+          "max_tokens": 50
+        },
+        {
+          "min_c": 5,
+          "max_c": 7,
+          "target_tokens": 45,
+          "max_tokens": 90
+        },
+        {
+          "min_c": 8,
+          "max_c": 8,
+          "target_tokens": 70,
+          "max_tokens": 140
+        },
+        {
+          "min_c": 9,
+          "max_c": 9,
+          "target_tokens": 90,
+          "max_tokens": 180
+        }
+      ],
+      "s": [
+        {
+          "min_c": 1,
+          "max_c": 4,
+          "target_tokens": 20,
+          "max_tokens": 40
+        },
+        {
+          "min_c": 5,
+          "max_c": 7,
+          "target_tokens": 40,
+          "max_tokens": 80
+        },
+        {
+          "min_c": 8,
+          "max_c": 8,
+          "target_tokens": 70,
+          "max_tokens": 140
+        },
+        {
+          "min_c": 9,
+          "max_c": 9,
+          "target_tokens": 100,
+          "max_tokens": 200
+        }
+      ]
+    },
+    "apply_authorization_mode": "auto"
+  }
+}
